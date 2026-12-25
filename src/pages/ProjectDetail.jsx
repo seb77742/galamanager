@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,6 +12,9 @@ import {
   Plus,
   Trash2,
   RefreshCw,
+  Truck,
+  Upload,
+  Camera,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -28,6 +31,27 @@ import {
 } from '../components/ui.jsx';
 
 const LV_UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
+
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+function fmtDateTime(value) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
 
 function LvTitleModal({ projectId, title, onClose, onSaved }) {
   const toast = useToast();
@@ -181,14 +205,156 @@ function LvItemModal({ title, item, onClose, onSaved }) {
   );
 }
 
+function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
+  const toast = useToast();
+  const fileRef = useRef(null);
+  const cameraRef = useRef(null);
+  const [form, setForm] = useState({ title: '', note: '' });
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function onFile(e) {
+    setError('');
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.type && !PHOTO_TYPES.includes(f.type)) {
+      setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
+      return;
+    }
+    if (f.size > MAX_PHOTO_BYTES) {
+      setError('Das Bild ist zu groß (max. 15 MB). Bitte ein kleineres Foto wählen.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setFile({ name: f.name || 'lieferschein.jpg', size: f.size, dataUrl: String(reader.result) });
+    reader.onerror = () => setError('Das Bild konnte nicht gelesen werden.');
+    reader.readAsDataURL(f);
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!file) return setError('Bitte ein Bild des Lieferscheins auswählen oder aufnehmen.');
+    setBusy(true);
+    try {
+      await api('/delivery-notes', {
+        method: 'POST',
+        body: {
+          project_id: projectId,
+          title: form.title,
+          note: form.note,
+          filename: file.name,
+          data_base64: file.dataUrl.split(',')[1] || '',
+        },
+      });
+      toast('Lieferschein wurde hochgeladen.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Lieferschein hinzufügen"
+      subtitle="Bild vom Lieferschein hochladen oder mit dem Smartphone fotografieren"
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="dn-pick">
+          <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
+            <Upload size={16} /> Bild auswählen
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
+            <Camera size={16} /> Foto aufnehmen
+          </button>
+          <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} />
+          <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onFile} />
+        </div>
+        <p className="field-hint">
+          JPG, PNG oder WebP, max. 15 MB. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+        </p>
+        {file && (
+          <div className="dn-picked">
+            <img src={file.dataUrl} alt="Vorschau des Lieferscheins" />
+            <div className="dn-picked-info">
+              <strong>{file.name}</strong>
+              <span className="cell-sub">{fmtSize(file.size)}</span>
+              <button type="button" className="link-btn" onClick={() => setFile(null)} disabled={busy}>
+                Entfernen
+              </button>
+            </div>
+          </div>
+        )}
+        <Field label="Bezeichnung / Lieferant" hint="optional">
+          <input
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+            placeholder="z. B. Lieferschein Baustoffe"
+          />
+        </Field>
+        <Field label="Notiz" hint="optional">
+          <input
+            value={form.note}
+            onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+            placeholder="z. B. Lieferung 25.12., 2 Paletten"
+          />
+        </Field>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !file}>
+            {busy ? 'Wird hochgeladen …' : 'Lieferschein speichern'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
+  return (
+    <Modal
+      title={note.title || 'Lieferschein'}
+      subtitle={`${note.filename} · ${fmtSize(note.size_bytes)} · ${note.created_by_name || '–'} · ${fmtDateTime(note.created_at)}`}
+      onClose={onClose}
+      size="lg"
+    >
+      <div className="dn-viewer">
+        <img src={`/api/delivery-notes/${note.id}/image`} alt={note.title || note.filename} />
+      </div>
+      {note.note && <p className="dn-viewer-note">{note.note}</p>}
+      <div className="form-actions">
+        {canDelete && (
+          <button type="button" className="btn btn-ghost btn-danger-text push-left" onClick={() => onDelete(note)}>
+            <Trash2 size={16} /> Lieferschein löschen
+          </button>
+        )}
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Schließen
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function ProjectDetail() {
   const { id } = useParams();
-  const { canPlan } = useAuth();
+  const { user, canPlan } = useAuth();
   const toast = useToast();
 
   const [project, setProject] = useState(null);
   const [entries, setEntries] = useState([]);
   const [materials, setMaterials] = useState([]);
+  const [notes, setNotes] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -196,6 +362,8 @@ export default function ProjectDetail() {
 
   const [titleModal, setTitleModal] = useState(null);
   const [itemModal, setItemModal] = useState(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -207,13 +375,15 @@ export default function ProjectDetail() {
       api(`/time-entries${qs({ project_id: id })}`),
       api(`/materials${qs({ project_id: id })}`),
       api(`/lv${qs({ project_id: id })}`),
+      api(`/delivery-notes${qs({ project_id: id })}`),
     ])
-      .then(([p, t, m, l]) => {
+      .then(([p, t, m, l, dn]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
         setMaterials(m.materials);
         setLvTitles(l.titles);
+        setNotes(dn.notes);
         setError('');
       })
       .catch((err) => {
@@ -248,6 +418,10 @@ export default function ProjectDetail() {
 
   const lvPositionCount = useMemo(() => lvTitles.reduce((n, t) => n + t.items.length, 0), [lvTitles]);
 
+  function canDeleteNote(n) {
+    return canPlan || (user && n.created_by === user.id);
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleteBusy(true);
@@ -256,9 +430,12 @@ export default function ProjectDetail() {
       if (deleteTarget.kind === 'title') {
         await api(`/lv/titles/${deleteTarget.title.id}`, { method: 'DELETE' });
         toast('Titel wurde gelöscht.');
-      } else {
+      } else if (deleteTarget.kind === 'item') {
         await api(`/lv/items/${deleteTarget.item.id}`, { method: 'DELETE' });
         toast('Position wurde gelöscht.');
+      } else {
+        await api(`/delivery-notes/${deleteTarget.note.id}`, { method: 'DELETE' });
+        toast('Lieferschein wurde gelöscht.');
       }
       setDeleteTarget(null);
       reload();
@@ -496,6 +673,57 @@ export default function ProjectDetail() {
         <div className="card-head card-head-wrap">
           <div>
             <h3 className="with-icon">
+              <Truck size={18} /> Lieferscheine
+            </h3>
+            <p>
+              {notes.length} {notes.length === 1 ? 'Lieferschein' : 'Lieferscheine'} für dieses Projekt
+            </p>
+          </div>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setUploadOpen(true)}>
+            <Plus size={15} /> Lieferschein hinzufügen
+          </button>
+        </div>
+        {notes.length === 0 ? (
+          <EmptyState
+            icon={Truck}
+            title="Noch keine Lieferscheine"
+            text="Lade ein Bild des Lieferscheins hoch oder nimm es mit dem Smartphone auf."
+            action={
+              <button type="button" className="btn btn-primary" onClick={() => setUploadOpen(true)}>
+                <Plus size={16} /> Lieferschein hinzufügen
+              </button>
+            }
+          />
+        ) : (
+          <div className="dn-grid">
+            {notes.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className="dn-tile"
+                onClick={() => setViewer(n)}
+                title="Lieferschein ansehen"
+              >
+                <span className="dn-thumb">
+                  <img src={`/api/delivery-notes/${n.id}/image`} alt={n.title || n.filename} loading="lazy" />
+                </span>
+                <span className="dn-tile-body">
+                  <strong>{n.title || n.filename}</strong>
+                  <span className="cell-sub">
+                    {fmtDateTime(n.created_at)}
+                    {n.created_by_name ? ` · ${n.created_by_name}` : ''}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3 className="with-icon">
               <ListChecks size={18} /> Leistungsverzeichnis
             </h3>
             <p>
@@ -637,10 +865,39 @@ export default function ProjectDetail() {
         <LvItemModal title={itemModal.title} item={itemModal.item} onClose={() => setItemModal(null)} onSaved={reload} />
       )}
 
+      {uploadOpen && (
+        <DeliveryNoteUploadModal projectId={project.id} onClose={() => setUploadOpen(false)} onSaved={reload} />
+      )}
+
+      {viewer && (
+        <DeliveryNoteViewer
+          note={viewer}
+          canDelete={canDeleteNote(viewer)}
+          onClose={() => setViewer(null)}
+          onDelete={(n) => {
+            setDeleteError('');
+            setDeleteTarget({ kind: 'note', note: n });
+            setViewer(null);
+          }}
+        />
+      )}
+
       {deleteTarget && (
         <ConfirmDialog
-          title={deleteTarget.kind === 'title' ? 'Titel löschen?' : 'Position löschen?'}
-          confirmLabel={deleteTarget.kind === 'title' ? 'Titel löschen' : 'Position löschen'}
+          title={
+            deleteTarget.kind === 'title'
+              ? 'Titel löschen?'
+              : deleteTarget.kind === 'item'
+                ? 'Position löschen?'
+                : 'Lieferschein löschen?'
+          }
+          confirmLabel={
+            deleteTarget.kind === 'title'
+              ? 'Titel löschen'
+              : deleteTarget.kind === 'item'
+                ? 'Position löschen'
+                : 'Lieferschein löschen'
+          }
           busy={deleteBusy}
           error={deleteError}
           onCancel={() => setDeleteTarget(null)}
@@ -654,10 +911,17 @@ export default function ProjectDetail() {
               </p>
               <p className="muted">Das kann nicht rückgängig gemacht werden.</p>
             </>
-          ) : (
+          ) : deleteTarget.kind === 'item' ? (
             <p>
               Soll die Position <strong>„{deleteTarget.item.description}“</strong> wirklich gelöscht werden?
             </p>
+          ) : (
+            <>
+              <p>
+                Soll der Lieferschein <strong>„{deleteTarget.note.title || deleteTarget.note.filename}“</strong> wirklich gelöscht werden?
+              </p>
+              <p className="muted">Das Bild wird dauerhaft entfernt.</p>
+            </>
           )}
         </ConfirmDialog>
       )}

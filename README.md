@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts, **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts, **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
 | **Material** (Hauptseite in der Navigation) | Materialpositionen (Projekt, Bezeichnung, Menge, Einheit, Notiz) erfassen, bearbeiten, löschen (Admin/Bauleiter), filtern nach Projekt, Suche; für Mitarbeiter schreibgeschützt |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
@@ -31,6 +31,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (nur eigene Zeiten) |
 | Material verwalten (Seite „Material“) | ✔ | ✔ | – |
 | Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
+| Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
+| Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsätze planen / ändern / löschen | ✔ | ✔ | – |
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
@@ -116,6 +118,20 @@ Die Oberfläche ist durchgängig deutsch.
   (keine Historisierung). Die Übertragshistorie beginnt mit dem ersten Jahr, für das Abwesenheiten erfasst sind
   (sonst mit dem laufenden Jahr) – Jahre davor werden nicht als „verfallen“ ausgewiesen. Beim Blick auf ein
   Folgejahr erscheint der Übertrag aus dem laufenden Jahr als „voraussichtlich“.
+
+**Lieferscheine**
+
+- Auf der Projektseite gibt es den Abschnitt **„Lieferscheine“** mit einer Kachel-Übersicht aller hochgeladenen
+  Lieferschein-Bilder. Über **„Lieferschein hinzufügen“** kann man ein Bild **auswählen** (Datei-Upload) oder
+  **„Foto aufnehmen“** – auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Bezeichnung/
+  Lieferant und Notiz sind optional.
+- Erlaubt sind **JPG, PNG und WebP bis 15 MB** (das Backend prüft die Dateisignatur); Bilder werden als `BYTEA` in
+  der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung erfolgt über
+  `GET /api/delivery-notes/:id/image` (nur angemeldet).
+- Klick auf eine Kachel öffnet die große Ansicht mit Metadaten (Dateiname, Größe, Person, Datum) und Notiz. Löschen
+  können Admin/Bauleiter alle Lieferscheine, Mitarbeiter nur ihre eigenen.
+- Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
+  seine Lieferscheine mit entfernt.
 
 ---
 
@@ -347,6 +363,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit }` | Admin, Bauleiter |
+| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, ohne Bilddaten) | angemeldet |
+| `POST /delivery-notes` | Lieferschein hochladen `{ project_id, title, note, filename, data_base64 }` | angemeldet (alle Rollen) |
+| `GET /delivery-notes/:id/image` | Bild eines Lieferscheins (JPG/PNG/WebP) | angemeldet |
+| `DELETE /delivery-notes/:id` | Lieferschein löschen | Admin, Bauleiter oder Ersteller:in |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -361,7 +381,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`.
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`.
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

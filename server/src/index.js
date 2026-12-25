@@ -10,6 +10,7 @@ import userRoutes from './routes/users.js';
 import projectRoutes from './routes/projects.js';
 import timeRoutes from './routes/time.js';
 import planningRoutes from './routes/planning.js';
+import absenceRoutes from './routes/absences.js';
 import dashboardRoutes from './routes/dashboard.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -30,6 +31,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/time-entries', timeRoutes);
 app.use('/api/planning', planningRoutes);
+app.use('/api/absences', absenceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' }));

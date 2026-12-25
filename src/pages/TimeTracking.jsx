@@ -12,6 +12,7 @@ import {
   RefreshCw,
   FilterX,
   Settings2,
+  CalendarDays,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -97,22 +98,53 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-// Werktage (Mo–Fr) im Zeitraum – für den laufenden Zeitraum nur bis heute gezählt.
-function workingDaysUntil(from, to, today = todayISO()) {
+// Arbeitstage (Mo–Fr) im Zeitraum bis heute, aufgeteilt nach Feiertag / Urlaub / Krankheit.
+// Feiertage gelten für alle und haben Vorrang vor Urlaub/Krankheit; Wochenenden zählen nie.
+function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
   const end = to < today ? to : today;
-  if (from > end) return 0;
-  let count = 0;
+  const stats = { days: 0, holidayDays: 0, urlaubDays: 0, krankDays: 0 };
+  if (from > end) return stats;
+
+  const holidaySet = new Set(holidays.filter((h) => h.date >= from && h.date <= end).map((h) => h.date));
+  const absenceByDay = new Map();
+  for (const a of absences) {
+    const first = a.date_from > from ? a.date_from : from;
+    const last = a.date_to < end ? a.date_to : end;
+    if (first > last) continue;
+    for (let d = parseISO(first), stop = parseISO(last); d <= stop; d = addDays(d, 1)) {
+      const wd = d.getDay();
+      if (wd === 0 || wd === 6) continue;
+      const iso = isoDate(d);
+      if (holidaySet.has(iso) || absenceByDay.has(iso)) continue;
+      absenceByDay.set(iso, a.type);
+    }
+  }
+
   const last = parseISO(end);
   for (let d = parseISO(from); d <= last; d = addDays(d, 1)) {
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) count += 1;
+    const wd = d.getDay();
+    if (wd === 0 || wd === 6) continue;
+    const iso = isoDate(d);
+    if (holidaySet.has(iso)) stats.holidayDays += 1;
+    else if (absenceByDay.get(iso) === 'urlaub') stats.urlaubDays += 1;
+    else if (absenceByDay.get(iso) === 'krank') stats.krankDays += 1;
+    else stats.days += 1;
   }
-  return count;
+  return stats;
 }
 
-// Soll-Stunden = Werktage bis heute × (Wochenstunden ÷ 5)
-function targetHours(weeklyHours, from, to, today = todayISO()) {
-  return round2(workingDaysUntil(from, to, today) * ((Number(weeklyHours) || 0) / 5));
+// Soll = Arbeitstage (ohne Feiertage, Urlaub, Krankheit) × (Wochenstunden ÷ 5)
+function calcSoll(weeklyHours, from, to, holidays = [], absences = [], today = todayISO()) {
+  const stats = dayStats(from, to, holidays, absences, today);
+  return { ...stats, hours: round2(stats.days * ((Number(weeklyHours) || 0) / 5)) };
+}
+
+function dayStatsText({ holidayDays = 0, urlaubDays = 0, krankDays = 0 }) {
+  const parts = [];
+  if (holidayDays) parts.push(`${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`);
+  if (urlaubDays) parts.push(`${urlaubDays} ${urlaubDays === 1 ? 'Tag' : 'Tage'} Urlaub`);
+  if (krankDays) parts.push(`${krankDays} ${krankDays === 1 ? 'Tag' : 'Tage'} krank`);
+  return parts.join(' · ');
 }
 
 function sumEntries(list) {
@@ -235,8 +267,8 @@ function SollHoursModal({ users, onClose, onSaved }) {
     >
       <form onSubmit={submit} className="form">
         <div className="alert alert-info">
-          Soll = Werktage (Mo–Fr) bis heute × Wochenstunden ÷ 5. Aus Soll und erfassten Stunden werden Über- und
-          Minusstunden berechnet.
+          Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage, Urlaub und Krankheit × Wochenstunden ÷ 5. Aus Soll und
+          erfassten Stunden werden Über- und Minusstunden berechnet.
         </div>
         <div className="soll-list">
           {editable.map((u) => {
@@ -280,6 +312,284 @@ function SollHoursModal({ users, onClose, onSaved }) {
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+function AbsenceBadge({ type }) {
+  const isUrlaub = type === 'urlaub';
+  return (
+    <span className={`badge ${isUrlaub ? 'badge-green' : 'badge-amber'}`}>
+      <span className="badge-dot" />
+      {isUrlaub ? 'Urlaub' : 'Krankheit'}
+    </span>
+  );
+}
+
+function AbsencesModal({ users, year, onClose, onChanged }) {
+  const toast = useToast();
+  const from = `${year}-01-01`;
+  const to = `${year}-12-31`;
+  const editableUsers = users.filter((u) => u.active);
+
+  const [data, setData] = useState({ absences: [], holidays: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [holidayForm, setHolidayForm] = useState({ date: '', name: '' });
+  const [holidayError, setHolidayError] = useState('');
+  const [holidayBusy, setHolidayBusy] = useState(false);
+
+  const [absForm, setAbsForm] = useState(() => ({
+    user_id: String(editableUsers[0]?.id ?? ''),
+    type: 'urlaub',
+    date_from: '',
+    date_to: '',
+    note: '',
+  }));
+  const [absError, setAbsError] = useState('');
+  const [absBusy, setAbsBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api(`/absences${qs({ from, to })}`)
+      .then((d) => {
+        if (!alive) return;
+        setData({ absences: d.absences, holidays: d.holidays });
+        setError('');
+      })
+      .catch((err) => {
+        if (alive) setError(err.message);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [from, to, reloadKey]);
+
+  function reload() {
+    setReloadKey((k) => k + 1);
+  }
+
+  async function addHoliday(e) {
+    e.preventDefault();
+    setHolidayError('');
+    if (!holidayForm.date) {
+      setHolidayError('Bitte ein Datum wählen.');
+      return;
+    }
+    if (!holidayForm.name.trim()) {
+      setHolidayError('Bitte eine Bezeichnung angeben.');
+      return;
+    }
+    setHolidayBusy(true);
+    try {
+      await api('/absences/holidays', {
+        method: 'POST',
+        body: { date: holidayForm.date, name: holidayForm.name.trim() },
+      });
+      toast('Feiertag wurde gespeichert.');
+      setHolidayForm({ date: '', name: '' });
+      reload();
+      onChanged();
+    } catch (err) {
+      setHolidayError(err.message);
+    } finally {
+      setHolidayBusy(false);
+    }
+  }
+
+  async function removeHoliday(holiday) {
+    setHolidayError('');
+    try {
+      await api(`/absences/holidays/${holiday.id}`, { method: 'DELETE' });
+      toast(`Feiertag „${holiday.name}“ wurde gelöscht.`);
+      reload();
+      onChanged();
+    } catch (err) {
+      setHolidayError(err.message);
+    }
+  }
+
+  async function addAbsence(e) {
+    e.preventDefault();
+    setAbsError('');
+    if (!absForm.user_id) {
+      setAbsError('Bitte einen Mitarbeiter wählen.');
+      return;
+    }
+    if (!absForm.date_from) {
+      setAbsError('Bitte ein Von-Datum angeben.');
+      return;
+    }
+    const dateTo = absForm.date_to || absForm.date_from;
+    if (dateTo < absForm.date_from) {
+      setAbsError('Das Bis-Datum darf nicht vor dem Von-Datum liegen.');
+      return;
+    }
+    setAbsBusy(true);
+    try {
+      await api('/absences', {
+        method: 'POST',
+        body: {
+          user_id: Number(absForm.user_id),
+          type: absForm.type,
+          date_from: absForm.date_from,
+          date_to: dateTo,
+          note: absForm.note,
+        },
+      });
+      toast('Abwesenheit wurde erfasst.');
+      setAbsForm((f) => ({ ...f, date_from: '', date_to: '', note: '' }));
+      reload();
+      onChanged();
+    } catch (err) {
+      setAbsError(err.message);
+    } finally {
+      setAbsBusy(false);
+    }
+  }
+
+  async function removeAbsence(absence) {
+    setAbsError('');
+    try {
+      await api(`/absences/${absence.id}`, { method: 'DELETE' });
+      toast('Abwesenheit wurde gelöscht.');
+      reload();
+      onChanged();
+    } catch (err) {
+      setAbsError(err.message);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Feiertage & Abwesenheiten ${year}`}
+      subtitle="Feiertage gelten für alle · Urlaub und Krankheit reduzieren das Soll der jeweiligen Person"
+      onClose={onClose}
+      size="lg"
+    >
+      {loading ? (
+        <Loading label="Feiertage und Abwesenheiten werden geladen …" />
+      ) : (
+        <div className="form">
+          {error && <div className="alert alert-error">{error}</div>}
+
+          <section className="absence-section">
+            <h4 className="form-section-title">Urlaub &amp; Krankheit</h4>
+            <form onSubmit={addAbsence} className="absence-add">
+              <Field label="Mitarbeiter">
+                <select value={absForm.user_id} onChange={(e) => setAbsForm((f) => ({ ...f, user_id: e.target.value }))}>
+                  {editableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Art">
+                <select value={absForm.type} onChange={(e) => setAbsForm((f) => ({ ...f, type: e.target.value }))}>
+                  <option value="urlaub">Urlaub</option>
+                  <option value="krank">Krankheit</option>
+                </select>
+              </Field>
+              <Field label="Von">
+                <input type="date" value={absForm.date_from} onChange={(e) => setAbsForm((f) => ({ ...f, date_from: e.target.value }))} />
+              </Field>
+              <Field label="Bis">
+                <input
+                  type="date"
+                  value={absForm.date_to}
+                  min={absForm.date_from || undefined}
+                  onChange={(e) => setAbsForm((f) => ({ ...f, date_to: e.target.value }))}
+                />
+              </Field>
+              <Field label="Notiz" className="absence-note">
+                <input value={absForm.note} onChange={(e) => setAbsForm((f) => ({ ...f, note: e.target.value }))} placeholder="optional" />
+              </Field>
+              <button type="submit" className="btn btn-primary" disabled={absBusy}>
+                {absBusy ? 'Speichern …' : 'Erfassen'}
+              </button>
+            </form>
+            {absError && <div className="alert alert-error">{absError}</div>}
+            {data.absences.length === 0 ? (
+              <p className="muted absence-empty">Für {year} sind noch keine Abwesenheiten erfasst.</p>
+            ) : (
+              <ul className="absence-list">
+                {data.absences.map((a) => (
+                  <li key={a.id}>
+                    <span className="absence-item-main">
+                      <Avatar name={a.user_name} color={a.user_color} size={26} />
+                      <strong>{a.user_name}</strong>
+                      <AbsenceBadge type={a.type} />
+                      <span>
+                        {fmtDate(a.date_from)}
+                        {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
+                      </span>
+                      {a.note && <span className="cell-sub">· {a.note}</span>}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      title="Abwesenheit löschen"
+                      aria-label={`Abwesenheit von ${a.user_name} löschen`}
+                      onClick={() => removeAbsence(a)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="absence-section">
+            <h4 className="form-section-title">Feiertage</h4>
+            <form onSubmit={addHoliday} className="absence-add absence-add-holiday">
+              <Field label="Datum">
+                <input type="date" value={holidayForm.date} onChange={(e) => setHolidayForm((f) => ({ ...f, date: e.target.value }))} />
+              </Field>
+              <Field label="Bezeichnung">
+                <input
+                  value={holidayForm.name}
+                  onChange={(e) => setHolidayForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="z. B. Reformationstag"
+                />
+              </Field>
+              <button type="submit" className="btn btn-primary" disabled={holidayBusy}>
+                {holidayBusy ? 'Speichern …' : 'Feiertag hinzufügen'}
+              </button>
+            </form>
+            {holidayError && <div className="alert alert-error">{holidayError}</div>}
+            {data.holidays.length === 0 ? (
+              <p className="muted absence-empty">Für {year} sind keine Feiertage hinterlegt.</p>
+            ) : (
+              <ul className="absence-list">
+                {data.holidays.map((h) => (
+                  <li key={h.id}>
+                    <span className="absence-item-main">
+                      <strong>{fmtDate(h.date)}</strong>
+                      <span>{h.name}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      title="Feiertag löschen"
+                      aria-label={`Feiertag ${h.name} löschen`}
+                      onClick={() => removeHoliday(h)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -514,12 +824,15 @@ export default function TimeTracking() {
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(() => startOfWeek());
   const [allEntries, setAllEntries] = useState([]);
+  const [absences, setAbsences] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [sollModal, setSollModal] = useState(false);
+  const [absenceModal, setAbsenceModal] = useState(false);
   const [breakdownUserId, setBreakdownUserId] = useState('');
   const [filters, setFilters] = useState(() => ({
     user_id: '',
@@ -533,10 +846,12 @@ export default function TimeTracking() {
 
   useEffect(() => {
     let alive = true;
-    api(`/time-entries${qs({ from, to })}`)
-      .then((d) => {
+    Promise.all([api(`/time-entries${qs({ from, to })}`), api(`/absences${qs({ from, to })}`)])
+      .then(([entriesData, absData]) => {
         if (!alive) return;
-        setAllEntries(d.entries);
+        setAllEntries(entriesData.entries);
+        setAbsences(absData.absences);
+        setHolidays(absData.holidays);
         setError('');
       })
       .catch((err) => {
@@ -618,10 +933,10 @@ export default function TimeTracking() {
     }
     return people.map((u) => {
       const sum = sums.get(u.id) || { total: 0, open: 0 };
-      const soll = targetHours(u.weekly_hours, from, to);
-      return { user: u, soll, ist: sum.total, open: sum.open, saldo: round2(sum.total - soll) };
+      const soll = calcSoll(u.weekly_hours, from, to, holidays, absences.filter((a) => a.user_id === u.id));
+      return { user: u, soll, ist: sum.total, open: sum.open, saldo: round2(sum.total - soll.hours) };
     });
-  }, [people, allEntries, from, to]);
+  }, [people, allEntries, holidays, absences, from, to]);
 
   const breakdownPerson =
     people.find((u) => u.id === (isApprover ? Number(breakdownUserId) || people[0]?.id : user.id)) || people[0] || null;
@@ -630,24 +945,26 @@ export default function TimeTracking() {
     if (view !== 'year' || !breakdownPerson) return [];
     const year = anchor.getFullYear();
     const today = todayISO();
+    const personAbsences = absences.filter((a) => a.user_id === breakdownPerson.id);
     return Array.from({ length: 12 }, (_, m) => {
       const first = isoDate(new Date(year, m, 1));
       const last = isoDate(new Date(year, m + 1, 0));
       const sums = sumEntries(
         allEntries.filter((e) => e.user_id === breakdownPerson.id && e.date >= first && e.date <= last)
       );
-      const soll = targetHours(breakdownPerson.weekly_hours, first, last, today);
+      const soll = calcSoll(breakdownPerson.weekly_hours, first, last, holidays, personAbsences, today);
       return {
         key: m,
         label: monthLabel(year, m),
         isCurrent: today >= first && today <= last,
         isFuture: first > today,
-        soll,
+        soll: soll.hours,
+        sollText: dayStatsText(soll),
         ist: sums.total,
-        saldo: round2(sums.total - soll),
+        saldo: round2(sums.total - soll.hours),
       };
     });
-  }, [view, anchor, breakdownPerson, allEntries]);
+  }, [view, anchor, breakdownPerson, allEntries, holidays, absences]);
 
   const monthlyTotals = useMemo(
     () =>
@@ -782,6 +1099,11 @@ export default function TimeTracking() {
         </div>
         <div className="spacer" />
         {isApprover && (
+          <button type="button" className="btn btn-ghost" onClick={() => setAbsenceModal(true)}>
+            <CalendarDays size={16} /> Abwesenheiten
+          </button>
+        )}
+        {isApprover && (
           <button type="button" className="btn btn-ghost" onClick={() => setSollModal(true)}>
             <Settings2 size={16} /> Sollarbeitszeit
           </button>
@@ -818,7 +1140,10 @@ export default function TimeTracking() {
         <div className="card-head card-head-wrap">
           <div>
             <h3>Soll &amp; Saldo</h3>
-            <p>Sollarbeitszeit × Werktage (Mo–Fr) bis heute – daraus ergeben sich Über- und Minusstunden.</p>
+            <p>
+              Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage, Urlaub und Krankheit × Sollarbeitszeit – daraus
+              ergeben sich Über- und Minusstunden.
+            </p>
           </div>
         </div>
         {loading ? (
@@ -835,28 +1160,36 @@ export default function TimeTracking() {
                 </tr>
               </thead>
               <tbody>
-                {balances.map(({ user: u, soll, ist, open, saldo }) => (
-                  <tr key={u.id}>
-                    <td>
-                      <span className="cell-user">
-                        <Avatar name={u.name} color={u.color} size={28} />
-                        {u.name}
-                      </span>
-                    </td>
-                    <td className="num">
-                      <strong>{fmtNum(soll, 2)} h</strong>
-                      <span className="cell-sub cell-block">{fmtNum(u.weekly_hours, 2)} Std./Woche</span>
-                    </td>
-                    <td className="num">
-                      <strong>{fmtNum(ist, 2)} h</strong>
-                      {open > 0 && <span className="cell-sub cell-block">davon {fmtNum(open, 2)} h offen</span>}
-                    </td>
-                    <td className="num">
-                      <strong className={saldoClass(saldo)}>{fmtSaldo(saldo)}</strong>
-                      <span className="cell-sub cell-block">{saldoHint(saldo)}</span>
-                    </td>
-                  </tr>
-                ))}
+                {balances.map(({ user: u, soll, ist, open, saldo }) => {
+                  const sollText = dayStatsText(soll);
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <span className="cell-user">
+                          <Avatar name={u.name} color={u.color} size={28} />
+                          {u.name}
+                        </span>
+                      </td>
+                      <td className="num">
+                        <strong>{fmtNum(soll.hours, 2)} h</strong>
+                        <span className="cell-sub cell-block">{fmtNum(u.weekly_hours, 2)} Std./Woche</span>
+                        {sollText && (
+                          <span className="cell-sub cell-block" title={sollText}>
+                            {sollText}
+                          </span>
+                        )}
+                      </td>
+                      <td className="num">
+                        <strong>{fmtNum(ist, 2)} h</strong>
+                        {open > 0 && <span className="cell-sub cell-block">davon {fmtNum(open, 2)} h offen</span>}
+                      </td>
+                      <td className="num">
+                        <strong className={saldoClass(saldo)}>{fmtSaldo(saldo)}</strong>
+                        <span className="cell-sub cell-block">{saldoHint(saldo)}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -910,7 +1243,14 @@ export default function TimeTracking() {
                       </>
                     ) : (
                       <>
-                        <td className="num">{fmtNum(m.soll, 2)} h</td>
+                        <td className="num">
+                          {fmtNum(m.soll, 2)} h
+                          {m.sollText && (
+                            <span className="cell-sub cell-block" title={m.sollText}>
+                              {m.sollText}
+                            </span>
+                          )}
+                        </td>
                         <td className="num">{fmtNum(m.ist, 2)} h</td>
                         <td className="num">
                           <strong className={saldoClass(m.saldo)}>{fmtSaldo(m.saldo)}</strong>
@@ -1148,6 +1488,15 @@ export default function TimeTracking() {
           </div>
         )}
       </div>
+      )}
+
+      {absenceModal && isApprover && (
+        <AbsencesModal
+          users={users}
+          year={anchor.getFullYear()}
+          onClose={() => setAbsenceModal(false)}
+          onChanged={reload}
+        />
       )}
 
       {sollModal && isApprover && (

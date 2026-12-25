@@ -101,6 +101,28 @@ CREATE TABLE IF NOT EXISTS planning (
   UNIQUE (user_id, date)
 );
 CREATE INDEX IF NOT EXISTS idx_planning_date ON planning(date);
+
+CREATE TABLE IF NOT EXISTS holidays (
+  id SERIAL PRIMARY KEY,
+  date DATE NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS absences (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('urlaub','krank')),
+  date_from DATE NOT NULL,
+  date_to DATE NOT NULL,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (date_to >= date_from)
+);
+CREATE INDEX IF NOT EXISTS idx_absences_period ON absences(date_from, date_to);
+CREATE INDEX IF NOT EXISTS idx_absences_user ON absences(user_id);
 `;
 
 const COLORS = {
@@ -247,6 +269,24 @@ async function seedDemoData(client) {
           [projectIds[projectIdx], uid, isoDate(date), '07:00', '16:00', null, bauleiterId]
         );
       }
+    }
+  }
+
+  // Bundesweite Feiertage für Vorjahr, aktuelles Jahr und Folgejahr
+  const currentYear = new Date().getFullYear();
+  const nationalHolidays = [
+    ['01-01', 'Neujahr'],
+    ['05-01', 'Tag der Arbeit'],
+    ['10-03', 'Tag der Deutschen Einheit'],
+    ['12-25', '1. Weihnachtstag'],
+    ['12-26', '2. Weihnachtstag'],
+  ];
+  for (const year of [currentYear - 1, currentYear, currentYear + 1]) {
+    for (const [monthDay, name] of nationalHolidays) {
+      await client.query(
+        `INSERT INTO holidays (date, name, created_by) VALUES ($1,$2,$3) ON CONFLICT (date) DO NOTHING`,
+        [`${year}-${monthDay}`, name, adminId]
+      );
     }
   }
 

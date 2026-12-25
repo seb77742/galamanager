@@ -16,7 +16,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
-| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage, Urlaub und Krankheit mindern das Soll), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
 ### Rollen & Rechte
@@ -32,6 +32,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Eigene Zeiteinträge erfassen / bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Zeiteinträge genehmigen / ablehnen | ✔ | ✔ | – |
 | Sollarbeitszeit (Wochenstunden) festlegen | ✔ | ✔ | – |
+| Feiertage und Abwesenheiten (Urlaub/Krankheit) verwalten | ✔ | ✔ | – |
 | Mitarbeiter verwalten | ✔ | – | – |
 
 **Freigabe-Logik der Zeiterfassung**
@@ -52,10 +53,26 @@ Die Oberfläche ist durchgängig deutsch.
 - Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) wird direkt in der Zeiterfassung über die Schaltfläche
   „Sollarbeitszeit“ gepflegt – Admin und Bauleiter können sie für alle aktiven Mitarbeiter setzen (gilt auch im
   Mitarbeiter-Formular der Verwaltung).
-- **Soll** = Werktage (Mo–Fr) im Zeitraum bis heute × Wochenstunden ÷ 5. Feiertage, Urlaub und Krankheit werden nicht
-  berücksichtigt; für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte, **Saldo** =
-  Erfasst − Soll (positiv = Überstunden, negativ = Minusstunden). Das Soll bezieht sich immer auf die aktuell
-  hinterlegten Wochenstunden (keine Historisierung).
+- **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage, Urlaub und Krankheit** × Wochenstunden ÷ 5.
+  Für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte, **Saldo** = Erfasst − Soll
+  (positiv = Überstunden, negativ = Minusstunden). Das Soll bezieht sich immer auf die aktuell hinterlegten
+  Wochenstunden (keine Historisierung). Feiertage gelten für alle, Urlaub/Krankheit nur für die jeweilige Person und
+  werden in der Soll-Spalte als Zusatz (z. B. „1 Feiertag · 2 Tage Urlaub“) ausgewiesen.
+
+**Feiertage, Urlaub & Krankheit**
+
+- Über die Schaltfläche **„Abwesenheiten“** (nur Admin/Bauleiter) öffnet sich ein Dialog für das Jahr der aktuellen
+  Ansicht:
+  - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis und optionale Notiz; Zeiträume desselben
+    Mitarbeiters dürfen sich nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) gezählt, Wochenenden und
+    Feiertage innerhalb eines Zeitraums zählen nicht.
+  - **Feiertage:** Datum + Bezeichnung, einmalig pro Datum (`409` bei Dopplung); gelten für alle Mitarbeiter.
+- Die Einträge lassen sich in der Liste mit dem Papierkorb wieder löschen. Mitarbeiter sehen die Feiertage, aber nur
+  ihre eigenen Abwesenheiten (die Seite lädt sie automatisch mit).
+- Ein Tag wird nur einmal abgezogen: Hat ein Feiertag Vorrang vor Urlaub/Krankheit, zählt er als Feiertag.
+- Bei einer frisch aufgesetzten Datenbank werden für das Vorjahr, das aktuelle und das Folgejahr die bundesweiten
+  Feiertage (Neujahr, Tag der Arbeit, Tag der Deutschen Einheit, 1./2. Weihnachtstag) angelegt; weitere (z. B.
+  regionale) Feiertage können im Dialog ergänzt werden.
 
 ---
 
@@ -84,7 +101,7 @@ Galamanager/
 │  │  ├─ db.js               Schema, Seed-Daten, Datumshelfer
 │  │  ├─ auth.js             JWT-Cookie, requireAuth / requireRole
 │  │  ├─ utils.js            Validierung & Stundenberechnung
-│  │  ├─ routes/             auth, users, projects, time, planning, dashboard
+│  │  ├─ routes/             auth, users, projects, time, planning, absences, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
 │  └─ .env.example           Vorlage
@@ -122,7 +139,7 @@ npm run dev
 
 Beim ersten Start legt das Backend Tabellen an (`CREATE TABLE IF NOT EXISTS`) und befüllt eine leere
 Datenbank automatisch mit Demo-Daten (5 Mitarbeiter, 5 Projekte, Zeiteinträge der letzten Wochen,
-Einsatzplanung für diese und nächste Woche).
+Einsatzplanung für diese und nächste Woche sowie bundesweite Feiertage für Vorjahr, aktuelles und Folgejahr).
 
 ### Produktionsbetrieb (lokal)
 
@@ -277,6 +294,9 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
 | `GET /planning?from&to` | Einsatzplanung im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |
 | `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen | Admin, Bauleiter |
+| `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum | angemeldet |
+| `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
+| `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -289,7 +309,7 @@ HTTP `409` und einer deutschen Meldung, die im Formular angezeigt wird.
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`.
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`.
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

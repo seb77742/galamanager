@@ -1,0 +1,14 @@
+node_modules
+server/node_modules
+dist
+dist-ssr
+.git
+.gitignore
+.vscode
+.idea
+*.log
+server/.env
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore

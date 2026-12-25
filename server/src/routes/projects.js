@@ -1,0 +1,117 @@
+import { Router } from 'express';
+import { pool } from '../db.js';
+import { requireAuth, requireRole } from '../auth.js';
+import { HttpError, clean, isValidDate, round2 } from '../utils.js';
+
+const router = Router();
+const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+router.use(requireAuth);
+
+function normalizeProjectBody(body) {
+  const project_number = clean(body.project_number);
+  const name = clean(body.name);
+  const status = STATUSES.includes(body.status) ? body.status : 'geplant';
+  const client = clean(body.client);
+  const address = clean(body.address);
+  const description = clean(body.description);
+  const start_date = clean(body.start_date);
+  const end_date = clean(body.end_date);
+  const planned = Number(body.planned_hours ?? 0);
+  const color = COLOR_RE.test(body.color || '') ? body.color : '#2f855a';
+
+  if (!project_number) throw new HttpError(400, 'Bitte eine Projektnummer angeben.');
+  if (!name) throw new HttpError(400, 'Bitte einen Projektnamen angeben.');
+  if (start_date && !isValidDate(start_date)) throw new HttpError(400, 'Startdatum ist ungültig.');
+  if (end_date && !isValidDate(end_date)) throw new HttpError(400, 'Enddatum ist ungültig.');
+  if (start_date && end_date && end_date < start_date) throw new HttpError(400, 'Das Enddatum darf nicht vor dem Startdatum liegen.');
+  if (!Number.isFinite(planned) || planned < 0 || planned > 100000) throw new HttpError(400, 'Geplante Stunden sind ungültig.');
+
+  return {
+    project_number,
+    name,
+    client,
+    address,
+    description,
+    status,
+    start_date,
+    end_date,
+    planned_hours: round2(planned),
+    color,
+  };
+}
+
+const PROJECT_SELECT = `
+  SELECT p.id, p.project_number, p.name, p.client, p.address, p.description, p.status,
+         to_char(p.start_date, 'YYYY-MM-DD') AS start_date,
+         to_char(p.end_date, 'YYYY-MM-DD') AS end_date,
+         p.planned_hours, p.color, p.created_at,
+         COALESCE((SELECT SUM(t.hours) FROM time_entries t
+                   WHERE t.project_id = p.id AND t.status <> 'abgelehnt'), 0) AS logged_hours,
+         (SELECT COUNT(*) FROM time_entries t WHERE t.project_id = p.id) AS entry_count
+    FROM projects p
+`;
+
+router.get('/', async (req, res) => {
+  const { rows } = await pool.query(
+    `${PROJECT_SELECT}
+     ORDER BY CASE p.status WHEN 'laufend' THEN 0 WHEN 'geplant' THEN 1 WHEN 'pausiert' THEN 2 ELSE 3 END,
+              p.start_date NULLS LAST, p.id DESC`
+  );
+  res.json({ projects: rows });
+});
+
+router.get('/:id', async (req, res) => {
+  const { rows } = await pool.query(`${PROJECT_SELECT} WHERE p.id = $1`, [Number(req.params.id)]);
+  if (!rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  res.json({ project: rows[0] });
+});
+
+router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const data = normalizeProjectBody(req.body || {});
+  const dup = await pool.query('SELECT 1 FROM projects WHERE lower(project_number) = lower($1)', [data.project_number]);
+  if (dup.rowCount > 0) throw new HttpError(409, 'Diese Projektnummer ist bereits vergeben.');
+
+  const { rows } = await pool.query(
+    `INSERT INTO projects (project_number, name, client, address, description, status, start_date, end_date, planned_hours, color, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    [
+      data.project_number, data.name, data.client, data.address, data.description, data.status,
+      data.start_date, data.end_date, data.planned_hours, data.color, req.user.id,
+    ]
+  );
+  const created = await pool.query(`${PROJECT_SELECT} WHERE p.id = $1`, [rows[0].id]);
+  res.status(201).json({ project: created.rows[0] });
+});
+
+router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await pool.query('SELECT id FROM projects WHERE id = $1', [id]);
+  if (!existing.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const data = normalizeProjectBody(req.body || {});
+  const dup = await pool.query('SELECT 1 FROM projects WHERE lower(project_number) = lower($1) AND id <> $2', [data.project_number, id]);
+  if (dup.rowCount > 0) throw new HttpError(409, 'Diese Projektnummer ist bereits vergeben.');
+
+  await pool.query(
+    `UPDATE projects SET project_number=$1, name=$2, client=$3, address=$4, description=$5, status=$6,
+            start_date=$7, end_date=$8, planned_hours=$9, color=$10
+      WHERE id=$11`,
+    [
+      data.project_number, data.name, data.client, data.address, data.description, data.status,
+      data.start_date, data.end_date, data.planned_hours, data.color, id,
+    ]
+  );
+  const updated = await pool.query(`${PROJECT_SELECT} WHERE p.id = $1`, [id]);
+  res.json({ project: updated.rows[0] });
+});
+
+router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query('DELETE FROM projects WHERE id = $1 RETURNING id', [id]);
+  if (!rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  res.json({ ok: true });
+});
+
+export default router;

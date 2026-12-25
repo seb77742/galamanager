@@ -1,0 +1,28 @@
+services:
+  galamanager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: galamanager:latest
+    container_name: galamanager
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      # Standard: bestehende PostgreSQL-Datenbank auf dem Docker-Host.
+      # Alternativ im Stack überschreiben, z. B. mit host.docker.internal:4900.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://paperless:paperless@192.168.2.115:4900/galamanager}
+      # Pflicht: langer, zufälliger Schlüssel für die Anmelde-Cookies.
+      JWT_SECRET: ${JWT_SECRET}
+      # false = Login über HTTP erlauben (Standard hier). Bei HTTPS-Reverse-Proxy auf true setzen.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

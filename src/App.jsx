@@ -1,0 +1,47 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './hooks/useAuth.js';
+import Layout from './components/Layout.jsx';
+import { FullScreenLoading } from './components/ui.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Projects from './pages/Projects.jsx';
+import TimeTracking from './pages/TimeTracking.jsx';
+import Planning from './pages/Planning.jsx';
+import Employees from './pages/Employees.jsx';
+
+function Protected({ adminOnly = false, children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <FullScreenLoading />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />;
+  return children;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route
+        element={
+          <Protected>
+            <Layout />
+          </Protected>
+        }
+      >
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/projekte" element={<Projects />} />
+        <Route path="/zeiterfassung" element={<TimeTracking />} />
+        <Route path="/planung" element={<Planning />} />
+        <Route
+          path="/mitarbeiter"
+          element={
+            <Protected adminOnly>
+              <Employees />
+            </Protected>
+          }
+        />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

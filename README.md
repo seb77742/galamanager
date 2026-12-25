@@ -1,0 +1,283 @@
+# Galamanager – GaLaBau Software (Kern-MVP)
+
+Webbasierte Branchenlösung für Garten- und Landschaftsbaubetriebe, angelehnt an **galawork**.
+Dieses Repository enthält den abgestimmten **Kern-MVP**: Login & Rollen, Dashboard, Projekte/Baustellen,
+Mitarbeiterverwaltung, Zeiterfassung mit Freigabe sowie Tages-/Wochen-Einsatzplanung.
+
+Die Oberfläche ist durchgängig deutsch.
+
+---
+
+## Funktionen im Überblick
+
+| Bereich | Beschreibung |
+| --- | --- |
+| **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
+| **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
+| **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
+| **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
+| **Zeiterfassung** | Wochenansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
+
+### Rollen & Rechte
+
+| Aktion | Admin | Bauleiter | Mitarbeiter |
+| --- | :---: | :---: | :---: |
+| Dashboard | ✔ | ✔ | ✔ (eigene Zahlen) |
+| Projekte ansehen | ✔ | ✔ | ✔ |
+| Projekte anlegen / bearbeiten / löschen | ✔ | ✔ | – |
+| Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
+| Einsätze planen / ändern / löschen | ✔ | ✔ | – |
+| Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
+| Eigene Zeiteinträge erfassen / bearbeiten / löschen | ✔ | ✔ | ✔ |
+| Zeiteinträge genehmigen / ablehnen | ✔ | ✔ | – |
+| Mitarbeiter verwalten | ✔ | – | – |
+
+**Freigabe-Logik der Zeiterfassung**
+
+- Einträge, die Admin oder Bauleiter für sich selbst erfassen, sind automatisch `genehmigt`.
+- Einträge für andere Mitarbeiter werden als `eingereicht` („Offen“) gespeichert und warten auf Freigabe.
+- Sobald ein Mitarbeiter einen genehmigten oder abgelehnten Eintrag bearbeitet, springt er zurück auf `eingereicht`.
+- Die Dauer wird aus `Von`/`Bis`/`Pause` berechnet; lässt man die Zeiten leer, kann man die Stunden direkt eingeben.
+
+---
+
+## Technik
+
+- **Frontend:** React 19, Vite 8, React Router 7, lucide-react, eigenes CSS-Designsystem (kein UI-Framework)
+- **Backend:** Node.js, Express 5, `pg`, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`
+- **Datenbank:** PostgreSQL (eigene Datenbank `galamanager`)
+- **Dev-Server:** Vite auf Port `5173` mit Proxy `/api` → `http://localhost:4000`
+
+### Projektstruktur
+
+```
+Galamanager/
+├─ src/                      Frontend
+│  ├─ components/            Layout, Toast, UI-Bausteine (Modal, Badges, Avatar …)
+│  ├─ context/AuthContext    AuthProvider (Login-Status & Rollen-Helfer)
+│  ├─ hooks/                 useAuth, useToast (Context + Hooks, getrennt von den Providern)
+│  ├─ lib/                   API-Wrapper, Formatierungs-/Datumshelfer
+│  ├─ pages/                 Login, Dashboard, Projects, Employees, TimeTracking, Planning
+│  ├─ App.jsx                Routen & Zugriffsschutz
+│  ├─ main.jsx               Einstiegspunkt
+│  └─ styles.css             komplettes Designsystem
+├─ server/                   Backend
+│  ├─ src/
+│  │  ├─ db.js               Schema, Seed-Daten, Datumshelfer
+│  │  ├─ auth.js             JWT-Cookie, requireAuth / requireRole
+│  │  ├─ utils.js            Validierung & Stundenberechnung
+│  │  ├─ routes/             auth, users, projects, time, planning, dashboard
+│  │  └─ index.js            Express-App (Port 4000)
+│  ├─ .env                   lokale Konfiguration (nicht im Git)
+│  └─ .env.example           Vorlage
+├─ Dockerfile                Multi-Stage-Build (Frontend + Backend)
+├─ docker-compose.yml        Stack für Docker / Portainer
+├─ .dockerignore
+├─ vite.config.js
+└─ package.json
+```
+
+---
+
+## Einrichtung & Start
+
+Voraussetzungen: Node.js ≥ 20, npm und eine erreichbare PostgreSQL-Datenbank.
+
+```powershell
+# 1. Abhängigkeiten installieren (Frontend + Backend)
+npm install
+npm --prefix server install
+
+# 2. Backend konfigurieren
+#    server/.env anlegen (siehe server/.env.example) – oder vorhandene .env nutzen:
+#    DATABASE_URL=postgresql://BENUTZER:PASSWORT@HOST:PORT/galamanager
+#    PORT=4000
+#    JWT_SECRET=...
+#    NODE_ENV=development
+
+# 3. Entwicklung starten (API + Vite gemeinsam)
+npm run dev
+```
+
+- Frontend: <http://localhost:5173>
+- API: <http://localhost:4000/api/health>
+
+Beim ersten Start legt das Backend Tabellen an (`CREATE TABLE IF NOT EXISTS`) und befüllt eine leere
+Datenbank automatisch mit Demo-Daten (5 Mitarbeiter, 5 Projekte, Zeiteinträge der letzten Wochen,
+Einsatzplanung für diese und nächste Woche).
+
+### Produktionsbetrieb (lokal)
+
+```powershell
+npm run build      # baut das Frontend nach dist/
+npm start          # startet nur das Backend; liefert dist/ unter http://localhost:4000 aus
+```
+
+---
+
+## Docker & Portainer
+
+Die App lässt sich als Container betreiben. Mitgeliefert sind `Dockerfile` (Multi-Stage: Frontend-Build +
+Express-Server), `.dockerignore` und `docker-compose.yml`.
+
+Der Container baut das Frontend, liefert es zusammen mit der API auf Port `4000` aus und verbindet sich mit der
+bestehenden PostgreSQL-Datenbank (Tabellen werden bei Bedarf angelegt, vorhandene Daten bleiben erhalten).
+
+| Variable | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `JWT_SECRET` | ja | langer, zufälliger Schlüssel für die Anmelde-Cookies (ohne ihn startet der Container im Produktionsmodus nicht) |
+| `DATABASE_URL` | nein | Standard: `postgresql://paperless:paperless@192.168.2.115:4900/galamanager`; alternativ `…@host.docker.internal:4900/galamanager` |
+| `COOKIE_SECURE` | nein | Standard `false` (Login über HTTP erlaubt). Bei HTTPS-Reverse-Proxy auf `true` setzen |
+| `APP_PORT` | nein | Host-Port, Standard `8080` |
+
+### Variante A – Portainer-Stack aus Git (empfohlen)
+
+1. Projekt in ein Git-Repository legen (GitHub/Gitea/GitLab), das der Docker-Host erreichen kann.
+2. Portainer → **Stacks → Add stack → Repository**: Repo-URL, Branch und Compose-Pfad `docker-compose.yml` angeben
+   (bei privatem Repo Git-Zugangsdaten hinterlegen).
+3. Unter **Environment variables** setzen: `JWT_SECRET` (z. B. mit `openssl rand -hex 32` erzeugen), optional
+   `APP_PORT`, `DATABASE_URL`, `COOKIE_SECURE`.
+4. **Deploy the stack** – Portainer baut das Image aus dem Dockerfile und startet den Container.
+5. App öffnen: `http://192.168.2.115:8080` (bzw. gewählter `APP_PORT`).
+
+### Variante B – Projekt auf dem Docker-Host
+
+Ordner auf den Host kopieren (z. B. `/opt/galamanager`) und dort starten:
+
+```bash
+JWT_SECRET=... docker compose up -d --build
+```
+
+### Variante C – Image aus einer Registry
+
+Image bauen und pushen (`docker build -t registry.example/galamanager:latest .` …) und in Portainer einen Stack
+mit `image: registry.example/galamanager:latest` anlegen (ohne `build`).
+
+> Ein Stack aus dem Portainer-**Web-Editor** kann nicht bauen (`build: .` braucht den Quellcode) – dafür Variante A,
+> B oder C nutzen.
+
+**Datenbank-Erreichbarkeit:** Der Container erreicht die bestehende DB über `192.168.2.115:4900`. Falls das aus dem
+Container nicht klappt, in `DATABASE_URL` `host.docker.internal:4900` verwenden (im Compose bereits per
+`extra_hosts` gemappt). Die Datenbank `galamanager` muss existieren.
+
+### OpenCode im Container (optional)
+
+OpenCode veröffentlicht ein eigenes Image: `ghcr.io/anomalyco/opencode:<version>` (Entrypoint ist `opencode`).
+Der Container startet den Server im Vordergrund (`serve`); die Web-Oberfläche ist passwortgeschützt unter
+`http://<host>:4096` erreichbar, alternativ verbindet man die lokale CLI per `opencode --server http://<host>:4096`.
+
+Beispiel-Stack für Portainer (Stacks → Add stack → Web editor):
+
+```yaml
+services:
+  opencode:
+    image: ghcr.io/anomalyco/opencode:2.6.7
+    container_name: opencode
+    restart: unless-stopped
+    command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
+    ports:
+      - "4096:4096"
+    environment:
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}   # Key des genutzten Providers
+    volumes:
+      - opencode-data:/root/.local/share/opencode
+      - opencode-config:/root/.config/opencode
+      - ${WORKSPACE_PATH:-/opt/galamanager}:/workspace
+    working_dir: /workspace
+volumes:
+  opencode-data:
+  opencode-config:
+```
+
+- `OPENCODE_PASSWORD`: festes Passwort für Web-Oberfläche/API (sonst wird bei jedem Start ein neues erzeugt).
+- API-Key des Providers als Umgebungsvariable (z. B. `ANTHROPIC_API_KEY`; andere Provider laut OpenCode-Doku).
+- `WORKSPACE_PATH`: Pfad zum Projekt auf dem Docker-Host (z. B. `/opt/galamanager`), damit OpenCode daran arbeiten kann.
+- Die Volumes `opencode-data` und `opencode-config` bewahren Sitzungen und Konfiguration über Neustarts hinweg.
+- Sicherheit: Port `4096` nicht direkt ins Internet stellen; für Fernzugriff einen Reverse Proxy mit HTTPS nutzen.
+
+---
+
+## Demo-Zugänge
+
+| Rolle | E-Mail | Passwort |
+| --- | --- | --- |
+| Admin (Sebastian Abel) | `admin@galamanager.de` | `Admin123!` |
+| Bauleiter (Lena Hoffmann) | `bauleiter@galamanager.de` | `Bauleiter123!` |
+| Mitarbeiter (Max Schulz) | `mitarbeiter@galamanager.de` | `Mitarbeiter123!` |
+| Mitarbeiterin (Anna Weber) | `anna@galamanager.de` | `Mitarbeiter123!` |
+| Mitarbeiter (Jonas Klein) | `jonas@galamanager.de` | `Mitarbeiter123!` |
+
+Auf der Login-Seite lassen sich die drei Hauptrollen per Klick vorausfüllen.
+
+> **Hinweis:** Die Demo-Zugänge sind nur für Entwicklung/Demo gedacht. Vor einem echten Einsatz
+> `JWT_SECRET` ändern, Passwörter anpassen und die Demo-Daten entfernen.
+
+---
+
+## Skripte
+
+| Befehl | Beschreibung |
+| --- | --- |
+| `npm run dev` | API (Port 4000, `node --watch`) und Vite (Port 5173) parallel |
+| `npm run dev:web` | nur Frontend |
+| `npm run dev:server` | nur Backend |
+| `npm run build` | Produktions-Build nach `dist/` |
+| `npm start` | Backend starten (liefert `dist/` mit aus, falls vorhanden) |
+| `npm run lint` | Oxlint über das Projekt |
+| `npm --prefix server run db:test` | Verbindungstest zur Datenbank |
+
+---
+
+## API-Überblick
+
+Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
+
+| Methode & Pfad | Zweck | Berechtigung |
+| --- | --- | --- |
+| `POST /auth/login` | Anmelden `{ email, password }` | öffentlich |
+| `POST /auth/logout` | Abmelden | angemeldet |
+| `GET /auth/me` | Aktueller Benutzer | angemeldet |
+| `PUT /auth/password` | Passwort ändern `{ current_password, new_password }` | angemeldet |
+| `GET /users` | Teamliste | Admin, Bauleiter |
+| `POST/PUT/DELETE /users[/:id]` | Mitarbeiter verwalten | Admin |
+| `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
+| `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
+| `GET /time-entries?from&to` | Zeiteinträge im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |
+| `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
+| `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
+| `GET /planning?from&to` | Einsatzplanung im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |
+| `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen | Admin, Bauleiter |
+| `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
+| `GET /health` | Health-Check | öffentlich |
+
+Konflikte (z. B. doppelte Einsatzplanung für denselben Mitarbeiter am selben Tag) liefert die API mit
+HTTP `409` und einer deutschen Meldung, die im Formular angezeigt wird.
+
+---
+
+## Datenbank & Zurücksetzen
+
+- Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
+  `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
+- Tabellen: `users`, `projects`, `time_entries`, `planning`.
+- Komplett zurücksetzen und Demo-Daten neu erzeugen:
+
+```sql
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+```
+
+Danach das Backend neu starten – Schema und Seed werden frisch angelegt.
+
+---
+
+## Nächste Ausbauschritte (über den Kern-MVP hinaus)
+
+- Bautagebuch mit Fotos und Dokumentation
+- Abwesenheiten / Urlaub und Krankmeldungen
+- Geräte- und Maschinenverwaltung
+- Material- und Fuhrparkplanung
+- Controlling / Auswertungen (Stunden je Projekt, Nachkalkulation)
+- Drag-&-Drop in der Einsatzplanung, Benachrichtigungen, Export (PDF/CSV)

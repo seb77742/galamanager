@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Search,
+  Pencil,
+  Trash2,
+  Mail,
+  Phone,
+  Users,
+  UserPlus,
+  RefreshCw,
+} from 'lucide-react';
+import { useAuth } from '../hooks/useAuth.js';
+import { useToast } from '../hooks/useToast.js';
+import { api } from '../lib/api.js';
+import { PROJECT_COLORS, ROLE_LABELS, fmtNum } from '../lib/format.js';
+import {
+  Avatar,
+  ColorPicker,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Loading,
+  Modal,
+  RoleBadge,
+} from '../components/ui.jsx';
+
+function UserFormModal({ user, onClose, onSaved }) {
+  const toast = useToast();
+  const isEdit = Boolean(user);
+  const [form, setForm] = useState(() => ({
+    name: user?.name || '',
+    email: user?.email || '',
+    role: user?.role || 'mitarbeiter',
+    weekly_hours: user?.weekly_hours ?? 40,
+    phone: user?.phone || '',
+    color: user?.color || PROJECT_COLORS[2],
+    active: user?.active ?? true,
+    password: '',
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!form.name.trim()) return setError('Bitte einen Namen angeben.');
+    if (!form.email.trim()) return setError('Bitte eine E-Mail-Adresse angeben.');
+    if (!isEdit && form.password.length < 8) return setError('Das Passwort muss mindestens 8 Zeichen lang sein.');
+    if (isEdit && form.password && form.password.length < 8) return setError('Das Passwort muss mindestens 8 Zeichen lang sein.');
+    setBusy(true);
+    try {
+      const body = {
+        name: form.name,
+        email: form.email,
+        role: form.role,
+        weekly_hours: Number(form.weekly_hours || 0),
+        phone: form.phone,
+        color: form.color,
+        active: form.active,
+        password: form.password || undefined,
+      };
+      if (isEdit) {
+        await api(`/users/${user.id}`, { method: 'PUT', body });
+        toast('Mitarbeiter wurde aktualisiert.');
+      } else {
+        await api('/users', { method: 'POST', body });
+        toast('Mitarbeiter wurde angelegt.');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isEdit ? 'Mitarbeiter bearbeiten' : 'Neuer Mitarbeiter'}
+      subtitle={isEdit ? user.email : 'Zugang und Rolle festlegen'}
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="form-grid form-grid-2">
+          <Field label="Name" required>
+            <input value={form.name} onChange={set('name')} placeholder="Vor- und Nachname" autoFocus required />
+          </Field>
+          <Field label="E-Mail" required>
+            <input type="email" value={form.email} onChange={set('email')} placeholder="name@betrieb.de" required />
+          </Field>
+          <Field label="Rolle">
+            <select value={form.role} onChange={set('role')}>
+              {Object.entries(ROLE_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Wochenstunden">
+            <input type="number" min="0" max="80" step="0.5" value={form.weekly_hours} onChange={set('weekly_hours')} />
+          </Field>
+          <Field label="Telefon">
+            <input value={form.phone} onChange={set('phone')} placeholder="optional" />
+          </Field>
+          <div className="field">
+            <span className="field-label">Farbe</span>
+            <ColorPicker value={form.color} onChange={(c) => setForm((f) => ({ ...f, color: c }))} colors={PROJECT_COLORS} />
+          </div>
+          <Field label={isEdit ? 'Neues Passwort' : 'Passwort'} hint={isEdit ? 'Leer lassen, um das Passwort nicht zu ändern. Mindestens 8 Zeichen.' : 'Mindestens 8 Zeichen'} required={!isEdit}>
+            <input
+              type="text"
+              value={form.password}
+              onChange={set('password')}
+              placeholder={isEdit ? 'unverändert lassen' : 'z. B. Willkommen123'}
+              autoComplete="new-password"
+            />
+          </Field>
+          {isEdit && (
+            <div className="field">
+              <span className="field-label">Status</span>
+              <label className="checkline checkline-box">
+                <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
+                <span>Konto aktiv (kann sich anmelden)</span>
+              </label>
+            </div>
+          )}
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Mitarbeiter anlegen'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function Employees() {
+  const { user: me } = useAuth();
+  const toast = useToast();
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [search, setSearch] = useState('');
+  const [modal, setModal] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    api('/users')
+      .then((d) => {
+        if (!alive) return;
+        setUsers(d.users);
+        setError('');
+      })
+      .catch((err) => {
+        if (alive) setError(err.message);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reloadKey]);
+
+  function reload() {
+    setReloadKey((k) => k + 1);
+  }
+
+  function retry() {
+    setLoading(true);
+    reload();
+  }
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter((u) => [u.name, u.email, ROLE_LABELS[u.role]].some((v) => (v || '').toLowerCase().includes(q)));
+  }, [users, search]);
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await api(`/users/${deleting.id}`, { method: 'DELETE' });
+      toast(`Mitarbeiter „${deleting.name}“ wurde gelöscht.`);
+      setDeleting(null);
+      reload();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  if (loading) return <Loading />;
+
+  return (
+    <div className="page">
+      <div className="page-toolbar">
+        <div className="search-box">
+          <Search size={17} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Name, E-Mail oder Rolle suchen …"
+            aria-label="Mitarbeiter durchsuchen"
+          />
+        </div>
+        <span className="toolbar-count">
+          {filtered.length} {filtered.length === 1 ? 'Person' : 'Personen'}
+        </span>
+        <div className="spacer" />
+        <button type="button" className="btn btn-primary" onClick={() => setModal({ user: null })}>
+          <UserPlus size={17} /> Neuer Mitarbeiter
+        </button>
+      </div>
+
+      {error && (
+        <div className="alert alert-error alert-row">
+          <span>Mitarbeiter konnten nicht geladen werden: {error}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={retry}>
+            <RefreshCw size={15} /> Erneut versuchen
+          </button>
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            icon={Users}
+            title="Keine Mitarbeiter gefunden"
+            text="Passe die Suche an oder lege einen neuen Mitarbeiter an."
+          />
+        </div>
+      ) : (
+        <div className="user-grid">
+          {filtered.map((u) => {
+            const isSelf = u.id === me.id;
+            const weekPct = u.weekly_hours > 0 ? Math.min(100, Math.round((u.week_hours / u.weekly_hours) * 100)) : 0;
+            const over = u.weekly_hours > 0 && u.week_hours > u.weekly_hours;
+            return (
+              <article key={u.id} className={`user-card ${!u.active ? 'is-inactive' : ''}`}>
+                <div className="user-card-head">
+                  <Avatar name={u.name} color={u.color} size={48} />
+                  <div className="user-card-title">
+                    <div className="user-name-row">
+                      <h3>{u.name}</h3>
+                      {isSelf && <span className="self-tag">Du</span>}
+                    </div>
+                    <div className="user-tags">
+                      <RoleBadge role={u.role} />
+                      {!u.active && <span className="badge badge-gray"><span className="badge-dot" />Deaktiviert</span>}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="user-contact">
+                  <span>
+                    <Mail size={15} /> {u.email}
+                  </span>
+                  {u.phone && (
+                    <span>
+                      <Phone size={15} /> {u.phone}
+                    </span>
+                  )}
+                </div>
+
+                <div className="user-hours">
+                  <div className="progress-top">
+                    <span className="progress-label">Diese Woche</span>
+                    <span className={`progress-pct ${over ? 'is-over' : ''}`}>
+                      {fmtNum(u.week_hours, 1)} / {fmtNum(u.weekly_hours, 0)} Std.
+                    </span>
+                  </div>
+                  <div className="progress-bar">
+                    <div className="progress-fill" style={{ width: `${weekPct}%`, background: over ? undefined : u.color }} />
+                  </div>
+                </div>
+
+                <div className="user-foot">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setModal({ user: u })}>
+                    <Pencil size={15} /> Bearbeiten
+                  </button>
+                  {!isSelf && (
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      title="Mitarbeiter löschen"
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeleting(u);
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {modal && <UserFormModal user={modal.user} onClose={() => setModal(null)} onSaved={reload} />}
+
+      {deleting && (
+        <ConfirmDialog
+          title="Mitarbeiter löschen?"
+          confirmLabel="Mitarbeiter löschen"
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => setDeleting(null)}
+          onConfirm={confirmDelete}
+        >
+          <p>
+            Möchtest du <strong>{deleting.name}</strong> wirklich löschen?
+          </p>
+          <p className="muted">
+            Mitarbeiter mit erfassten Zeiten oder Einsätzen können nicht gelöscht werden – deaktiviere das Konto stattdessen.
+          </p>
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}

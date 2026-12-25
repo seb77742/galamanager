@@ -1,0 +1,274 @@
+import 'dotenv/config';
+import pg from 'pg';
+import bcrypt from 'bcryptjs';
+
+// --- Typ-Parser: numeric/int8 als Number, date als 'YYYY-MM-DD'-String ---
+pg.types.setTypeParser(1700, (v) => parseFloat(v));
+pg.types.setTypeParser(20, (v) => parseInt(v, 10));
+pg.types.setTypeParser(1082, (v) => v);
+
+export const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 10,
+  connectionTimeoutMillis: 8000,
+});
+
+pool.on('error', (err) => console.error('Postgres-Pool-Fehler:', err.message));
+
+export function isoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function addDays(d, n) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+export function startOfWeek(d = new Date()) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const offset = (x.getDay() + 6) % 7; // Montag = 0
+  x.setDate(x.getDate() - offset);
+  return x;
+}
+
+export function currentWeekRange() {
+  const monday = startOfWeek();
+  return { from: isoDate(monday), to: isoDate(addDays(monday, 6)) };
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'mitarbeiter' CHECK (role IN ('admin','bauleiter','mitarbeiter')),
+  weekly_hours NUMERIC(5,2) NOT NULL DEFAULT 40,
+  phone TEXT,
+  color TEXT NOT NULL DEFAULT '#2f855a',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id SERIAL PRIMARY KEY,
+  project_number TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  client TEXT,
+  address TEXT,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'geplant' CHECK (status IN ('geplant','laufend','pausiert','abgeschlossen')),
+  start_date DATE,
+  end_date DATE,
+  planned_hours NUMERIC(8,2) NOT NULL DEFAULT 0,
+  color TEXT NOT NULL DEFAULT '#2f855a',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS time_entries (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  start_time TIME,
+  end_time TIME,
+  break_minutes INTEGER NOT NULL DEFAULT 0,
+  hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+  activity TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'eingereicht' CHECK (status IN ('eingereicht','genehmigt','abgelehnt')),
+  review_note TEXT,
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_time_entries_date ON time_entries(date);
+CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
+CREATE INDEX IF NOT EXISTS idx_time_entries_project ON time_entries(project_id);
+
+CREATE TABLE IF NOT EXISTS planning (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  start_time TIME,
+  end_time TIME,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_planning_date ON planning(date);
+`;
+
+const COLORS = {
+  admin: '#b45309',
+  bauleiter: '#0e7490',
+  mitarbeiter: '#2f855a',
+};
+
+async function seedDemoData(client) {
+  const hash = (pw) => bcrypt.hash(pw, 10);
+  const adminHash = await hash('Admin123!');
+  const bauleiterHash = await hash('Bauleiter123!');
+  const mitarbeiterHash = await hash('Mitarbeiter123!');
+
+  const users = [
+    ['Sebastian Abel', 'admin@galamanager.de', adminHash, 'admin', 40, '05154 123456', COLORS.admin],
+    ['Lena Hoffmann', 'bauleiter@galamanager.de', bauleiterHash, 'bauleiter', 40, '05154 123457', '#0e7490'],
+    ['Max Schulz', 'mitarbeiter@galamanager.de', mitarbeiterHash, 'mitarbeiter', 40, '05154 123458', '#2f855a'],
+    ['Anna Weber', 'anna@galamanager.de', mitarbeiterHash, 'mitarbeiter', 35, '05154 123459', '#7c3aed'],
+    ['Jonas Klein', 'jonas@galamanager.de', mitarbeiterHash, 'mitarbeiter', 40, '05154 123460', '#be123c'],
+  ];
+  const userIds = {};
+  for (const u of users) {
+    const r = await client.query(
+      `INSERT INTO users (name, email, password_hash, role, weekly_hours, phone, color) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      u
+    );
+    userIds[u[1]] = r.rows[0].id;
+  }
+  const adminId = userIds['admin@galamanager.de'];
+  const bauleiterId = userIds['bauleiter@galamanager.de'];
+
+  const today = new Date();
+  const monday = startOfWeek(today);
+  const add = (n) => isoDate(addDays(monday, n));
+
+  const projectRows = [
+    ['GA-2026-014', 'Neugestaltung Stadtgarten', 'Stadtwerke Aerzen', 'Schlosspark 1, 31855 Aerzen', 'Komplette Neugestaltung des Stadtgartens mit neuen Wegen, Sitzmauern, Staudenbeeten und Bewässerung.', 'laufend', add(-14), add(30), 320, '#2f855a', adminId],
+    ['GA-2026-018', 'Vorgarten Familie Müller', 'Familie Müller', 'Lindenweg 12, 31785 Hameln', 'Vorgarten neu anlegen: Pflasterarbeiten, Bepflanzung und Rasenfläche.', 'laufend', add(-7), add(10), 190, '#0e7490', bauleiterId],
+    ['GA-2026-021', 'Gewerbegebiet Nord – Außenanlagen', 'Nordbau GmbH', 'Industriestraße 8, 31855 Aerzen', 'Außenanlagen inkl. Parkplätze, Grünstreifen und Beleuchtung für neues Gewerbegebiet.', 'geplant', add(7), add(60), 480, '#b45309', adminId],
+    ['GA-2026-011', 'Pflegeauftrag Wohnanlage Sonnenhof', 'Wohnbau Sonnenhof eG', 'Am Sonnenhof 3, 31840 Hessisch Oldendorf', 'Laufende Grünpflege: Rasen mähen, Hecken schneiden, Beete pflegen.', 'laufend', add(-30), add(120), 260, '#7c3aed', adminId],
+    ['GA-2026-007', 'Dachbegrünung Kita Regenbogen', 'Stadt Aerzen', 'Schulstraße 5, 31855 Aerzen', 'Extensive Dachbegrünung mit Sedum-Pflanzen und Substrataufbau.', 'abgeschlossen', add(-60), add(-21), 80, '#be123c', bauleiterId],
+  ];
+  const projectIds = [];
+  for (const p of projectRows) {
+    const r = await client.query(
+      `INSERT INTO projects (project_number, name, client, address, description, status, start_date, end_date, planned_hours, color, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      p
+    );
+    projectIds.push(r.rows[0].id);
+  }
+
+  // Deterministischer Zufall, damit die Demo-Daten stabil sind
+  let seed = 42;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+
+  const workerIds = [bauleiterId, userIds['mitarbeiter@galamanager.de'], userIds['anna@galamanager.de'], userIds['jonas@galamanager.de']];
+  const activities = ['Pflasterarbeiten', 'Bepflanzung', 'Erdarbeiten', 'Rasen mähen', 'Heckenschnitt', 'Baustellenvorbereitung', 'Bewässerung montieren', 'Mauerarbeiten'];
+
+  // Zeiten: letzte 3 Wochen + laufende Woche (bis heute)
+  for (let week = -3; week <= 0; week++) {
+    const weekMonday = addDays(monday, week * 7);
+    for (let w = 0; w < workerIds.length; w++) {
+      const uid = workerIds[w];
+      for (let day = 0; day < 5; day++) {
+        const date = addDays(weekMonday, day);
+        if (date > today) continue;
+
+        // Laufende Projekte: Stadtgarten (0), Vorgarten (1), Pflege (3)
+        // In Woche -3 arbeiteten Anna und Jonas am inzwischen abgeschlossenen Projekt (4).
+        let projectId;
+        if (week === -3 && (w === 2 || w === 3)) {
+          projectId = projectIds[4];
+        } else {
+          projectId = [projectIds[0], projectIds[1], projectIds[3]][(w + day + (week + 4)) % 3];
+        }
+        const isToday = isoDate(date) === isoDate(today);
+        const isYesterday = isoDate(date) === isoDate(addDays(today, -1));
+
+        let status = 'genehmigt';
+        let reviewedBy = adminId;
+        let reviewNote = null;
+        if (isToday) {
+          status = 'eingereicht';
+          reviewedBy = null;
+        } else if (isYesterday && w % 2 === 1) {
+          status = 'eingereicht';
+          reviewedBy = null;
+        } else if (week === -2 && day === 2 && w === 2) {
+          status = 'abgelehnt';
+          reviewNote = 'Bitte Projekt und Tätigkeit prüfen.';
+        }
+
+        const startHour = 7 + (rnd() > 0.5 ? 0 : 0.5);
+        const breakMin = 30;
+        let hours = 8 + (rnd() > 0.6 ? 0.5 : rnd() > 0.3 ? 0 : -0.5);
+        if (status === 'abgelehnt') hours = 6.5;
+        const sh = Math.floor(startHour);
+        const sm = startHour % 1 ? '30' : '00';
+        const endMinutes = Math.round(startHour * 60 + hours * 60 + breakMin);
+        const eh = Math.floor(endMinutes / 60);
+        const em = String(endMinutes % 60).padStart(2, '0');
+
+        await client.query(
+          `INSERT INTO time_entries (user_id, project_id, date, start_time, end_time, break_minutes, hours, activity, note, status, review_note, reviewed_by, reviewed_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          [
+            uid,
+            projectId,
+            isoDate(date),
+            `${String(sh).padStart(2, '0')}:${sm}`,
+            `${String(eh).padStart(2, '0')}:${em}`,
+            breakMin,
+            hours,
+            activities[(w + day + (week + 4)) % activities.length],
+            null,
+            status,
+            reviewNote,
+            reviewedBy,
+            reviewedBy ? new Date() : null,
+          ]
+        );
+      }
+    }
+  }
+
+  // Planung: aktuelle Woche Mo–Fr + nächste Woche Mo–Mi
+  const planningWeeks = [0, 1];
+  for (const week of planningWeeks) {
+    const weekMonday = addDays(monday, week * 7);
+    const lastDay = week === 0 ? 4 : 2;
+    for (let w = 0; w < workerIds.length; w++) {
+      const uid = workerIds[w];
+      for (let day = 0; day <= lastDay; day++) {
+        const date = addDays(weekMonday, day);
+        const projectIdx = (w * 2 + day + (week === 0 ? 0 : 1)) % 4;
+        await client.query(
+          `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id, date) DO NOTHING`,
+          [projectIds[projectIdx], uid, isoDate(date), '07:00', '16:00', null, bauleiterId]
+        );
+      }
+    }
+  }
+
+  console.log('Demo-Daten wurden angelegt.');
+}
+
+export async function initDb() {
+  const client = await pool.connect();
+  try {
+    await client.query(SCHEMA);
+    const { rows } = await client.query('SELECT COUNT(*) AS c FROM users');
+    if (rows[0].c === 0) {
+      await client.query('BEGIN');
+      try {
+        await seedDemoData(client);
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      }
+    }
+  } finally {
+    client.release();
+  }
+}

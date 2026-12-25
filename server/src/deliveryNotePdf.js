@@ -1,4 +1,9 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
 
 const GREEN = '#14532d';
 const INK = '#152a1e';
@@ -53,15 +58,16 @@ export function sendDeliveryNotePdf(res, note, project) {
   const right = 545;
   const width = right - left;
 
-  // Kopf
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(24).text('LIEFERSCHEIN', left, 50);
+  // Kopf: Firmenlogo links, Titel + Nummer/Datum rechts
+  doc.image(LOGO_PATH, left, 42, { width: 150 });
+  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(24).text('LIEFERSCHEIN', 320, 46, { width: 225, align: 'right' });
   doc.fillColor(INK).font('Helvetica').fontSize(10);
-  doc.text(`Nr. ${noteNumber(note.id)}`, 350, 56, { width: 195, align: 'right' });
-  doc.text(`Datum: ${fmtDate(note.created_at)}`, 350, 70, { width: 195, align: 'right' });
-  doc.moveTo(left, 96).lineTo(right, 96).lineWidth(1.5).strokeColor(GREEN).stroke();
+  doc.text(`Nr. ${noteNumber(note.id)}`, 320, 76, { width: 225, align: 'right' });
+  doc.text(`Datum: ${fmtDate(note.created_at)}`, 320, 90, { width: 225, align: 'right' });
+  doc.moveTo(left, 120).lineTo(right, 120).lineWidth(1.5).strokeColor(GREEN).stroke();
 
   // Empfänger (links)
-  let y = 112;
+  let y = 136;
   doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('EMPFÄNGER', left, y, { characterSpacing: 1 });
   y += 14;
   const recipient =
@@ -77,11 +83,11 @@ export function sendDeliveryNotePdf(res, note, project) {
   }
 
   // Projekt (rechts)
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', 330, 112, { characterSpacing: 1 });
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', 330, 136, { characterSpacing: 1 });
   doc.fillColor(INK).font('Helvetica').fontSize(10);
-  doc.text(`${project.project_number || ''} · ${project.name || ''}`, 330, 126, { width: 215 });
+  doc.text(`${project.project_number || ''} · ${project.name || ''}`, 330, 150, { width: 215 });
 
-  let ty = Math.max(y + 10, 190);
+  let ty = Math.max(y + 10, 214);
 
   // Tabellenkopf
   doc.rect(left, ty, width, 22).fill('#edf5ef');

@@ -147,9 +147,10 @@ Die Oberfläche ist durchgängig deutsch.
   Positionen werden als Momentaufnahme (Name, Menge, Einheit) gespeichert – spätere Änderungen oder Löschen des
   Lagermaterials ändern bestehende Lieferscheine nicht.
 - **PDF-Export:** In der Ansicht eines erstellten Lieferscheins (Klick auf die Kachel mit Dokument-Symbol) gibt es
-  **„PDF herunterladen“** (`GET /api/delivery-notes/:id/pdf`, erzeugt mit `pdfkit`): A4-Lieferschein mit Nummer
-  (`LS-0001`), Datum, Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschrifts-
-  zeilen und Fußzeile. Bild-Lieferscheine (Upload/Foto) haben kein PDF.
+  **„PDF herunterladen“** (`GET /api/delivery-notes/:id/pdf`, erzeugt mit `pdfkit`): A4-Lieferschein mit
+  **Firmenlogo** („abel. – Ihr Landschaftsgärtner“, `server/src/assets/abel-logo.png`) oben links, Nummer (`LS-0001`),
+  Datum, Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschriftszeilen und
+  Fußzeile. Bild-Lieferscheine (Upload/Foto) haben kein PDF.
 - Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (erstellte Lieferscheine legen Admin/Bauleiter an).
 
 ---

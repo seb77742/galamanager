@@ -51,7 +51,37 @@ function calcHours(start, end, pause) {
   return Math.round((diff / 60) * 100) / 100;
 }
 
-function EntryFormModal({ entry, projects, users, isApprover, me, defaultDate, onClose, onSaved }) {
+function timeToMinutes(t) {
+  const m = /^(\d{2}):(\d{2})$/.exec(t || '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+// Sucht unter den geladenen Einträgen einen zeitlichen Überschneider für denselben Mitarbeiter und Tag.
+// Abgelehnte Einträge, Einträge ohne Von/Bis und der gerade bearbeitete Eintrag zählen nicht.
+function findOverlap(entries, { userId, date, startTime, endTime, excludeId }) {
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  if (start === null || end === null || !date || !userId) return null;
+  return (
+    entries.find(
+      (e) =>
+        e.id !== excludeId &&
+        e.user_id === Number(userId) &&
+        e.date === date &&
+        e.status !== 'abgelehnt' &&
+        timeToMinutes(e.start_time) !== null &&
+        timeToMinutes(e.end_time) !== null &&
+        timeToMinutes(e.start_time) < end &&
+        timeToMinutes(e.end_time) > start
+    ) || null
+  );
+}
+
+function overlapMessage(overlap, date) {
+  return `Zeitüberschneidung: ${overlap.user_name} hat am ${fmtDate(date)} bereits einen Eintrag von ${overlap.start_time} bis ${overlap.end_time} Uhr (${overlap.project_name}). Bitte die Zeiten anpassen.`;
+}
+
+function EntryFormModal({ entry, projects, users, entries, isApprover, me, defaultDate, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(entry);
 
@@ -90,6 +120,16 @@ function EntryFormModal({ entry, projects, users, isApprover, me, defaultDate, o
   const hasTimes = Boolean(form.start_time && form.end_time);
   const computed = hasTimes ? calcHours(form.start_time, form.end_time, form.break_minutes) : null;
   const invalidTimes = hasTimes && computed !== null && computed <= 0;
+  const overlap =
+    hasTimes && computed !== null && computed > 0
+      ? findOverlap(entries, {
+          userId: form.user_id,
+          date: form.date,
+          startTime: form.start_time,
+          endTime: form.end_time,
+          excludeId: entry?.id,
+        })
+      : null;
 
   async function submit(e) {
     e.preventDefault();
@@ -102,6 +142,7 @@ function EntryFormModal({ entry, projects, users, isApprover, me, defaultDate, o
     } else if (!form.hours || Number(form.hours) <= 0) {
       return setError('Bitte gültige Stunden angeben (oder Von/Bis ausfüllen).');
     }
+    if (overlap) return setError(overlapMessage(overlap, form.date));
 
     const body = {
       project_id: Number(form.project_id),
@@ -220,6 +261,13 @@ function EntryFormModal({ entry, projects, users, isApprover, me, defaultDate, o
             {invalidTimes && <span className="field-error-text">Endzeit muss nach Startzeit liegen (inkl. Pause).</span>}
           </div>
 
+          {overlap && !invalidTimes && (
+            <div className="alert alert-error" role="alert">
+              <strong>Zeitüberschneidung:</strong> {overlap.user_name} hat an diesem Tag bereits einen Eintrag von{' '}
+              {overlap.start_time} bis {overlap.end_time} Uhr ({overlap.project_name}). Bitte die Zeiten anpassen.
+            </div>
+          )}
+
           <div className="form-grid form-grid-2">
             <Field label="Tätigkeit">
               <input list="activity-suggestions" value={form.activity} onChange={set('activity')} placeholder="z. B. Pflasterarbeiten" />
@@ -245,7 +293,7 @@ function EntryFormModal({ entry, projects, users, isApprover, me, defaultDate, o
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
               Abbrechen
             </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy || (Boolean(overlap) && !invalidTimes)}>
               {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Eintrag speichern'}
             </button>
           </div>
@@ -681,6 +729,7 @@ export default function TimeTracking() {
           entry={modal.entry}
           projects={projects}
           users={users}
+          entries={allEntries}
           isApprover={isApprover}
           me={user}
           defaultDate={modal.defaultDate}

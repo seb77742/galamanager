@@ -45,6 +45,61 @@ function parseEntryBody(body) {
   };
 }
 
+function fmtDateDE(date) {
+  const [y, m, d] = date.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+/**
+ * Sucht einen bestehenden Eintrag desselben Mitarbeiters am selben Tag, dessen Zeitspanne sich
+ * mit der neuen Zeitspanne überschneidet. Einträge ohne Von/Bis sowie abgelehnte Einträge zählen nicht.
+ */
+async function findOverlap({ userId, date, startTime, endTime, excludeId = null }) {
+  if (!startTime || !endTime) return null;
+  const params = [userId, date, endTime, startTime];
+  let exclude = '';
+  if (excludeId) {
+    params.push(excludeId);
+    exclude = `AND t.id <> $${params.length}`;
+  }
+  const { rows } = await pool.query(
+    `SELECT t.id, u.name AS user_name, p.name AS project_name,
+            to_char(t.start_time, 'HH24:MI') AS start_time,
+            to_char(t.end_time, 'HH24:MI') AS end_time
+       FROM time_entries t
+       JOIN users u ON u.id = t.user_id
+       JOIN projects p ON p.id = t.project_id
+      WHERE t.user_id = $1
+        AND t.date = $2
+        AND t.start_time IS NOT NULL
+        AND t.end_time IS NOT NULL
+        AND t.status <> 'abgelehnt'
+        AND t.start_time < $3::time
+        AND t.end_time > $4::time
+        ${exclude}
+      ORDER BY t.start_time
+      LIMIT 1`,
+    params
+  );
+  return rows[0] || null;
+}
+
+async function assertNoOverlap(data, userId, excludeId = null) {
+  const overlap = await findOverlap({
+    userId,
+    date: data.date,
+    startTime: data.start_time,
+    endTime: data.end_time,
+    excludeId,
+  });
+  if (!overlap) return;
+  throw new HttpError(
+    409,
+    `Zeitüberschneidung: ${overlap.user_name} hat am ${fmtDateDE(data.date)} bereits einen Eintrag von ` +
+      `${overlap.start_time} bis ${overlap.end_time} Uhr (${overlap.project_name}). Bitte die Zeiten anpassen.`
+  );
+}
+
 // Zeiteinträge im Zeitraum (Mitarbeiter sehen nur die eigenen)
 router.get('/', async (req, res) => {
   const where = [];
@@ -89,6 +144,7 @@ router.post('/', async (req, res) => {
   const data = parseEntryBody(body);
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  await assertNoOverlap(data, userId);
 
   // Eigene Einträge der Bauleitung/des Admins gelten direkt als genehmigt
   const autoApprove = req.user.role !== 'mitarbeiter' && userId === req.user.id;
@@ -121,6 +177,7 @@ router.put('/:id', async (req, res) => {
   const data = parseEntryBody(req.body || {});
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  await assertNoOverlap(data, entry.user_id, id);
 
   let status = entry.status;
   let reviewNote = entry.review_note;

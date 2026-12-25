@@ -16,7 +16,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
-| **Zeiterfassung** | Wochenansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Zeiterfassung** | Wochenansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
 ### Rollen & Rechte
@@ -39,6 +39,10 @@ Die Oberfläche ist durchgängig deutsch.
 - Einträge für andere Mitarbeiter werden als `eingereicht` („Offen“) gespeichert und warten auf Freigabe.
 - Sobald ein Mitarbeiter einen genehmigten oder abgelehnten Eintrag bearbeitet, springt er zurück auf `eingereicht`.
 - Die Dauer wird aus `Von`/`Bis`/`Pause` berechnet; lässt man die Zeiten leer, kann man die Stunden direkt eingeben.
+- **Überschneidungsprüfung:** Pro Mitarbeiter und Tag dürfen sich Zeitspannen nicht überlappen. Das Formular warnt
+  bereits beim Eintippen und deaktiviert „Speichern“; auch das Backend lehnt überlappende Einträge mit `409` ab
+  (z. B. bei direkten API-Aufrufen oder abweichendem Datum). Angrenzende Einträge (07:00–12:00 und 12:00–16:00) sind
+  erlaubt, Einträge ohne `Von`/`Bis` sowie abgelehnte Einträge zählen nicht als Belegung.
 
 ---
 

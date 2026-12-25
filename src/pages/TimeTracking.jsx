@@ -139,11 +139,18 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
   return stats;
 }
 
-// Soll = Arbeitstage (ohne Feiertage) × (Wochenstunden ÷ 5).
+// Soll = Arbeitstage (ohne Feiertage) × (Wochenstunden ÷ 5), nur innerhalb der Beschäftigung laut Eintritt/Austritt.
 // Urlaub und Krankheit werden mit den Soll-Stunden pro Tag auf die erfassten Stunden gutgeschrieben.
-function calcSoll(weeklyHours, from, to, holidays = [], absences = [], today = todayISO()) {
-  const stats = dayStats(from, to, holidays, absences, today);
-  const perDay = (Number(weeklyHours) || 0) / 5;
+function calcSoll(user, from, to, holidays = [], absences = [], today = todayISO()) {
+  let start = from;
+  let end = to < today ? to : today;
+  if (user.entry_date && user.entry_date > start) start = user.entry_date;
+  if (user.exit_date && user.exit_date < end) end = user.exit_date;
+  const stats =
+    start > end
+      ? { days: 0, holidayDays: 0, urlaubDays: 0, krankDays: 0 }
+      : dayStats(start, end, holidays, absences, today);
+  const perDay = (Number(user.weekly_hours) || 0) / 5;
   return {
     ...stats,
     hours: round2(stats.days * perDay),
@@ -154,6 +161,21 @@ function calcSoll(weeklyHours, from, to, holidays = [], absences = [], today = t
 function holidayLabel(holidayDays) {
   if (!holidayDays) return '';
   return `${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`;
+}
+
+function EmploymentNote({ user }) {
+  if (!user.entry_date && !user.exit_date) return null;
+  const text = [
+    user.entry_date ? `Eintritt ${fmtDate(user.entry_date)}` : null,
+    user.exit_date ? `Austritt ${fmtDate(user.exit_date)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <span className="cell-sub cell-block" title={text}>
+      {text}
+    </span>
+  );
 }
 
 function sumEntries(list) {
@@ -960,27 +982,44 @@ export default function TimeTracking() {
 
   const summary = useMemo(() => sumEntries(allEntries), [allEntries]);
 
-  // Mitarbeiter für Soll/Ist: Admin/Bauleiter sehen alle aktiven (bzw. im Zeitraum gebuchten), Mitarbeiter sich selbst
+  // Mitarbeiter für Soll/Ist: Admin/Bauleiter sehen alle aktiven (bzw. im Zeitraum gebuchten), Mitarbeiter sich selbst.
+  // Eintritt/Austritt: Wer im Zeitraum nicht beschäftigt ist und keine Daten hat, wird nicht aufgeführt.
   const people = useMemo(() => {
     if (!isApprover) return [user];
-    const withData = new Set([...allEntries.map((e) => e.user_id), ...absences.map((a) => a.user_id)]);
-    return users.filter((u) => u.active || withData.has(u.id));
-  }, [isApprover, users, allEntries, absences, user]);
+    const withData = new Set(allEntries.map((e) => e.user_id));
+    for (const a of absences) {
+      if (a.date_to >= from && a.date_from <= to) withData.add(a.user_id);
+    }
+    const overlaps = (u) => !(u.entry_date && u.entry_date > to) && !(u.exit_date && u.exit_date < from);
+    return users.filter((u) => (u.active && overlaps(u)) || withData.has(u.id));
+  }, [isApprover, users, allEntries, absences, from, to, user]);
 
-  // Urlaubsübersicht für das Kalenderjahr der Ansicht (inkl. Übertrag aus dem Vorjahr bis 31.03.)
+  // Mitarbeiter für die Urlaubsübersicht: alle, die im Kalenderjahr der Ansicht beschäftigt sind (oder Urlaub darin haben)
+  const vacationPeople = useMemo(() => {
+    if (!isApprover) return [user];
+    const yearStart = `${anchorYear}-01-01`;
+    const yearEnd = `${anchorYear}-12-31`;
+    const employed = (u) => !(u.entry_date && u.entry_date > yearEnd) && !(u.exit_date && u.exit_date < yearStart);
+    const hasVacation = (u) =>
+      absences.some((a) => a.user_id === u.id && a.type === 'urlaub' && a.date_to >= yearStart && a.date_from <= yearEnd);
+    return users.filter((u) => (u.active && employed(u)) || hasVacation(u));
+  }, [isApprover, users, absences, anchorYear, user]);
+
+  // Urlaubsübersicht für das Kalenderjahr der Ansicht (inkl. Übertrag aus dem Vorjahr bis 31.03.,
+  // anteiligem Anspruch bei Eintritt/Austritt im Jahr)
   const vacationRows = useMemo(() => {
     const today = todayISO();
-    return people.map((u) => ({
+    return vacationPeople.map((u) => ({
       user: u,
       ...vacationBalance(
         holidays,
         absences.filter((a) => a.user_id === u.id),
         Number(u.vacation_days) || 0,
         anchorYear,
-        today
+        { today, entryDate: u.entry_date, exitDate: u.exit_date }
       ),
     }));
-  }, [people, holidays, absences, anchorYear]);
+  }, [vacationPeople, holidays, absences, anchorYear]);
 
   const balances = useMemo(() => {
     const sums = new Map();
@@ -993,7 +1032,7 @@ export default function TimeTracking() {
     }
     return people.map((u) => {
       const sum = sums.get(u.id) || { total: 0, open: 0 };
-      const soll = calcSoll(u.weekly_hours, from, to, holidays, absences.filter((a) => a.user_id === u.id));
+      const soll = calcSoll(u, from, to, holidays, absences.filter((a) => a.user_id === u.id));
       const erfasst = round2(sum.total + soll.credit);
       return { user: u, soll, ist: sum.total, credit: soll.credit, erfasst, open: sum.open, saldo: round2(erfasst - soll.hours) };
     });
@@ -1003,7 +1042,9 @@ export default function TimeTracking() {
   const absenceCredit = useMemo(() => round2(balances.reduce((sum, b) => sum + b.credit, 0)), [balances]);
 
   const breakdownPerson =
-    people.find((u) => u.id === (isApprover ? Number(breakdownUserId) || people[0]?.id : user.id)) || people[0] || null;
+    vacationPeople.find((u) => u.id === (isApprover ? Number(breakdownUserId) || vacationPeople[0]?.id : user.id)) ||
+    vacationPeople[0] ||
+    null;
 
   const monthlyRows = useMemo(() => {
     if (view !== 'year' || !breakdownPerson) return [];
@@ -1016,7 +1057,7 @@ export default function TimeTracking() {
       const sums = sumEntries(
         allEntries.filter((e) => e.user_id === breakdownPerson.id && e.date >= first && e.date <= last)
       );
-      const soll = calcSoll(breakdownPerson.weekly_hours, first, last, holidays, personAbsences, today);
+      const soll = calcSoll(breakdownPerson, first, last, holidays, personAbsences, today);
       const erfasst = round2(sums.total + soll.credit);
       return {
         key: m,
@@ -1239,6 +1280,7 @@ export default function TimeTracking() {
                           <Avatar name={u.name} color={u.color} size={28} />
                           {u.name}
                         </span>
+                        <EmploymentNote user={u} />
                       </td>
                       <td className="num">
                         <strong>{fmtNum(soll.hours, 2)} h</strong>
@@ -1289,8 +1331,20 @@ export default function TimeTracking() {
               </thead>
               <tbody>
                 {vacationRows.map((row) => {
-                  const { user: u, entitlement, carryIn, usedFromCarry, carryAvailable, expiredCarry, taken, planned, remaining, projected } =
-                    row;
+                  const {
+                    user: u,
+                    entitlement,
+                    entitlementFull,
+                    monthsEmployed,
+                    carryIn,
+                    usedFromCarry,
+                    carryAvailable,
+                    expiredCarry,
+                    taken,
+                    planned,
+                    remaining,
+                    projected,
+                  } = row;
                   return (
                     <tr key={u.id}>
                       <td>
@@ -1298,10 +1352,20 @@ export default function TimeTracking() {
                           <Avatar name={u.name} color={u.color} size={28} />
                           {u.name}
                         </span>
+                        <EmploymentNote user={u} />
                       </td>
                       <td className="num">
                         <strong>{fmtNum(entitlement, 2)}</strong>
-                        <span className="cell-sub cell-block">Tage/Jahr</span>
+                        <span
+                          className="cell-sub cell-block"
+                          title={
+                            monthsEmployed < 12
+                              ? `Jahresanspruch ${fmtNum(entitlementFull, 2)} Tage, anteilig für ${monthsEmployed} von 12 Monaten`
+                              : undefined
+                          }
+                        >
+                          {monthsEmployed < 12 ? `Tage (${monthsEmployed}/12 Monate)` : 'Tage/Jahr'}
+                        </span>
                       </td>
                       <td className="num">
                         {carryIn <= 0 ? (
@@ -1354,14 +1418,14 @@ export default function TimeTracking() {
               <h3>Monatsaufstellung {anchor.getFullYear()}</h3>
               <p>Soll, erfasste Stunden und Saldo je Monat für {breakdownPerson.name}</p>
             </div>
-            {isApprover && people.length > 1 && (
+            {isApprover && vacationPeople.length > 1 && (
               <select
                 className="toolbar-select"
                 value={breakdownPerson.id}
                 onChange={(e) => setBreakdownUserId(e.target.value)}
                 aria-label="Mitarbeiter für Monatsaufstellung"
               >
-                {people.map((u) => (
+                {vacationPeople.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
                   </option>

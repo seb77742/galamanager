@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
-| **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
+| **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
@@ -54,11 +54,14 @@ Die Oberfläche ist durchgängig deutsch.
   (z. B. 30) werden direkt in der Zeiterfassung über die Schaltfläche „Soll & Urlaub“ gepflegt – Admin und Bauleiter
   können beides für alle aktiven Mitarbeiter setzen (Wochenstunden auch im Mitarbeiter-Formular der Verwaltung).
   Neue Mitarbeiter starten mit 40 Std./Woche und 30 Urlaubstagen.
-- **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage** × Wochenstunden ÷ 5.
+- **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage**, nur innerhalb der Beschäftigung laut
+  **Eintritt/Austritt**, × Wochenstunden ÷ 5.
   Für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte **plus Gutschrift für
   Urlaub und Krankheit** (siehe unten), **Saldo** = Erfasst − Soll (positiv = Überstunden, negativ = Minusstunden).
   Das Soll bezieht sich immer auf die aktuell hinterlegten Wochenstunden (keine Historisierung). Feiertage gelten für
-  alle und werden in der Soll-Spalte als Zusatz (z. B. „1 Feiertag“) ausgewiesen.
+  alle und werden in der Soll-Spalte als Zusatz (z. B. „1 Feiertag“) ausgewiesen. Wer laut Eintritt/Austritt im
+  Zeitraum nicht beschäftigt ist und keine Daten hat, wird nicht aufgeführt; in der Namen-Spalte stehen die Daten
+  als Hinweis (z. B. „Eintritt 01.07.2026 · Austritt 23.12.2026“).
 
 **Feiertage, Urlaub & Krankheit**
 
@@ -97,6 +100,13 @@ Die Oberfläche ist durchgängig deutsch.
 - Noch bevorstehende Urlaubstage werden mitgezählt und unter „Genommen“ als „davon x geplant“ ausgewiesen.
   Übersteigt die Summe den Anspruch, erscheint der negative Rest rot als „x Tage über Anspruch“.
 - Krankheitstage zählen nicht auf die Urlaubstage.
+- **Eintritt/Austritt:** Die Felder werden auf der Seite **Mitarbeiter** (nur Admin) gepflegt und sind optional
+  (leer = unbefristet bzw. weiterhin beschäftigt). Für das Eintritts- und Austrittsjahr wird der Jahresanspruch
+  **anteilig nach Kalendermonaten** berechnet, in denen das Arbeitsverhältnis besteht (angefangene Monate zählen voll:
+  Eintritt 15.07. → 6/12 = 15 Tage bei 30; Austritt 31.03. → 3/12 = 7,5 Tage); die Spalte „Urlaubstage“ zeigt dann
+  z. B. `15` mit „Tage (6/12 Monate)“. Urlaubstage vor dem Eintritt bzw. nach dem Austritt zählen nicht, und vor
+  Eintritt/nach Austritt gibt es weder Anspruch noch Übertrag. Auf der Mitarbeiter-Karte erscheinen die Daten als
+  „Eintritt: … / Austritt: …“ und bei vergangenem Austrittsdatum das Badge „Ausgetreten“.
 - Hinweise zur Berechnung: Der Jahresanspruch je Jahr entspricht immer dem aktuell hinterlegten Wert
   (keine Historisierung). Die Übertragshistorie beginnt mit dem ersten Jahr, für das Abwesenheiten erfasst sind
   (sonst mit dem laufenden Jahr) – Jahre davor werden nicht als „verfallen“ ausgewiesen. Beim Blick auf ein
@@ -313,7 +323,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /auth/me` | Aktueller Benutzer | angemeldet |
 | `PUT /auth/password` | Passwort ändern `{ current_password, new_password }` | angemeldet |
 | `GET /users` | Teamliste | Admin, Bauleiter |
-| `POST/PUT/DELETE /users[/:id]` | Mitarbeiter verwalten | Admin |
+| `POST/PUT/DELETE /users[/:id]` | Mitarbeiter verwalten `{ …, entry_date, exit_date }` | Admin |
 | `PUT /users/:id/weekly-hours` | Sollarbeitszeit setzen `{ weekly_hours }` | Admin, Bauleiter |
 | `PUT /users/:id/vacation-days` | Urlaubstage pro Jahr setzen `{ vacation_days }` | Admin, Bauleiter |
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |

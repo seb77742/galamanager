@@ -12,7 +12,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { PROJECT_COLORS, ROLE_LABELS, fmtNum } from '../lib/format.js';
+import { PROJECT_COLORS, ROLE_LABELS, fmtDate, fmtNum, todayISO } from '../lib/format.js';
 import {
   Avatar,
   ColorPicker,
@@ -32,6 +32,8 @@ function UserFormModal({ user, onClose, onSaved }) {
     email: user?.email || '',
     role: user?.role || 'mitarbeiter',
     weekly_hours: user?.weekly_hours ?? 40,
+    entry_date: user?.entry_date || '',
+    exit_date: user?.exit_date || '',
     phone: user?.phone || '',
     color: user?.color || PROJECT_COLORS[2],
     active: user?.active ?? true,
@@ -49,6 +51,9 @@ function UserFormModal({ user, onClose, onSaved }) {
     if (!form.email.trim()) return setError('Bitte eine E-Mail-Adresse angeben.');
     if (!isEdit && form.password.length < 8) return setError('Das Passwort muss mindestens 8 Zeichen lang sein.');
     if (isEdit && form.password && form.password.length < 8) return setError('Das Passwort muss mindestens 8 Zeichen lang sein.');
+    if (form.entry_date && form.exit_date && form.exit_date < form.entry_date) {
+      return setError('Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.');
+    }
     setBusy(true);
     try {
       const body = {
@@ -56,6 +61,8 @@ function UserFormModal({ user, onClose, onSaved }) {
         email: form.email,
         role: form.role,
         weekly_hours: Number(form.weekly_hours || 0),
+        entry_date: form.entry_date || null,
+        exit_date: form.exit_date || null,
         phone: form.phone,
         color: form.color,
         active: form.active,
@@ -103,6 +110,12 @@ function UserFormModal({ user, onClose, onSaved }) {
           </Field>
           <Field label="Wochenstunden">
             <input type="number" min="0" max="80" step="0.5" value={form.weekly_hours} onChange={set('weekly_hours')} />
+          </Field>
+          <Field label="Eintritt" hint="Für anteiliges Soll und Urlaub">
+            <input type="date" value={form.entry_date} onChange={set('entry_date')} />
+          </Field>
+          <Field label="Austritt" hint="Leer = weiterhin beschäftigt">
+            <input type="date" value={form.exit_date} min={form.entry_date || undefined} onChange={set('exit_date')} />
           </Field>
           <Field label="Telefon">
             <input value={form.phone} onChange={set('phone')} placeholder="optional" />
@@ -265,6 +278,9 @@ export default function Employees() {
                     <div className="user-tags">
                       <RoleBadge role={u.role} />
                       {!u.active && <span className="badge badge-gray"><span className="badge-dot" />Deaktiviert</span>}
+                      {u.exit_date && u.exit_date < todayISO() && (
+                        <span className="badge badge-gray"><span className="badge-dot" />Ausgetreten</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -279,6 +295,13 @@ export default function Employees() {
                     </span>
                   )}
                 </div>
+
+                {(u.entry_date || u.exit_date) && (
+                  <div className="user-dates">
+                    {u.entry_date && <span>Eintritt: {fmtDate(u.entry_date)}</span>}
+                    {u.exit_date && <span>Austritt: {fmtDate(u.exit_date)}</span>}
+                  </div>
+                )}
 
                 <div className="user-hours">
                   <div className="progress-top">

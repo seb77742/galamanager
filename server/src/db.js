@@ -46,13 +46,17 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'mitarbeiter' CHECK (role IN ('admin','bauleiter','mitarbeiter')),
   weekly_hours NUMERIC(5,2) NOT NULL DEFAULT 40,
   vacation_days NUMERIC(5,1) NOT NULL DEFAULT 30,
+  entry_date DATE,
+  exit_date DATE,
   phone TEXT,
   color TEXT NOT NULL DEFAULT '#2f855a',
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
--- Nachrüstung für bestehende Datenbanken (Spalte kam später hinzu)
+-- Nachrüstung für bestehende Datenbanken (Spalten kamen später hinzu)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS vacation_days NUMERIC(5,1) NOT NULL DEFAULT 30;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS entry_date DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS exit_date DATE;
 
 CREATE TABLE IF NOT EXISTS projects (
   id SERIAL PRIMARY KEY,

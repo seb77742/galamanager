@@ -2,11 +2,12 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool, currentWeekRange } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { HttpError, clean, round2 } from '../utils.js';
+import { HttpError, clean, round2, isValidDate } from '../utils.js';
 
 const router = Router();
 const ROLES = ['admin', 'bauleiter', 'mitarbeiter'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USER_COLUMNS = 'id, name, email, role, weekly_hours, vacation_days, entry_date, exit_date, phone, color, active';
 
 router.use(requireAuth);
 
@@ -18,19 +19,27 @@ function normalizeUserBody(body) {
   const phone = clean(body.phone);
   const color = clean(body.color) || '#2f855a';
   const active = body.active !== false;
+  const entry_date = clean(body.entry_date);
+  const exit_date = clean(body.exit_date);
 
   if (!name) throw new HttpError(400, 'Bitte einen Namen angeben.');
   if (!email || !EMAIL_RE.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben.');
   if (!Number.isFinite(weekly) || weekly < 0 || weekly > 80) throw new HttpError(400, 'Wochenstunden müssen zwischen 0 und 80 liegen.');
+  if (entry_date && !isValidDate(entry_date)) throw new HttpError(400, 'Bitte ein gültiges Eintrittsdatum angeben.');
+  if (exit_date && !isValidDate(exit_date)) throw new HttpError(400, 'Bitte ein gültiges Austrittsdatum angeben.');
+  if (entry_date && exit_date && exit_date < entry_date) {
+    throw new HttpError(400, 'Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.');
+  }
 
-  return { name, email, role, weekly_hours: round2(weekly), phone, color, active };
+  return { name, email, role, weekly_hours: round2(weekly), phone, color, active, entry_date, exit_date };
 }
 
 // Alle Mitarbeiter (Admin + Bauleiter) inkl. Stunden der aktuellen Woche
 router.get('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const { from, to } = currentWeekRange();
   const { rows } = await pool.query(
-    `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.vacation_days, u.phone, u.color, u.active, u.created_at,
+    `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.vacation_days, u.entry_date, u.exit_date,
+            u.phone, u.color, u.active, u.created_at,
             COALESCE((SELECT SUM(t.hours) FROM time_entries t
                       WHERE t.user_id = u.id AND t.status <> 'abgelehnt' AND t.date BETWEEN $1 AND $2), 0) AS week_hours
        FROM users u
@@ -50,10 +59,10 @@ router.post('/', requireRole('admin'), async (req, res) => {
 
   const hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role, weekly_hours, phone, color, active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
-    [data.name, data.email, hash, data.role, data.weekly_hours, data.phone, data.color, data.active]
+    `INSERT INTO users (name, email, password_hash, role, weekly_hours, entry_date, exit_date, phone, color, active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     RETURNING ${USER_COLUMNS}`,
+    [data.name, data.email, hash, data.role, data.weekly_hours, data.entry_date, data.exit_date, data.phone, data.color, data.active]
   );
   res.status(201).json({ user: rows[0] });
 });
@@ -67,7 +76,7 @@ router.put('/:id/weekly-hours', requireRole('admin', 'bauleiter'), async (req, r
   }
   const { rows } = await pool.query(
     `UPDATE users SET weekly_hours = $1 WHERE id = $2
-     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
+     RETURNING ${USER_COLUMNS}`,
     [round2(weekly), id]
   );
   if (!rows[0]) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
@@ -83,7 +92,7 @@ router.put('/:id/vacation-days', requireRole('admin', 'bauleiter'), async (req, 
   }
   const { rows } = await pool.query(
     `UPDATE users SET vacation_days = $1 WHERE id = $2
-     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
+     RETURNING ${USER_COLUMNS}`,
     [round2(days), id]
   );
   if (!rows[0]) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
@@ -114,10 +123,11 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
   }
 
   const { rows } = await pool.query(
-    `UPDATE users SET name=$1, email=$2, role=$3, weekly_hours=$4, phone=$5, color=$6, active=$7, password_hash=$8
-      WHERE id=$9
-      RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
-    [data.name, data.email, data.role, data.weekly_hours, data.phone, data.color, data.active, hash, id]
+    `UPDATE users SET name=$1, email=$2, role=$3, weekly_hours=$4, phone=$5, color=$6, active=$7, password_hash=$8,
+            entry_date=$9, exit_date=$10
+      WHERE id=$11
+      RETURNING ${USER_COLUMNS}`,
+    [data.name, data.email, data.role, data.weekly_hours, data.phone, data.color, data.active, hash, data.entry_date, data.exit_date, id]
   );
   res.json({ user: rows[0] });
 });

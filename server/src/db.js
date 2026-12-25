@@ -104,10 +104,12 @@ CREATE TABLE IF NOT EXISTS planning (
   end_time TIME,
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (user_id, date)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_planning_date ON planning(date);
+CREATE INDEX IF NOT EXISTS idx_planning_user_date ON planning(user_id, date);
+-- Nachrüstung: Früher war nur ein Einsatz pro Mitarbeiter und Tag erlaubt (mehrere Projekte pro Tag sind jetzt möglich)
+ALTER TABLE planning DROP CONSTRAINT IF EXISTS planning_user_id_date_key;
 
 CREATE TABLE IF NOT EXISTS holidays (
   id SERIAL PRIMARY KEY,
@@ -272,7 +274,7 @@ async function seedDemoData(client) {
         const projectIdx = (w * 2 + day + (week === 0 ? 0 : 1)) % 4;
         await client.query(
           `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id, date) DO NOTHING`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [projectIds[projectIdx], uid, isoDate(date), '07:00', '16:00', null, bauleiterId]
         );
       }

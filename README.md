@@ -17,7 +17,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
-| **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
+| **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
 ### Rollen & Rechte
 
@@ -339,8 +339,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
-Konflikte (z. B. doppelte Einsatzplanung für denselben Mitarbeiter am selben Tag) liefert die API mit
-HTTP `409` und einer deutschen Meldung, die im Formular angezeigt wird.
+Konflikte (z. B. zeitlich überlappende Einsätze desselben Mitarbeiters am selben Tag, überlappende Zeiteinträge,
+doppelte Feiertage oder Abwesenheiten) liefert die API mit HTTP `409` und einer deutschen Meldung, die im Formular
+angezeigt wird. Mehrere Einsätze (Projekte) pro Mitarbeiter und Tag sind erlaubt – nur die Von/Bis-Zeiten dürfen
+sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und kollidieren nicht).
 
 ---
 

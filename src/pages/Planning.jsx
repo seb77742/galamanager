@@ -32,21 +32,37 @@ function toMinutes(t) {
   return h * 60 + m;
 }
 
-function PlanFormModal({ plan, preselected, users, projects, onClose, onSaved, onDeleteRequest }) {
+function PlanFormModal({ plan, preselected, planning, users, projects, onClose, onSaved, onDeleteRequest }) {
   const toast = useToast();
   const isEdit = Boolean(plan);
   const [form, setForm] = useState(() => ({
     project_id: plan?.project_id ?? projects.find((p) => p.status === 'laufend')?.id ?? projects[0]?.id ?? '',
     user_id: plan?.user_id ?? preselected?.user_id ?? '',
     date: plan?.date ?? preselected?.date ?? '',
-    start_time: plan ? plan.start_time || '' : '07:00',
-    end_time: plan ? plan.end_time || '' : '16:00',
+    // Beim zusätzlichen Einsatz am selben Tag zunächst ohne Zeiten (ganztägig), damit nichts kollidiert
+    start_time: plan ? plan.start_time || '' : preselected?.hasExisting ? '' : '07:00',
+    end_time: plan ? plan.end_time || '' : preselected?.hasExisting ? '' : '16:00',
     note: plan?.note || '',
   }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  // Live-Warnung, wenn sich die Zeiten mit einem anderen Einsatz desselben Mitarbeiters am selben Tag überschneiden
+  const overlap =
+    form.user_id && form.date && form.start_time && form.end_time && toMinutes(form.end_time) > toMinutes(form.start_time)
+      ? planning.find(
+          (p) =>
+            p.id !== plan?.id &&
+            p.user_id === Number(form.user_id) &&
+            p.date === form.date &&
+            p.start_time &&
+            p.end_time &&
+            toMinutes(p.start_time) < toMinutes(form.end_time) &&
+            toMinutes(p.end_time) > toMinutes(form.start_time)
+        ) || null
+      : null;
 
   async function submit(e) {
     e.preventDefault();
@@ -60,6 +76,7 @@ function PlanFormModal({ plan, preselected, users, projects, onClose, onSaved, o
     if (form.start_time && toMinutes(form.end_time) <= toMinutes(form.start_time)) {
       return setError('Die Endzeit muss nach der Startzeit liegen.');
     }
+    if (overlap) return setError(`Zeitüberschneidung: ${overlap.user_name} ist an diesem Tag bereits für „${overlap.project_name}“ eingeplant. Bitte die Zeiten anpassen.`);
     setBusy(true);
     try {
       const body = {
@@ -89,7 +106,13 @@ function PlanFormModal({ plan, preselected, users, projects, onClose, onSaved, o
   return (
     <Modal
       title={isEdit ? 'Einsatz bearbeiten' : 'Einsatz planen'}
-      subtitle={isEdit ? `${plan.user_name} · ${fmtDateShort(plan.date)}` : 'Mitarbeiter einer Baustelle zuweisen'}
+      subtitle={
+        isEdit
+          ? `${plan.user_name} · ${fmtDateShort(plan.date)}`
+          : preselected?.hasExisting
+            ? 'Weiterer Einsatz am selben Tag'
+            : 'Mitarbeiter einer Baustelle zuweisen'
+      }
       onClose={busy ? undefined : onClose}
       size="md"
     >
@@ -131,6 +154,12 @@ function PlanFormModal({ plan, preselected, users, projects, onClose, onSaved, o
           <Field label="Notiz">
             <input value={form.note} onChange={set('note')} placeholder="optional, z. B. Treffpunkt 7:00 am Hof" />
           </Field>
+          {overlap && (
+            <div className="alert alert-error" role="alert">
+              <strong>Zeitüberschneidung:</strong> {overlap.user_name} ist an diesem Tag bereits von {overlap.start_time} bis{' '}
+              {overlap.end_time} Uhr für „{overlap.project_name}“ eingeplant. Bitte die Zeiten anpassen.
+            </div>
+          )}
           {error && <div className="alert alert-error">{error}</div>}
           <div className="form-actions">
             {isEdit && (
@@ -146,7 +175,7 @@ function PlanFormModal({ plan, preselected, users, projects, onClose, onSaved, o
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
               Abbrechen
             </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy || Boolean(overlap)}>
               {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Einsatz planen'}
             </button>
           </div>
@@ -228,9 +257,15 @@ export default function Planning() {
     return [...active].sort((a, b) => (order[a.role] ?? 3) - (order[b.role] ?? 3) || a.name.localeCompare(b.name, 'de'));
   }, [canPlan, users, user]);
 
+  // Mehrere Einsätze pro Mitarbeiter und Tag möglich → pro Zelle eine Liste von Einsätzen
   const planMap = useMemo(() => {
     const m = new Map();
-    for (const p of planning) m.set(`${p.user_id}|${p.date}`, p);
+    for (const p of planning) {
+      const key = `${p.user_id}|${p.date}`;
+      const list = m.get(key);
+      if (list) list.push(p);
+      else m.set(key, [p]);
+    }
     return m;
   }, [planning]);
 
@@ -261,6 +296,13 @@ export default function Planning() {
     }
   }
 
+  function openCreate() {
+    const userId = rows[0]?.id;
+    const date = days.find((d) => d.isToday)?.iso || from;
+    const hasExisting = (planMap.get(`${userId}|${date}`) || []).length > 0;
+    setModal({ plan: null, preselected: { user_id: userId, date, hasExisting } });
+  }
+
   return (
     <div className="page">
       <div className="page-toolbar">
@@ -287,11 +329,7 @@ export default function Planning() {
         {plannedHours > 0 && <span className="pill pill-gray">{plannedHours.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std. geplant</span>}
         <div className="spacer" />
         {canPlan && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setModal({ plan: null, preselected: { user_id: rows[0]?.id, date: days.find((d) => d.isToday)?.iso || from } })}
-          >
+          <button type="button" className="btn btn-primary" onClick={openCreate}>
             <Plus size={17} /> Einsatz planen
           </button>
         )}
@@ -330,15 +368,16 @@ export default function Planning() {
                     </div>
                   </div>
                   {days.map((d) => {
-                    const item = planMap.get(`${u.id}|${d.iso}`);
+                    const items = planMap.get(`${u.id}|${d.iso}`) || [];
                     return (
                       <div
                         key={d.iso}
-                        className={`plan-cell ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''}`}
+                        className={`plan-cell ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''} ${items.length > 1 ? 'has-multi' : ''}`}
                       >
-                        {item ? (
+                        {items.map((item) =>
                           canPlan ? (
                             <button
+                              key={item.id}
                               type="button"
                               className="plan-item"
                               style={{ '--c': item.project_color }}
@@ -354,7 +393,7 @@ export default function Planning() {
                               {item.note && <span className="plan-item-note">{item.note}</span>}
                             </button>
                           ) : (
-                            <div className="plan-item is-static" style={{ '--c': item.project_color }}>
+                            <div key={item.id} className="plan-item is-static" style={{ '--c': item.project_color }}>
                               <span className="plan-item-title">{item.project_name}</span>
                               {item.start_time && (
                                 <span className="plan-item-time">
@@ -364,19 +403,35 @@ export default function Planning() {
                               {item.note && <span className="plan-item-note">{item.note}</span>}
                             </div>
                           )
-                        ) : canPlan ? (
-                          <button
-                            type="button"
-                            className="plan-add"
-                            aria-label={`${u.name} am ${d.iso} einplanen`}
-                            title="Einsatz planen"
-                            onClick={() => setModal({ plan: null, preselected: { user_id: u.id, date: d.iso } })}
-                          >
-                            <Plus size={17} />
-                          </button>
-                        ) : (
-                          <span className="plan-dash">–</span>
                         )}
+                        {canPlan &&
+                          (items.length > 0 ? (
+                            <button
+                              type="button"
+                              className="plan-add plan-add-more"
+                              aria-label={`Weiteren Einsatz für ${u.name} am ${d.iso} planen`}
+                              title="Weiteren Einsatz planen"
+                              onClick={() =>
+                                setModal({
+                                  plan: null,
+                                  preselected: { user_id: u.id, date: d.iso, hasExisting: true },
+                                })
+                              }
+                            >
+                              <Plus size={14} /> Weiterer Einsatz
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="plan-add"
+                              aria-label={`${u.name} am ${d.iso} einplanen`}
+                              title="Einsatz planen"
+                              onClick={() => setModal({ plan: null, preselected: { user_id: u.id, date: d.iso } })}
+                            >
+                              <Plus size={17} />
+                            </button>
+                          ))}
+                        {!canPlan && items.length === 0 && <span className="plan-dash">–</span>}
                       </div>
                     );
                   })}
@@ -387,7 +442,7 @@ export default function Planning() {
           <div className="plan-footnote">
             <Info size={15} />
             {canPlan
-              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, oder auf einen bestehenden Einsatz, um ihn zu ändern.'
+              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, auf einen bestehenden Einsatz, um ihn zu ändern, oder auf „Weiterer Einsatz“, um weitere Projekte am selben Tag einzuplanen.'
               : 'Deine Einsätze werden von der Bauleitung geplant. Bei Fragen wende dich an deinen Bauleiter.'}
           </div>
         </div>
@@ -397,6 +452,7 @@ export default function Planning() {
         <PlanFormModal
           plan={modal.plan}
           preselected={modal.preselected}
+          planning={planning}
           users={rows}
           projects={projects}
           onClose={() => setModal(null)}

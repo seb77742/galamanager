@@ -2394,8 +2394,10 @@ input[type='date'] {
 
 .plan-cell {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   justify-content: center;
+  gap: 6px;
   min-height: 96px;
   padding: 8px;
   border-right: 1px solid var(--line);
@@ -2435,6 +2437,11 @@ input[type='date'] {
 button.plan-item:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px -4px rgba(16, 42, 29, 0.22);
+}
+
+/* Mehrere Einsätze in einer Zelle: kompaktere Karten, damit beide in die Zeile passen */
+.plan-cell.has-multi .plan-item {
+  min-height: 0;
 }
 
 .plan-item.is-static {
@@ -2484,9 +2491,23 @@ button.plan-item:hover {
   color: var(--brand-700);
 }
 
+.plan-add-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 28px;
+  min-height: 0;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .plan-dash {
   display: grid;
   place-items: center;
+  flex: 1;
   width: 100%;
   color: #c3cfc7;
   font-size: 14px;

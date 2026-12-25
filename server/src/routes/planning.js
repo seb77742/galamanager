@@ -43,14 +43,30 @@ function parsePlanBody(body) {
   return { project_id, user_id, date, start_time, end_time, note };
 }
 
-async function assertConflictFree(userId, date, excludeId = 0) {
+// Mehrere Einsätze (Projekte) pro Mitarbeiter und Tag sind erlaubt.
+// Nur wenn beide Einsätze mit Von/Bis-Zeiten geplant sind, dürfen sich die Zeiten nicht überschneiden.
+async function assertNoOverlap(userId, date, startTime, endTime, excludeId = 0) {
+  if (!startTime || !endTime) return;
   const { rows } = await pool.query(
-    `SELECT pl.id, p.name AS project_name FROM planning pl JOIN projects p ON p.id = pl.project_id
-      WHERE pl.user_id = $1 AND pl.date = $2 AND pl.id <> $3`,
-    [userId, date, excludeId]
+    `SELECT p.name AS project_name, u.name AS user_name,
+            to_char(pl.start_time, 'HH24:MI') AS start_time,
+            to_char(pl.end_time, 'HH24:MI') AS end_time
+       FROM planning pl
+       JOIN projects p ON p.id = pl.project_id
+       JOIN users u ON u.id = pl.user_id
+      WHERE pl.user_id = $1 AND pl.date = $2 AND pl.id <> $5
+        AND pl.start_time IS NOT NULL AND pl.end_time IS NOT NULL
+        AND pl.start_time < $4::time AND pl.end_time > $3::time
+      ORDER BY pl.start_time
+      LIMIT 1`,
+    [userId, date, startTime, endTime, excludeId]
   );
   if (rows[0]) {
-    throw new HttpError(409, `Dieser Mitarbeiter ist an diesem Tag bereits für „${rows[0].project_name}“ eingeplant.`);
+    const o = rows[0];
+    throw new HttpError(
+      409,
+      `Zeitüberschneidung: ${o.user_name} ist an diesem Tag bereits von ${o.start_time} bis ${o.end_time} Uhr für „${o.project_name}“ eingeplant. Bitte die Zeiten anpassen.`
+    );
   }
 }
 
@@ -72,7 +88,7 @@ router.get('/', async (req, res) => {
   }
 
   const { rows } = await pool.query(
-    `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY pl.date, u.name, pl.id`,
+    `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY pl.date, u.name, pl.start_time NULLS LAST, pl.id`,
     params
   );
   res.json({ planning: rows });
@@ -86,7 +102,7 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   if (!user.rows[0]) throw new HttpError(400, 'Mitarbeiter nicht gefunden.');
   if (!user.rows[0].active) throw new HttpError(400, 'Mitarbeiter ist deaktiviert.');
 
-  await assertConflictFree(data.user_id, data.date);
+  await assertNoOverlap(data.user_id, data.date, data.start_time, data.end_time);
 
   const { rows } = await pool.query(
     `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, created_by)
@@ -108,7 +124,7 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   if (!user.rows[0]) throw new HttpError(400, 'Mitarbeiter nicht gefunden.');
   if (!user.rows[0].active) throw new HttpError(400, 'Mitarbeiter ist deaktiviert.');
 
-  await assertConflictFree(data.user_id, data.date, id);
+  await assertNoOverlap(data.user_id, data.date, data.start_time, data.end_time, id);
 
   await pool.query(
     `UPDATE planning SET project_id=$1, user_id=$2, date=$3, start_time=$4, end_time=$5, note=$6 WHERE id=$7`,

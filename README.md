@@ -53,23 +53,29 @@ Die Oberfläche ist durchgängig deutsch.
 - Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) wird direkt in der Zeiterfassung über die Schaltfläche
   „Sollarbeitszeit“ gepflegt – Admin und Bauleiter können sie für alle aktiven Mitarbeiter setzen (gilt auch im
   Mitarbeiter-Formular der Verwaltung).
-- **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage, Urlaub und Krankheit** × Wochenstunden ÷ 5.
-  Für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte, **Saldo** = Erfasst − Soll
-  (positiv = Überstunden, negativ = Minusstunden). Das Soll bezieht sich immer auf die aktuell hinterlegten
-  Wochenstunden (keine Historisierung). Feiertage gelten für alle, Urlaub/Krankheit nur für die jeweilige Person und
-  werden in der Soll-Spalte als Zusatz (z. B. „1 Feiertag · 2 Tage Urlaub“) ausgewiesen.
+- **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage** × Wochenstunden ÷ 5.
+  Für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte **plus Gutschrift für
+  Urlaub und Krankheit** (siehe unten), **Saldo** = Erfasst − Soll (positiv = Überstunden, negativ = Minusstunden).
+  Das Soll bezieht sich immer auf die aktuell hinterlegten Wochenstunden (keine Historisierung). Feiertage gelten für
+  alle und werden in der Soll-Spalte als Zusatz (z. B. „1 Feiertag“) ausgewiesen.
 
 **Feiertage, Urlaub & Krankheit**
 
 - Über die Schaltfläche **„Abwesenheiten“** (nur Admin/Bauleiter) öffnet sich ein Dialog für das Jahr der aktuellen
   Ansicht:
   - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis und optionale Notiz; Zeiträume desselben
-    Mitarbeiters dürfen sich nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) gezählt, Wochenenden und
-    Feiertage innerhalb eines Zeitraums zählen nicht.
+    Mitarbeiters dürfen sich nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) bis heute gezählt;
+    Wochenenden und Feiertage innerhalb eines Zeitraums zählen nicht.
   - **Feiertage:** Datum + Bezeichnung, einmalig pro Datum (`409` bei Dopplung); gelten für alle Mitarbeiter.
+- **Gutschrift:** Für jeden Urlaubs- bzw. Krankheitstag (Mo–Fr, kein Feiertag, bis heute) werden die Soll-Stunden des
+  Tages (Wochenstunden ÷ 5, bei 40 Std. also 8 Std.) auf die **erfassten Stunden** angerechnet – im Feld „Erfasst“
+  erscheint dann z. B. „inkl. 16 h Urlaub/Krank“, in der Karte „Erfasste Stunden“ „inkl. 16 Std. Urlaub/Krank“.
+  Das Soll bleibt dabei unverändert; der Saldo bleibt in Summe gleich (Gutschrift statt Soll-Minderung).
+  Erfasste Arbeitszeit an einem Abwesenheitstag wird zusätzlich gezählt; zukünftige Tage werden noch nicht
+  gutgeschrieben.
 - Die Einträge lassen sich in der Liste mit dem Papierkorb wieder löschen. Mitarbeiter sehen die Feiertage, aber nur
   ihre eigenen Abwesenheiten (die Seite lädt sie automatisch mit).
-- Ein Tag wird nur einmal abgezogen: Hat ein Feiertag Vorrang vor Urlaub/Krankheit, zählt er als Feiertag.
+- Ein Tag wird nur einmal berücksichtigt: Hat ein Feiertag Vorrang vor Urlaub/Krankheit, zählt er als Feiertag.
 - Bei einer frisch aufgesetzten Datenbank werden für das Vorjahr, das aktuelle und das Folgejahr die bundesweiten
   Feiertage (Neujahr, Tag der Arbeit, Tag der Deutschen Einheit, 1./2. Weihnachtstag) angelegt; weitere (z. B.
   regionale) Feiertage können im Dialog ergänzt werden.

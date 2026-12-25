@@ -98,8 +98,10 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-// Arbeitstage (Mo–Fr) im Zeitraum bis heute, aufgeteilt nach Feiertag / Urlaub / Krankheit.
-// Feiertage gelten für alle und haben Vorrang vor Urlaub/Krankheit; Wochenenden zählen nie.
+// Werktage (Mo–Fr) im Zeitraum bis heute:
+// - days: Arbeitstage ohne Feiertage (Urlaub/Krankheit zählen mit, weil sie als Stunden gutgeschrieben werden)
+// - urlaubDays/krankDays: Werktage mit Urlaub/Krankheit, Feiertag hat Vorrang
+// - holidayDays: Feiertage an Werktagen
 function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
   const end = to < today ? to : today;
   const stats = { days: 0, holidayDays: 0, urlaubDays: 0, krankDays: 0 };
@@ -125,26 +127,32 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
     const wd = d.getDay();
     if (wd === 0 || wd === 6) continue;
     const iso = isoDate(d);
-    if (holidaySet.has(iso)) stats.holidayDays += 1;
-    else if (absenceByDay.get(iso) === 'urlaub') stats.urlaubDays += 1;
-    else if (absenceByDay.get(iso) === 'krank') stats.krankDays += 1;
-    else stats.days += 1;
+    if (holidaySet.has(iso)) {
+      stats.holidayDays += 1;
+    } else {
+      stats.days += 1;
+      if (absenceByDay.get(iso) === 'urlaub') stats.urlaubDays += 1;
+      else if (absenceByDay.get(iso) === 'krank') stats.krankDays += 1;
+    }
   }
   return stats;
 }
 
-// Soll = Arbeitstage (ohne Feiertage, Urlaub, Krankheit) × (Wochenstunden ÷ 5)
+// Soll = Arbeitstage (ohne Feiertage) × (Wochenstunden ÷ 5).
+// Urlaub und Krankheit werden mit den Soll-Stunden pro Tag auf die erfassten Stunden gutgeschrieben.
 function calcSoll(weeklyHours, from, to, holidays = [], absences = [], today = todayISO()) {
   const stats = dayStats(from, to, holidays, absences, today);
-  return { ...stats, hours: round2(stats.days * ((Number(weeklyHours) || 0) / 5)) };
+  const perDay = (Number(weeklyHours) || 0) / 5;
+  return {
+    ...stats,
+    hours: round2(stats.days * perDay),
+    credit: round2((stats.urlaubDays + stats.krankDays) * perDay),
+  };
 }
 
-function dayStatsText({ holidayDays = 0, urlaubDays = 0, krankDays = 0 }) {
-  const parts = [];
-  if (holidayDays) parts.push(`${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`);
-  if (urlaubDays) parts.push(`${urlaubDays} ${urlaubDays === 1 ? 'Tag' : 'Tage'} Urlaub`);
-  if (krankDays) parts.push(`${krankDays} ${krankDays === 1 ? 'Tag' : 'Tage'} krank`);
-  return parts.join(' · ');
+function holidayLabel(holidayDays) {
+  if (!holidayDays) return '';
+  return `${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`;
 }
 
 function sumEntries(list) {
@@ -267,8 +275,8 @@ function SollHoursModal({ users, onClose, onSaved }) {
     >
       <form onSubmit={submit} className="form">
         <div className="alert alert-info">
-          Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage, Urlaub und Krankheit × Wochenstunden ÷ 5. Aus Soll und
-          erfassten Stunden werden Über- und Minusstunden berechnet.
+          Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage × Wochenstunden ÷ 5. Urlaub und Krankheit werden mit den
+          Soll-Stunden pro Tag auf die erfassten Stunden angerechnet.
         </div>
         <div className="soll-list">
           {editable.map((u) => {
@@ -468,7 +476,7 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
   return (
     <Modal
       title={`Feiertage & Abwesenheiten ${year}`}
-      subtitle="Feiertage gelten für alle · Urlaub und Krankheit reduzieren das Soll der jeweiligen Person"
+      subtitle="Feiertage mindern das Soll · Urlaub und Krankheit werden den erfassten Stunden gutgeschrieben"
       onClose={onClose}
       size="lg"
     >
@@ -934,9 +942,13 @@ export default function TimeTracking() {
     return people.map((u) => {
       const sum = sums.get(u.id) || { total: 0, open: 0 };
       const soll = calcSoll(u.weekly_hours, from, to, holidays, absences.filter((a) => a.user_id === u.id));
-      return { user: u, soll, ist: sum.total, open: sum.open, saldo: round2(sum.total - soll.hours) };
+      const erfasst = round2(sum.total + soll.credit);
+      return { user: u, soll, ist: sum.total, credit: soll.credit, erfasst, open: sum.open, saldo: round2(erfasst - soll.hours) };
     });
   }, [people, allEntries, holidays, absences, from, to]);
+
+  // Stunden aus Urlaub/Krankheit (Gutschrift) über alle angezeigten Mitarbeiter
+  const absenceCredit = useMemo(() => round2(balances.reduce((sum, b) => sum + b.credit, 0)), [balances]);
 
   const breakdownPerson =
     people.find((u) => u.id === (isApprover ? Number(breakdownUserId) || people[0]?.id : user.id)) || people[0] || null;
@@ -953,15 +965,17 @@ export default function TimeTracking() {
         allEntries.filter((e) => e.user_id === breakdownPerson.id && e.date >= first && e.date <= last)
       );
       const soll = calcSoll(breakdownPerson.weekly_hours, first, last, holidays, personAbsences, today);
+      const erfasst = round2(sums.total + soll.credit);
       return {
         key: m,
         label: monthLabel(year, m),
         isCurrent: today >= first && today <= last,
         isFuture: first > today,
         soll: soll.hours,
-        sollText: dayStatsText(soll),
-        ist: sums.total,
-        saldo: round2(sums.total - soll.hours),
+        sollText: holidayLabel(soll.holidayDays),
+        credit: soll.credit,
+        ist: erfasst,
+        saldo: round2(erfasst - soll.hours),
       };
     });
   }, [view, anchor, breakdownPerson, allEntries, holidays, absences]);
@@ -1116,8 +1130,12 @@ export default function TimeTracking() {
       <div className="summary-grid">
         <div className="summary-card tone-green">
           <span className="summary-label">Erfasste Stunden</span>
-          <strong className="summary-value">{fmtNum(summary.total, 2)}</strong>
-          <span className="summary-unit">Std. · ohne abgelehnte</span>
+          <strong className="summary-value">{fmtNum(summary.total + absenceCredit, 2)}</strong>
+          <span className="summary-unit">
+            {absenceCredit > 0
+              ? `Std. · inkl. ${fmtNum(absenceCredit, 2)} Std. Urlaub/Krank`
+              : 'Std. · ohne abgelehnte'}
+          </span>
         </div>
         <div className="summary-card tone-cyan">
           <span className="summary-label">Genehmigt</span>
@@ -1141,8 +1159,8 @@ export default function TimeTracking() {
           <div>
             <h3>Soll &amp; Saldo</h3>
             <p>
-              Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage, Urlaub und Krankheit × Sollarbeitszeit – daraus
-              ergeben sich Über- und Minusstunden.
+              Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage × Sollarbeitszeit. Urlaub und Krankheit werden mit den
+              Soll-Stunden pro Tag auf die erfassten Stunden angerechnet.
             </p>
           </div>
         </div>
@@ -1160,8 +1178,8 @@ export default function TimeTracking() {
                 </tr>
               </thead>
               <tbody>
-                {balances.map(({ user: u, soll, ist, open, saldo }) => {
-                  const sollText = dayStatsText(soll);
+                {balances.map(({ user: u, soll, credit, erfasst, open, saldo }) => {
+                  const holidayText = holidayLabel(soll.holidayDays);
                   return (
                     <tr key={u.id}>
                       <td>
@@ -1173,14 +1191,11 @@ export default function TimeTracking() {
                       <td className="num">
                         <strong>{fmtNum(soll.hours, 2)} h</strong>
                         <span className="cell-sub cell-block">{fmtNum(u.weekly_hours, 2)} Std./Woche</span>
-                        {sollText && (
-                          <span className="cell-sub cell-block" title={sollText}>
-                            {sollText}
-                          </span>
-                        )}
+                        {holidayText && <span className="cell-sub cell-block">{holidayText}</span>}
                       </td>
                       <td className="num">
-                        <strong>{fmtNum(ist, 2)} h</strong>
+                        <strong>{fmtNum(erfasst, 2)} h</strong>
+                        {credit > 0 && <span className="cell-sub cell-block">inkl. {fmtNum(credit, 2)} h Urlaub/Krank</span>}
                         {open > 0 && <span className="cell-sub cell-block">davon {fmtNum(open, 2)} h offen</span>}
                       </td>
                       <td className="num">
@@ -1251,7 +1266,12 @@ export default function TimeTracking() {
                             </span>
                           )}
                         </td>
-                        <td className="num">{fmtNum(m.ist, 2)} h</td>
+                        <td className="num">
+                          {fmtNum(m.ist, 2)} h
+                          {m.credit > 0 && (
+                            <span className="cell-sub cell-block">inkl. {fmtNum(m.credit, 2)} h Urlaub/Krank</span>
+                          )}
+                        </td>
                         <td className="num">
                           <strong className={saldoClass(m.saldo)}>{fmtSaldo(m.saldo)}</strong>
                           <span className="cell-sub cell-block">{saldoHint(m.saldo)}</span>

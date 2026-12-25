@@ -4,6 +4,9 @@ services:
       context: .
       dockerfile: Dockerfile
     image: galamanager:latest
+    # Image wird lokal aus dem Dockerfile gebaut (liegt nicht in einer Registry).
+    # Ohne diese Zeile scheitert das "docker compose pull" beim Portainer-Auto-Update.
+    pull_policy: never
     container_name: galamanager
     restart: unless-stopped
     ports:

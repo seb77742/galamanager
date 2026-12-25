@@ -147,6 +147,10 @@ bestehenden PostgreSQL-Datenbank (Tabellen werden bei Bedarf angelegt, vorhanden
 also – „Pull and redeploy“ muss nicht mehr von Hand geklickt werden. Alternativ lässt sich ein Webhook einrichten,
 den das Git-Repository bei jedem Push aufruft.
 
+Wichtig für selbst gebaute Images: Portainer führt beim Auto-Update zuerst ein `docker compose pull` aus. Damit das
+lokal gebaute Image `galamanager:latest` dabei nicht aus einer Registry gezogen werden soll, steht im Compose-File
+`pull_policy: never` – sonst bricht das Update mit „pull access denied for galamanager“ ab.
+
 ### Variante B – Projekt auf dem Docker-Host
 
 Ordner auf den Host kopieren (z. B. `/opt/galamanager`) und dort starten:

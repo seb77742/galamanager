@@ -2704,6 +2704,13 @@ button.plan-item:hover {
   font-weight: 400;
 }
 
+.soll-inputs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
 .soll-input {
   display: inline-flex;
   align-items: center;

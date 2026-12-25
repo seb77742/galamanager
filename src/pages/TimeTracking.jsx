@@ -155,6 +155,31 @@ function holidayLabel(holidayDays) {
   return `${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`;
 }
 
+// Urlaubstage eines Mitarbeiters im Kalenderjahr: Werktage (Mo–Fr) mit Urlaub, ohne Feiertage.
+// Zusätzlich die Anzahl der noch bevorstehenden (geplanten) Urlaubstage.
+function vacationStats(holidays, absences, year, today = todayISO()) {
+  const first = `${year}-01-01`;
+  const last = `${year}-12-31`;
+  const holidaySet = new Set(holidays.filter((h) => h.date >= first && h.date <= last).map((h) => h.date));
+  const days = new Set();
+  let planned = 0;
+  for (const a of absences) {
+    if (a.type !== 'urlaub') continue;
+    const start = a.date_from < first ? first : a.date_from;
+    const end = a.date_to > last ? last : a.date_to;
+    if (start > end) continue;
+    for (let d = parseISO(start), stop = parseISO(end); d <= stop; d = addDays(d, 1)) {
+      const wd = d.getDay();
+      if (wd === 0 || wd === 6) continue;
+      const iso = isoDate(d);
+      if (holidaySet.has(iso) || days.has(iso)) continue;
+      days.add(iso);
+      if (iso > today) planned += 1;
+    }
+  }
+  return { taken: days.size, planned };
+}
+
 function sumEntries(list) {
   const s = { total: 0, approved: 0, open: 0, rejected: 0 };
   for (const e of list) {
@@ -232,31 +257,44 @@ function SollHoursModal({ users, onClose, onSaved }) {
   const [values, setValues] = useState(() =>
     Object.fromEntries(editable.map((u) => [u.id, String(u.weekly_hours ?? 40)]))
   );
+  const [vacationValues, setVacationValues] = useState(() =>
+    Object.fromEntries(editable.map((u) => [u.id, String(u.vacation_days ?? 30)]))
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    const changed = [];
+    const weeklyChanged = [];
+    const vacationChanged = [];
     for (const u of editable) {
-      const v = Number(values[u.id]);
-      if (!Number.isFinite(v) || v < 0 || v > 80) {
+      const weekly = Number(values[u.id]);
+      if (!Number.isFinite(weekly) || weekly < 0 || weekly > 80) {
         setError(`Bitte für ${u.name} Wochenstunden zwischen 0 und 80 angeben.`);
         return;
       }
-      if (round2(v) !== Number(u.weekly_hours)) changed.push({ id: u.id, weekly_hours: round2(v) });
+      const vacation = Number(vacationValues[u.id]);
+      if (!Number.isFinite(vacation) || vacation < 0 || vacation > 100) {
+        setError(`Bitte für ${u.name} Urlaubstage zwischen 0 und 100 angeben.`);
+        return;
+      }
+      if (round2(weekly) !== Number(u.weekly_hours)) weeklyChanged.push({ id: u.id, weekly_hours: round2(weekly) });
+      if (round2(vacation) !== Number(u.vacation_days)) vacationChanged.push({ id: u.id, vacation_days: round2(vacation) });
     }
-    if (changed.length === 0) {
+    if (weeklyChanged.length === 0 && vacationChanged.length === 0) {
       onClose();
       return;
     }
     setBusy(true);
     try {
-      for (const c of changed) {
+      for (const c of weeklyChanged) {
         await api(`/users/${c.id}/weekly-hours`, { method: 'PUT', body: { weekly_hours: c.weekly_hours } });
       }
-      toast('Sollarbeitszeit wurde gespeichert.');
+      for (const c of vacationChanged) {
+        await api(`/users/${c.id}/vacation-days`, { method: 'PUT', body: { vacation_days: c.vacation_days } });
+      }
+      toast('Sollarbeitszeit und Urlaubstage wurden gespeichert.');
       onSaved();
       onClose();
     } catch (err) {
@@ -268,15 +306,16 @@ function SollHoursModal({ users, onClose, onSaved }) {
 
   return (
     <Modal
-      title="Sollarbeitszeit"
-      subtitle="Soll-Wochenstunden pro Mitarbeiter – z. B. 40 Std. pro Woche"
+      title="Sollarbeitszeit & Urlaubstage"
+      subtitle="Soll-Wochenstunden und vertraglich vereinbarte Urlaubstage pro Jahr – z. B. 40 Std. / 30 Tage"
       onClose={busy ? undefined : onClose}
-      size="md"
+      size="lg"
     >
       <form onSubmit={submit} className="form">
         <div className="alert alert-info">
           Soll = Arbeitstage (Mo–Fr) bis heute ohne Feiertage × Wochenstunden ÷ 5. Urlaub und Krankheit werden mit den
-          Soll-Stunden pro Tag auf die erfassten Stunden angerechnet.
+          Soll-Stunden pro Tag auf die erfassten Stunden angerechnet. Aus den Urlaubstagen pro Jahr ergeben sich die
+          genommenen und verbliebenen Urlaubstage.
         </div>
         <div className="soll-list">
           {editable.map((u) => {
@@ -293,18 +332,33 @@ function SollHoursModal({ users, onClose, onSaved }) {
                     </span>
                   </span>
                 </span>
-                <span className="soll-input">
-                  <input
-                    type="number"
-                    min="0"
-                    max="80"
-                    step="0.5"
-                    value={values[u.id] ?? ''}
-                    onChange={(e) => setValues((vals) => ({ ...vals, [u.id]: e.target.value }))}
-                    aria-label={`Wochenstunden ${u.name}`}
-                    required
-                  />
-                  <span className="cell-sub">Std./Woche</span>
+                <span className="soll-inputs">
+                  <span className="soll-input">
+                    <input
+                      type="number"
+                      min="0"
+                      max="80"
+                      step="0.5"
+                      value={values[u.id] ?? ''}
+                      onChange={(e) => setValues((vals) => ({ ...vals, [u.id]: e.target.value }))}
+                      aria-label={`Wochenstunden ${u.name}`}
+                      required
+                    />
+                    <span className="cell-sub">Std./Woche</span>
+                  </span>
+                  <span className="soll-input">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={vacationValues[u.id] ?? ''}
+                      onChange={(e) => setVacationValues((vals) => ({ ...vals, [u.id]: e.target.value }))}
+                      aria-label={`Urlaubstage ${u.name}`}
+                      required
+                    />
+                    <span className="cell-sub">Urlaubstage/Jahr</span>
+                  </span>
                 </span>
               </div>
             );
@@ -316,7 +370,7 @@ function SollHoursModal({ users, onClose, onSaved }) {
             Abbrechen
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : 'Sollarbeitszeit speichern'}
+            {busy ? 'Speichern …' : 'Soll & Urlaub speichern'}
           </button>
         </div>
       </form>
@@ -852,9 +906,15 @@ export default function TimeTracking() {
   const currentFrom = periodRange(view, parseISO(todayISO())).from;
   const isCurrentPeriod = from === currentFrom;
 
+  // Abwesenheiten und Feiertage zusätzlich für das ganze Kalenderjahr der Ansicht laden
+  // (für die Urlaubsübersicht sowie Wochen über den Jahreswechsel).
+  const anchorYear = anchor.getFullYear();
+  const absFrom = `${anchorYear}-01-01` < from ? `${anchorYear}-01-01` : from;
+  const absTo = `${anchorYear}-12-31` > to ? `${anchorYear}-12-31` : to;
+
   useEffect(() => {
     let alive = true;
-    Promise.all([api(`/time-entries${qs({ from, to })}`), api(`/absences${qs({ from, to })}`)])
+    Promise.all([api(`/time-entries${qs({ from, to })}`), api(`/absences${qs({ from: absFrom, to: absTo })}`)])
       .then(([entriesData, absData]) => {
         if (!alive) return;
         setAllEntries(entriesData.entries);
@@ -871,7 +931,7 @@ export default function TimeTracking() {
     return () => {
       alive = false;
     };
-  }, [from, to, reloadKey]);
+  }, [from, to, absFrom, absTo, reloadKey]);
 
   function reload() {
     setReloadKey((k) => k + 1);
@@ -926,9 +986,24 @@ export default function TimeTracking() {
   // Mitarbeiter für Soll/Ist: Admin/Bauleiter sehen alle aktiven (bzw. im Zeitraum gebuchten), Mitarbeiter sich selbst
   const people = useMemo(() => {
     if (!isApprover) return [user];
-    const withEntries = new Set(allEntries.map((e) => e.user_id));
-    return users.filter((u) => u.active || withEntries.has(u.id));
-  }, [isApprover, users, allEntries, user]);
+    const withData = new Set([...allEntries.map((e) => e.user_id), ...absences.map((a) => a.user_id)]);
+    return users.filter((u) => u.active || withData.has(u.id));
+  }, [isApprover, users, allEntries, absences, user]);
+
+  // Urlaubsübersicht für das Kalenderjahr der Ansicht
+  const vacationRows = useMemo(() => {
+    const today = todayISO();
+    return people.map((u) => {
+      const stats = vacationStats(
+        holidays,
+        absences.filter((a) => a.user_id === u.id),
+        anchorYear,
+        today
+      );
+      const entitlement = Number(u.vacation_days) || 0;
+      return { user: u, entitlement, taken: stats.taken, planned: stats.planned, remaining: round2(entitlement - stats.taken) };
+    });
+  }, [people, holidays, absences, anchorYear]);
 
   const balances = useMemo(() => {
     const sums = new Map();
@@ -1119,7 +1194,7 @@ export default function TimeTracking() {
         )}
         {isApprover && (
           <button type="button" className="btn btn-ghost" onClick={() => setSollModal(true)}>
-            <Settings2 size={16} /> Sollarbeitszeit
+            <Settings2 size={16} /> Soll &amp; Urlaub
           </button>
         )}
         <button type="button" className="btn btn-primary" onClick={openCreate}>
@@ -1205,6 +1280,57 @@ export default function TimeTracking() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3>Urlaubsübersicht {anchorYear}</h3>
+            <p>Vertraglich vereinbarte Urlaubstage, genommene und verbliebene Tage (Werktage Mo–Fr ohne Feiertage).</p>
+          </div>
+        </div>
+        {loading ? (
+          <Loading label="Urlaubsübersicht wird geladen …" />
+        ) : (
+          <div className="table-wrap">
+            <table className="table table-balance">
+              <thead>
+                <tr>
+                  <th>Mitarbeiter</th>
+                  <th className="num">Urlaubstage</th>
+                  <th className="num">Genommen</th>
+                  <th className="num">Verblieben</th>
+                </tr>
+              </thead>
+              <tbody>
+                {vacationRows.map(({ user: u, entitlement, taken, planned, remaining }) => (
+                  <tr key={u.id}>
+                    <td>
+                      <span className="cell-user">
+                        <Avatar name={u.name} color={u.color} size={28} />
+                        {u.name}
+                      </span>
+                    </td>
+                    <td className="num">
+                      <strong>{fmtNum(entitlement, 2)}</strong>
+                      <span className="cell-sub cell-block">Tage/Jahr</span>
+                    </td>
+                    <td className="num">
+                      <strong>{fmtNum(taken, 2)}</strong>
+                      {planned > 0 && <span className="cell-sub cell-block">davon {fmtNum(planned, 2)} geplant</span>}
+                    </td>
+                    <td className="num">
+                      <strong className={remaining < 0 ? 'saldo saldo-minus' : 'saldo'}>{fmtNum(remaining, 2)}</strong>
+                      <span className="cell-sub cell-block">
+                        {remaining < 0 ? 'Tage über Anspruch' : 'Tage verblieben'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -30,7 +30,7 @@ function normalizeUserBody(body) {
 router.get('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const { from, to } = currentWeekRange();
   const { rows } = await pool.query(
-    `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.phone, u.color, u.active, u.created_at,
+    `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.vacation_days, u.phone, u.color, u.active, u.created_at,
             COALESCE((SELECT SUM(t.hours) FROM time_entries t
                       WHERE t.user_id = u.id AND t.status <> 'abgelehnt' AND t.date BETWEEN $1 AND $2), 0) AS week_hours
        FROM users u
@@ -52,7 +52,7 @@ router.post('/', requireRole('admin'), async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO users (name, email, password_hash, role, weekly_hours, phone, color, active)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-     RETURNING id, name, email, role, weekly_hours, phone, color, active`,
+     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
     [data.name, data.email, hash, data.role, data.weekly_hours, data.phone, data.color, data.active]
   );
   res.status(201).json({ user: rows[0] });
@@ -67,8 +67,24 @@ router.put('/:id/weekly-hours', requireRole('admin', 'bauleiter'), async (req, r
   }
   const { rows } = await pool.query(
     `UPDATE users SET weekly_hours = $1 WHERE id = $2
-     RETURNING id, name, email, role, weekly_hours, phone, color, active`,
+     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
     [round2(weekly), id]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
+  res.json({ user: rows[0] });
+});
+
+// Vertraglich vereinbarte Urlaubstage pro Jahr setzen – Admin und Bauleiter
+router.put('/:id/vacation-days', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const days = Number(req.body?.vacation_days);
+  if (!Number.isFinite(days) || days < 0 || days > 100) {
+    throw new HttpError(400, 'Urlaubstage müssen zwischen 0 und 100 liegen.');
+  }
+  const { rows } = await pool.query(
+    `UPDATE users SET vacation_days = $1 WHERE id = $2
+     RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
+    [round2(days), id]
   );
   if (!rows[0]) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
   res.json({ user: rows[0] });
@@ -100,7 +116,7 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
   const { rows } = await pool.query(
     `UPDATE users SET name=$1, email=$2, role=$3, weekly_hours=$4, phone=$5, color=$6, active=$7, password_hash=$8
       WHERE id=$9
-      RETURNING id, name, email, role, weekly_hours, phone, color, active`,
+      RETURNING id, name, email, role, weekly_hours, vacation_days, phone, color, active`,
     [data.name, data.email, data.role, data.weekly_hours, data.phone, data.color, data.active, hash, id]
   );
   res.json({ user: rows[0] });

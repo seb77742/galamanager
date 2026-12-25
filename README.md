@@ -16,7 +16,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
-| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage, Urlaub und Krankheit mindern das Soll), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
 ### Rollen & Rechte
@@ -31,7 +31,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Eigene Zeiteinträge erfassen / bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Zeiteinträge genehmigen / ablehnen | ✔ | ✔ | – |
-| Sollarbeitszeit (Wochenstunden) festlegen | ✔ | ✔ | – |
+| Sollarbeitszeit und Urlaubstage festlegen | ✔ | ✔ | – |
 | Feiertage und Abwesenheiten (Urlaub/Krankheit) verwalten | ✔ | ✔ | – |
 | Mitarbeiter verwalten | ✔ | – | – |
 
@@ -50,9 +50,10 @@ Die Oberfläche ist durchgängig deutsch.
 
 - Die Zeiterfassung hat drei Ansichten: **Woche**, **Monat** und **Jahr** (umschaltbar oben links, Navigation mit
   Pfeilen und „Heute“). Die Jahresansicht zeigt zusätzlich eine Monatsaufstellung für einen wählbaren Mitarbeiter.
-- Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) wird direkt in der Zeiterfassung über die Schaltfläche
-  „Sollarbeitszeit“ gepflegt – Admin und Bauleiter können sie für alle aktiven Mitarbeiter setzen (gilt auch im
-  Mitarbeiter-Formular der Verwaltung).
+- Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) und die **vertraglich vereinbarten Urlaubstage pro Jahr**
+  (z. B. 30) werden direkt in der Zeiterfassung über die Schaltfläche „Soll & Urlaub“ gepflegt – Admin und Bauleiter
+  können beides für alle aktiven Mitarbeiter setzen (Wochenstunden auch im Mitarbeiter-Formular der Verwaltung).
+  Neue Mitarbeiter starten mit 40 Std./Woche und 30 Urlaubstagen.
 - **Soll** = Arbeitstage (Mo–Fr) im Zeitraum bis heute **ohne Feiertage** × Wochenstunden ÷ 5.
   Für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte **plus Gutschrift für
   Urlaub und Krankheit** (siehe unten), **Saldo** = Erfasst − Soll (positiv = Überstunden, negativ = Minusstunden).
@@ -79,6 +80,18 @@ Die Oberfläche ist durchgängig deutsch.
 - Bei einer frisch aufgesetzten Datenbank werden für das Vorjahr, das aktuelle und das Folgejahr die bundesweiten
   Feiertage (Neujahr, Tag der Arbeit, Tag der Deutschen Einheit, 1./2. Weihnachtstag) angelegt; weitere (z. B.
   regionale) Feiertage können im Dialog ergänzt werden.
+
+**Urlaubsübersicht**
+
+- Die Karte **„Urlaubsübersicht <Jahr>“** zeigt immer für das Kalenderjahr der aktuellen Ansicht je Mitarbeiter:
+  **Urlaubstage** (vertraglicher Jahresanspruch), **Genommen** und **Verblieben** (Anspruch − genommen).
+  Mitarbeiter sehen nur ihre eigene Zeile, Admin/Bauleiter alle.
+- Als Urlaubstage zählen Werktage (Mo–Fr) mit einer Urlaubs-Abwesenheit im Jahr, **ohne Feiertage** und Wochenenden
+  (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage). Es gibt keine Übertragung von
+  Resturlaub aus dem Vorjahr (der Anspruch gilt je Kalenderjahr).
+- Noch bevorstehende Urlaubstage werden mitgezählt und unter „Genommen“ als „davon x geplant“ ausgewiesen.
+  Übersteigt die Summe den Anspruch, erscheint der negative Rest rot als „x Tage über Anspruch“.
+- Krankheitstage zählen nicht auf die Urlaubstage.
 
 ---
 
@@ -293,6 +306,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /users` | Teamliste | Admin, Bauleiter |
 | `POST/PUT/DELETE /users[/:id]` | Mitarbeiter verwalten | Admin |
 | `PUT /users/:id/weekly-hours` | Sollarbeitszeit setzen `{ weekly_hours }` | Admin, Bauleiter |
+| `PUT /users/:id/vacation-days` | Urlaubstage pro Jahr setzen `{ vacation_days }` | Admin, Bauleiter |
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /time-entries?from&to` | Zeiteinträge im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |

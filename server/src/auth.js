@@ -34,6 +34,7 @@ export function publicUser(u) {
     email: u.email,
     role: u.role,
     weekly_hours: u.weekly_hours,
+    vacation_days: u.vacation_days,
     phone: u.phone,
     color: u.color,
     active: u.active,
@@ -56,7 +57,7 @@ export async function requireAuth(req, res, next) {
     }
 
     const { rows } = await pool.query(
-      'SELECT id, name, email, role, weekly_hours, phone, color, active FROM users WHERE id = $1',
+      'SELECT id, name, email, role, weekly_hours, vacation_days, phone, color, active FROM users WHERE id = $1',
       [payload.sub]
     );
     const user = rows[0];

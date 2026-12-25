@@ -45,11 +45,14 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'mitarbeiter' CHECK (role IN ('admin','bauleiter','mitarbeiter')),
   weekly_hours NUMERIC(5,2) NOT NULL DEFAULT 40,
+  vacation_days NUMERIC(5,1) NOT NULL DEFAULT 30,
   phone TEXT,
   color TEXT NOT NULL DEFAULT '#2f855a',
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Nachrüstung für bestehende Datenbanken (Spalte kam später hinzu)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS vacation_days NUMERIC(5,1) NOT NULL DEFAULT 30;
 
 CREATE TABLE IF NOT EXISTS projects (
   id SERIAL PRIMARY KEY,

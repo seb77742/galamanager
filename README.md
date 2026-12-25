@@ -15,8 +15,8 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts, **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
-| **Material** (Hauptseite in der Navigation) | Materialpositionen (Projekt, Bezeichnung, Menge, Einheit, Notiz) erfassen, bearbeiten, löschen (Admin/Bauleiter), filtern nach Projekt, Suche; für Mitarbeiter schreibgeschützt |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts, **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Material** (Hauptseite in der Navigation) | Zwei Bereiche: **Material Projekte** (Materialpositionen je Projekt: Bezeichnung, Menge, Einheit, Notiz) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz); erfassen, bearbeiten, löschen (Admin/Bauleiter), Suche/Projektfilter; für Mitarbeiter schreibgeschützt |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
@@ -29,9 +29,10 @@ Die Oberfläche ist durchgängig deutsch.
 | Projekte ansehen | ✔ | ✔ | ✔ |
 | Projekte anlegen / bearbeiten / löschen | ✔ | ✔ | – |
 | Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (nur eigene Zeiten) |
-| Material verwalten (Seite „Material“) | ✔ | ✔ | – |
+| Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
 | Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
 | Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
+| Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | – |
 | Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsätze planen / ändern / löschen | ✔ | ✔ | – |
@@ -133,6 +134,24 @@ Die Oberfläche ist durchgängig deutsch.
 - Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
   seine Lieferscheine mit entfernt.
 
+**Lagermaterial & eigene Lieferscheine (PDF)**
+
+- Auf der Seite **„Material“** gibt es neben „Material Projekte“ den Bereich **„Lagermaterial“** (Firmenlager):
+  Artikel mit Bezeichnung, **Bestand**, Einheit und Notiz. Pflege durch Admin/Bauleiter (Mitarbeiter: lesend).
+- Auf der Projektseite können Admin/Bauleiter über **„Aus Lager erstellen“** einen eigenen Lieferschein erstellen:
+  beliebig viele Positionen aus dem Lagermaterial mit Menge wählen (gleiche Artikel werden zusammengefasst),
+  optional Bezeichnung, Notiz und **Empfänger** (mit Kunde/Adresse des Projekts vorbelegt).
+- **Bestandsführung:** Beim Erstellen wird der Bestand der gewählten Artikel abgebucht; reicht der Bestand nicht,
+  bricht die Erstellung mit `409` und Meldung ab (z. B. „Nicht genügend Bestand für ‚Rollrasen‘: verfügbar 12 m²,
+  angefordert 20 m².“). Wird der Lieferschein gelöscht, wird die Menge dem Lager wieder gutgeschrieben. Die
+  Positionen werden als Momentaufnahme (Name, Menge, Einheit) gespeichert – spätere Änderungen oder Löschen des
+  Lagermaterials ändern bestehende Lieferscheine nicht.
+- **PDF-Export:** In der Ansicht eines erstellten Lieferscheins (Klick auf die Kachel mit Dokument-Symbol) gibt es
+  **„PDF herunterladen“** (`GET /api/delivery-notes/:id/pdf`, erzeugt mit `pdfkit`): A4-Lieferschein mit Nummer
+  (`LS-0001`), Datum, Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschrifts-
+  zeilen und Fußzeile. Bild-Lieferscheine (Upload/Foto) haben kein PDF.
+- Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (erstellte Lieferscheine legen Admin/Bauleiter an).
+
 ---
 
 ## Technik
@@ -199,7 +218,7 @@ npm run dev
 Beim ersten Start legt das Backend Tabellen an (`CREATE TABLE IF NOT EXISTS`) und befüllt eine leere
 Datenbank automatisch mit Demo-Daten (5 Mitarbeiter, 5 Projekte, Zeiteinträge der letzten Wochen,
 Einsatzplanung für diese und nächste Woche, bundesweite Feiertage für Vorjahr, aktuelles und Folgejahr sowie
-Beispiel-Leistungsverzeichnisse und Materiallisten für die ersten Projekte).
+Beispiel-Leistungsverzeichnisse, Materiallisten und Lagermaterial (Demo-Bestand) für die ersten Projekte).
 
 ### Produktionsbetrieb (lokal)
 
@@ -363,10 +382,14 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit }` | Admin, Bauleiter |
-| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, ohne Bilddaten) | angemeldet |
-| `POST /delivery-notes` | Lieferschein hochladen `{ project_id, title, note, filename, data_base64 }` | angemeldet (alle Rollen) |
-| `GET /delivery-notes/:id/image` | Bild eines Lieferscheins (JPG/PNG/WebP) | angemeldet |
-| `DELETE /delivery-notes/:id` | Lieferschein löschen | Admin, Bauleiter oder Ersteller:in |
+| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) | angemeldet |
+| `POST /delivery-notes` | Lieferschein-Bild hochladen `{ project_id, title, note, filename, data_base64 }` | angemeldet (alle Rollen) |
+| `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab) | Admin, Bauleiter |
+| `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP) | angemeldet |
+| `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
+| `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
+| `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |
+| `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, note }` | Admin, Bauleiter |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -381,7 +404,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`.
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`.
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

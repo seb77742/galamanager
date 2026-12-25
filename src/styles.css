@@ -2202,6 +2202,72 @@ input[type='date'] {
   font-size: 13.5px;
 }
 
+.card-head-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dn-thumb-doc {
+  display: grid;
+  place-items: center;
+  background: var(--brand-50);
+  color: var(--brand-700);
+}
+
+.dn-doc-block {
+  margin-bottom: 14px;
+}
+
+.dn-doc-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dn-doc-recipient {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: pre-line;
+}
+
+.stock-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stock-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 52px 34px;
+  gap: 8px;
+  align-items: center;
+}
+
+.stock-line select,
+.stock-line input {
+  height: 40px;
+  padding: 0 10px;
+}
+
+.stock-unit {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
 /* ---------- Mitarbeiter ---------- */
 
 .user-grid {

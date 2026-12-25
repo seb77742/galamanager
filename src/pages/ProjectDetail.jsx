@@ -15,6 +15,8 @@ import {
   Truck,
   Upload,
   Camera,
+  FileText,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -51,6 +53,10 @@ function fmtDateTime(value) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
+}
+
+function noteNumber(id) {
+  return `LS-${String(id).padStart(4, '0')}`;
 }
 
 function LvTitleModal({ projectId, title, onClose, onSaved }) {
@@ -346,6 +352,235 @@ function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
   );
 }
 
+function StockNoteViewer({ note, canDelete, onClose, onDelete }) {
+  const items = note.items || [];
+  return (
+    <Modal
+      title={note.title || `Lieferschein ${noteNumber(note.id)}`}
+      subtitle={`Nr. ${noteNumber(note.id)} · ${fmtDateTime(note.created_at)} · ${note.created_by_name || '–'}`}
+      onClose={onClose}
+      size="lg"
+    >
+      {note.recipient && (
+        <div className="dn-doc-block">
+          <span className="dn-doc-label">Empfänger</span>
+          <p className="dn-doc-recipient">{note.recipient}</p>
+        </div>
+      )}
+      <div className="table-wrap">
+        <table className="table lv-table">
+          <thead>
+            <tr>
+              <th>Pos.</th>
+              <th>Material</th>
+              <th className="num">Menge</th>
+              <th>Einheit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((it, idx) => (
+              <tr key={it.id ?? idx}>
+                <td className="nowrap lv-pos">{idx + 1}</td>
+                <td>{it.name}</td>
+                <td className="num nowrap">
+                  <strong>{fmtNum(it.quantity, 2)}</strong>
+                </td>
+                <td className="nowrap">{it.unit || '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {note.note && <p className="dn-viewer-note">{note.note}</p>}
+      <div className="form-actions">
+        {canDelete && (
+          <button type="button" className="btn btn-ghost btn-danger-text push-left" onClick={() => onDelete(note)}>
+            <Trash2 size={16} /> Lieferschein löschen
+          </button>
+        )}
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Schließen
+        </button>
+        <a className="btn btn-primary" href={`/api/delivery-notes/${note.id}/pdf`}>
+          <Download size={16} /> PDF herunterladen
+        </a>
+      </div>
+    </Modal>
+  );
+}
+
+function StockDeliveryModal({ project, stockItems, onClose, onSaved }) {
+  const toast = useToast();
+  const defaultRecipient = [project.client, project.address].filter(Boolean).join('\n');
+  const [form, setForm] = useState({ title: '', recipient: defaultRecipient, note: '' });
+  const [lines, setLines] = useState(() => [{ stock_item_id: '', quantity: '' }]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function setLine(index, key, value) {
+    setLines((ls) => ls.map((l, i) => (i === index ? { ...l, [key]: value } : l)));
+  }
+
+  function addLine() {
+    setLines((ls) => [...ls, { stock_item_id: '', quantity: '' }]);
+  }
+
+  function removeLine(index) {
+    setLines((ls) => (ls.length === 1 ? [{ stock_item_id: '', quantity: '' }] : ls.filter((_, i) => i !== index)));
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (stockItems.length === 0) return;
+    const merged = new Map();
+    for (const l of lines) {
+      if (!l.stock_item_id && !String(l.quantity).trim()) continue; // leere Zeile ignorieren
+      if (!l.stock_item_id) return setError('Bitte für jede Zeile ein Lagermaterial auswählen.');
+      const qty = Number(l.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) return setError('Bitte für jede Zeile eine Menge größer als 0 angeben.');
+      const id = Number(l.stock_item_id);
+      merged.set(id, Math.round(((merged.get(id) || 0) + qty) * 100) / 100);
+    }
+    if (merged.size === 0) return setError('Bitte mindestens eine Position aus dem Lager auswählen.');
+    const items = [];
+    for (const [id, qty] of merged) {
+      const s = stockItems.find((x) => x.id === id);
+      if (s && qty > s.stock) {
+        return setError(
+          `Nicht genügend Bestand für „${s.name}“: verfügbar ${fmtNum(s.stock, 2)} ${s.unit}, angefordert ${fmtNum(qty, 2)} ${s.unit}.`
+        );
+      }
+      items.push({ stock_item_id: id, quantity: qty });
+    }
+    setBusy(true);
+    try {
+      await api('/delivery-notes/stock', {
+        method: 'POST',
+        body: { project_id: project.id, title: form.title, recipient: form.recipient, note: form.note, items },
+      });
+      toast('Lieferschein wurde erstellt.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Lieferschein aus Lager erstellen"
+      subtitle={`${project.project_number} · ${project.name}`}
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      {stockItems.length === 0 ? (
+        <div className="form">
+          <div className="alert alert-info">
+            Es ist noch kein Lagermaterial erfasst. Lege zuerst auf der Seite „Material“ → „Lagermaterial“ Artikel mit
+            Bestand und Einheit an.
+          </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Schließen
+            </button>
+            <Link to="/material" className="btn btn-primary">
+              Zur Seite Material
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="form">
+          <div className="form">
+            <span className="field-label">Material aus dem Lager</span>
+            <div className="stock-lines">
+              {lines.map((l, i) => {
+                const selected = stockItems.find((s) => String(s.id) === String(l.stock_item_id));
+                return (
+                  <div className="stock-line" key={i}>
+                    <select
+                      value={l.stock_item_id}
+                      onChange={(e) => setLine(i, 'stock_item_id', e.target.value)}
+                      aria-label={`Lagermaterial Zeile ${i + 1}`}
+                      autoFocus={i === 0}
+                    >
+                      <option value="">Material wählen …</option>
+                      {stockItems.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} (Bestand: {fmtNum(s.stock, 2)} {s.unit})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={l.quantity}
+                      onChange={(e) => setLine(i, 'quantity', e.target.value)}
+                      placeholder="Menge"
+                      aria-label={`Menge Zeile ${i + 1}`}
+                    />
+                    <span className="stock-unit">{selected ? selected.unit : ''}</span>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      title="Zeile entfernen"
+                      aria-label={`Zeile ${i + 1} entfernen`}
+                      onClick={() => removeLine(i)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div>
+              <button type="button" className="link-btn" onClick={addLine}>
+                + Weitere Position
+              </button>
+            </div>
+          </div>
+          <div className="form-grid form-grid-2">
+            <Field label="Bezeichnung" hint="optional, z. B. Lieferschein Baustoffe">
+              <input
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Lieferschein"
+              />
+            </Field>
+            <Field label="Notiz" hint="optional">
+              <input
+                value={form.note}
+                onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+                placeholder="z. B. Lieferung an Baustelle"
+              />
+            </Field>
+          </div>
+          <Field label="Empfänger" hint="wird im PDF als Empfänger angezeigt">
+            <textarea
+              rows={2}
+              value={form.recipient}
+              onChange={(e) => setForm((f) => ({ ...f, recipient: e.target.value }))}
+              placeholder="Name, Straße, Ort"
+            />
+          </Field>
+          {error && <div className="alert alert-error">{error}</div>}
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+              Abbrechen
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Wird erstellt …' : 'Lieferschein erstellen'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export default function ProjectDetail() {
   const { id } = useParams();
   const { user, canPlan } = useAuth();
@@ -355,6 +590,7 @@ export default function ProjectDetail() {
   const [entries, setEntries] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [stockItems, setStockItems] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -363,6 +599,7 @@ export default function ProjectDetail() {
   const [titleModal, setTitleModal] = useState(null);
   const [itemModal, setItemModal] = useState(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [stockModalOpen, setStockModalOpen] = useState(false);
   const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -376,14 +613,16 @@ export default function ProjectDetail() {
       api(`/materials${qs({ project_id: id })}`),
       api(`/lv${qs({ project_id: id })}`),
       api(`/delivery-notes${qs({ project_id: id })}`),
+      api('/stock-items'),
     ])
-      .then(([p, t, m, l, dn]) => {
+      .then(([p, t, m, l, dn, s]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
         setMaterials(m.materials);
         setLvTitles(l.titles);
         setNotes(dn.notes);
+        setStockItems(s.items);
         setError('');
       })
       .catch((err) => {
@@ -679,19 +918,33 @@ export default function ProjectDetail() {
               {notes.length} {notes.length === 1 ? 'Lieferschein' : 'Lieferscheine'} für dieses Projekt
             </p>
           </div>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setUploadOpen(true)}>
-            <Plus size={15} /> Lieferschein hinzufügen
-          </button>
+          <div className="card-head-actions">
+            {canPlan && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModalOpen(true)}>
+                <FileText size={15} /> Aus Lager erstellen
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setUploadOpen(true)}>
+              <Plus size={15} /> Lieferschein hinzufügen
+            </button>
+          </div>
         </div>
         {notes.length === 0 ? (
           <EmptyState
             icon={Truck}
             title="Noch keine Lieferscheine"
-            text="Lade ein Bild des Lieferscheins hoch oder nimm es mit dem Smartphone auf."
+            text="Lade ein Bild des Lieferscheins hoch, nimm es mit dem Smartphone auf oder erstelle einen Lieferschein aus dem Lagermaterial."
             action={
-              <button type="button" className="btn btn-primary" onClick={() => setUploadOpen(true)}>
-                <Plus size={16} /> Lieferschein hinzufügen
-              </button>
+              <div className="empty-actions">
+                {canPlan && (
+                  <button type="button" className="btn btn-ghost" onClick={() => setStockModalOpen(true)}>
+                    <FileText size={16} /> Aus Lager erstellen
+                  </button>
+                )}
+                <button type="button" className="btn btn-primary" onClick={() => setUploadOpen(true)}>
+                  <Plus size={16} /> Lieferschein hinzufügen
+                </button>
+              </div>
             }
           />
         ) : (
@@ -704,11 +957,22 @@ export default function ProjectDetail() {
                 onClick={() => setViewer(n)}
                 title="Lieferschein ansehen"
               >
-                <span className="dn-thumb">
-                  <img src={`/api/delivery-notes/${n.id}/image`} alt={n.title || n.filename} loading="lazy" />
-                </span>
+                {n.kind === 'stock' ? (
+                  <span className="dn-thumb dn-thumb-doc">
+                    <FileText size={42} />
+                  </span>
+                ) : (
+                  <span className="dn-thumb">
+                    <img src={`/api/delivery-notes/${n.id}/image`} alt={n.title || n.filename} loading="lazy" />
+                  </span>
+                )}
                 <span className="dn-tile-body">
-                  <strong>{n.title || n.filename}</strong>
+                  <strong>{n.title || (n.kind === 'stock' ? `Lieferschein ${noteNumber(n.id)}` : n.filename)}</strong>
+                  {n.kind === 'stock' && (
+                    <span className="cell-sub">
+                      Nr. {noteNumber(n.id)} · {n.items.length} {n.items.length === 1 ? 'Position' : 'Positionen'} · aus Lager
+                    </span>
+                  )}
                   <span className="cell-sub">
                     {fmtDateTime(n.created_at)}
                     {n.created_by_name ? ` · ${n.created_by_name}` : ''}
@@ -869,18 +1133,39 @@ export default function ProjectDetail() {
         <DeliveryNoteUploadModal projectId={project.id} onClose={() => setUploadOpen(false)} onSaved={reload} />
       )}
 
-      {viewer && (
-        <DeliveryNoteViewer
-          note={viewer}
-          canDelete={canDeleteNote(viewer)}
-          onClose={() => setViewer(null)}
-          onDelete={(n) => {
-            setDeleteError('');
-            setDeleteTarget({ kind: 'note', note: n });
-            setViewer(null);
-          }}
+      {stockModalOpen && (
+        <StockDeliveryModal
+          project={project}
+          stockItems={stockItems}
+          onClose={() => setStockModalOpen(false)}
+          onSaved={reload}
         />
       )}
+
+      {viewer &&
+        (viewer.kind === 'stock' ? (
+          <StockNoteViewer
+            note={viewer}
+            canDelete={canDeleteNote(viewer)}
+            onClose={() => setViewer(null)}
+            onDelete={(n) => {
+              setDeleteError('');
+              setDeleteTarget({ kind: 'note', note: n });
+              setViewer(null);
+            }}
+          />
+        ) : (
+          <DeliveryNoteViewer
+            note={viewer}
+            canDelete={canDeleteNote(viewer)}
+            onClose={() => setViewer(null)}
+            onDelete={(n) => {
+              setDeleteError('');
+              setDeleteTarget({ kind: 'note', note: n });
+              setViewer(null);
+            }}
+          />
+        ))}
 
       {deleteTarget && (
         <ConfirmDialog
@@ -920,7 +1205,11 @@ export default function ProjectDetail() {
               <p>
                 Soll der Lieferschein <strong>„{deleteTarget.note.title || deleteTarget.note.filename}“</strong> wirklich gelöscht werden?
               </p>
-              <p className="muted">Das Bild wird dauerhaft entfernt.</p>
+              <p className="muted">
+                {deleteTarget.note.kind === 'stock'
+                  ? 'Der Lieferschein wird dauerhaft entfernt; die Mengen gehen zurück ins Lagermaterial.'
+                  : 'Das Bild wird dauerhaft entfernt.'}
+              </p>
             </>
           )}
         </ConfirmDialog>

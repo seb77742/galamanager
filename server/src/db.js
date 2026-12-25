@@ -171,15 +171,42 @@ CREATE TABLE IF NOT EXISTS delivery_notes (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   title TEXT,
+  recipient TEXT,
   note TEXT,
-  filename TEXT NOT NULL,
-  mime_type TEXT NOT NULL,
-  size_bytes INTEGER NOT NULL,
-  data BYTEA NOT NULL,
+  filename TEXT,
+  mime_type TEXT,
+  size_bytes INTEGER,
+  data BYTEA,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_notes_project ON delivery_notes(project_id);
+-- Nachrüstung: erstellte Lieferscheine (aus Lagermaterial) haben kein Bild, Empfänger kam später hinzu
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS recipient TEXT;
+ALTER TABLE delivery_notes ALTER COLUMN filename DROP NOT NULL;
+ALTER TABLE delivery_notes ALTER COLUMN mime_type DROP NOT NULL;
+ALTER TABLE delivery_notes ALTER COLUMN size_bytes DROP NOT NULL;
+ALTER TABLE delivery_notes ALTER COLUMN data DROP NOT NULL;
+
+CREATE TABLE IF NOT EXISTS stock_items (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT 'Stück',
+  stock NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (stock >= 0),
+  note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS delivery_note_items (
+  id SERIAL PRIMARY KEY,
+  delivery_note_id INTEGER NOT NULL REFERENCES delivery_notes(id) ON DELETE CASCADE,
+  stock_item_id INTEGER REFERENCES stock_items(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  quantity NUMERIC(10,2) NOT NULL CHECK (quantity > 0),
+  unit TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_note_items_note ON delivery_note_items(delivery_note_id);
 `;
 
 const COLORS = {
@@ -413,6 +440,20 @@ async function seedDemoData(client) {
       `INSERT INTO materials (project_id, name, quantity, unit, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
       [...m, bauleiterId]
     );
+  }
+
+  // Lagermaterial (Demo-Bestand der Firma)
+  const stockDemo = [
+    ['Beton-Verbundpflaster „Nevada“ anthrazit', 'm²', 480, '8 cm, für Hof- und Wegeflächen'],
+    ['Beton-Randsteine 8/20', 'lfm', 260, null],
+    ['Rollrasen', 'm²', 600, 'Verlegung innerhalb 24 h'],
+    ['Rindenmulch', 'm³', 35, null],
+    ['Staudenmischung „Sonnig“', 'm²', 150, null],
+    ['Pflanzenerde', 'm³', 40, null],
+    ['Splitt 0/32', 't', 60, null],
+  ];
+  for (const s of stockDemo) {
+    await client.query('INSERT INTO stock_items (name, unit, stock, note) VALUES ($1,$2,$3,$4)', s);
   }
 
   // Bundesweite Feiertage für Vorjahr, aktuelles Jahr und Folgejahr

@@ -5,6 +5,8 @@ import { FullScreenLoading } from './components/ui.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Projects from './pages/Projects.jsx';
+import ProjectDetail from './pages/ProjectDetail.jsx';
+import Materials from './pages/Materials.jsx';
 import TimeTracking from './pages/TimeTracking.jsx';
 import Planning from './pages/Planning.jsx';
 import Employees from './pages/Employees.jsx';
@@ -30,6 +32,8 @@ export default function App() {
       >
         <Route path="/" element={<Dashboard />} />
         <Route path="/projekte" element={<Projects />} />
+        <Route path="/projekte/:id" element={<ProjectDetail />} />
+        <Route path="/material" element={<Materials />} />
         <Route path="/zeiterfassung" element={<TimeTracking />} />
         <Route path="/planung" element={<Planning />} />
         <Route

@@ -14,7 +14,9 @@ Die Oberfläche ist durchgängig deutsch.
 | --- | --- |
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
-| **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
+| **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts, **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Material** (Hauptseite in der Navigation) | Materialpositionen (Projekt, Bezeichnung, Menge, Einheit, Notiz) erfassen, bearbeiten, löschen (Admin/Bauleiter), filtern nach Projekt, Suche; für Mitarbeiter schreibgeschützt |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
@@ -26,6 +28,9 @@ Die Oberfläche ist durchgängig deutsch.
 | Dashboard | ✔ | ✔ | ✔ (eigene Zahlen) |
 | Projekte ansehen | ✔ | ✔ | ✔ |
 | Projekte anlegen / bearbeiten / löschen | ✔ | ✔ | – |
+| Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (nur eigene Zeiten) |
+| Material verwalten (Seite „Material“) | ✔ | ✔ | – |
+| Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsätze planen / ändern / löschen | ✔ | ✔ | – |
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
@@ -130,7 +135,7 @@ Galamanager/
 │  ├─ context/AuthContext    AuthProvider (Login-Status & Rollen-Helfer)
 │  ├─ hooks/                 useAuth, useToast (Context + Hooks, getrennt von den Providern)
 │  ├─ lib/                   API-Wrapper, Formatierungs-/Datumshelfer, vacation.js (Urlaubskonto/Übertrag)
-│  ├─ pages/                 Login, Dashboard, Projects, Employees, TimeTracking, Planning
+│  ├─ pages/                 Login, Dashboard, Projects, ProjectDetail, Materials, Employees, TimeTracking, Planning
 │  ├─ App.jsx                Routen & Zugriffsschutz
 │  ├─ main.jsx               Einstiegspunkt
 │  └─ styles.css             komplettes Designsystem
@@ -139,7 +144,7 @@ Galamanager/
 │  │  ├─ db.js               Schema, Seed-Daten, Datumshelfer
 │  │  ├─ auth.js             JWT-Cookie, requireAuth / requireRole
 │  │  ├─ utils.js            Validierung & Stundenberechnung
-│  │  ├─ routes/             auth, users, projects, time, planning, absences, dashboard
+│  │  ├─ routes/             auth, users, projects, time, planning, absences, materials, lv, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
 │  └─ .env.example           Vorlage
@@ -177,7 +182,8 @@ npm run dev
 
 Beim ersten Start legt das Backend Tabellen an (`CREATE TABLE IF NOT EXISTS`) und befüllt eine leere
 Datenbank automatisch mit Demo-Daten (5 Mitarbeiter, 5 Projekte, Zeiteinträge der letzten Wochen,
-Einsatzplanung für diese und nächste Woche sowie bundesweite Feiertage für Vorjahr, aktuelles und Folgejahr).
+Einsatzplanung für diese und nächste Woche, bundesweite Feiertage für Vorjahr, aktuelles und Folgejahr sowie
+Beispiel-Leistungsverzeichnisse und Materiallisten für die ersten Projekte).
 
 ### Produktionsbetrieb (lokal)
 
@@ -328,7 +334,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `PUT /users/:id/vacation-days` | Urlaubstage pro Jahr setzen `{ vacation_days }` | Admin, Bauleiter |
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
-| `GET /time-entries?from&to` | Zeiteinträge im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |
+| `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: nur eigene) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
 | `GET /planning?from&to` | Einsatzplanung im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |
@@ -336,6 +342,11 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum | angemeldet |
 | `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
+| `GET /materials?project_id` | Materialliste (alle Projekte oder gefiltert) | angemeldet |
+| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, note }` | Admin, Bauleiter |
+| `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
+| `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
+| `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit }` | Admin, Bauleiter |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -350,7 +361,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`.
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`.
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

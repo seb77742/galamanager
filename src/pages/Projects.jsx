@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Plus,
   Search,
@@ -9,6 +10,7 @@ import {
   Calendar,
   FolderKanban,
   RefreshCw,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -166,6 +168,7 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
 
 export default function Projects() {
   const { canPlan } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -298,12 +301,24 @@ export default function Projects() {
             const pct = projectProgress(p);
             const over = pct !== null && pct > 100;
             return (
-              <article key={p.id} className="project-card" style={{ '--c': p.color }}>
+              <article
+                key={p.id}
+                className="project-card project-card-link"
+                style={{ '--c': p.color }}
+                onClick={(e) => {
+                  if (e.target.closest('button, a')) return;
+                  navigate(`/projekte/${p.id}`);
+                }}
+              >
                 <div className="project-top">
                   <span className="project-number">{p.project_number}</span>
                   <StatusBadge status={p.status} />
                 </div>
-                <h3>{p.name}</h3>
+                <h3>
+                  <Link to={`/projekte/${p.id}`} className="project-title-link">
+                    {p.name}
+                  </Link>
+                </h3>
                 <div className="project-facts">
                   {p.client && (
                     <span>
@@ -345,29 +360,34 @@ export default function Projects() {
                       ? `${p.start_date ? fmtDate(p.start_date) : 'offen'} – ${p.end_date ? fmtDate(p.end_date) : 'offen'}`
                       : 'Kein Zeitraum'}
                   </span>
-                  {canPlan && (
-                    <div className="project-actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title="Projekt bearbeiten"
-                        onClick={() => setModal({ mode: 'edit', project: p })}
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn-danger"
-                        title="Projekt löschen"
-                        onClick={() => {
-                          setDeleteError('');
-                          setDeleting(p);
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  )}
+                  <span className="project-foot-right">
+                    <Link to={`/projekte/${p.id}`} className="project-detail-link">
+                      Details <ArrowRight size={15} />
+                    </Link>
+                    {canPlan && (
+                      <div className="project-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Projekt bearbeiten"
+                          onClick={() => setModal({ mode: 'edit', project: p })}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-danger"
+                          title="Projekt löschen"
+                          onClick={() => {
+                            setDeleteError('');
+                            setDeleting(p);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </span>
                 </div>
               </article>
             );

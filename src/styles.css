@@ -1898,6 +1898,188 @@ input[type='date'] {
   gap: 2px;
 }
 
+.project-card-link {
+  cursor: pointer;
+}
+
+.project-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.project-card-link:hover .project-title-link {
+  color: var(--brand-700);
+}
+
+.project-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand-700);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.project-detail-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Projektdetail ---------- */
+
+.detail-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr);
+  gap: 18px 28px;
+  border-top: 4px solid var(--c, #2f855a);
+}
+
+.project-hero h2 {
+  margin: 6px 0 10px;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.project-hero .project-top {
+  margin-bottom: 2px;
+}
+
+.project-desc-full {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.project-hero-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.detail-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.detail-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.detail-stat span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.detail-stat strong {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.card-head h3.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-head h3.with-icon svg {
+  flex-shrink: 0;
+  color: var(--brand-700);
+}
+
+/* Leistungsverzeichnis */
+
+.lv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lv-title {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.lv-title-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.lv-title-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.lv-title-name h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.lv-no {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: var(--brand-700);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lv-title .table-wrap {
+  margin: 0;
+  padding: 0 12px;
+}
+
+.lv-pos {
+  color: var(--ink-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-empty {
+  padding: 12px;
+  font-size: 13px;
+}
+
 /* ---------- Mitarbeiter ---------- */
 
 .user-grid {
@@ -2924,6 +3106,10 @@ button.plan-item:hover {
 
   .content {
     padding: 18px 18px 40px;
+  }
+
+  .project-hero {
+    grid-template-columns: 1fr;
   }
 }
 

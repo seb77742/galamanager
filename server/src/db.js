@@ -132,6 +132,40 @@ CREATE TABLE IF NOT EXISTS absences (
 );
 CREATE INDEX IF NOT EXISTS idx_absences_period ON absences(date_from, date_to);
 CREATE INDEX IF NOT EXISTS idx_absences_user ON absences(user_id);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  quantity NUMERIC(10,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit TEXT NOT NULL DEFAULT 'Stück',
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
+
+CREATE TABLE IF NOT EXISTS lv_titles (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title_no TEXT,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lv_titles_project ON lv_titles(project_id);
+
+CREATE TABLE IF NOT EXISTS lv_items (
+  id SERIAL PRIMARY KEY,
+  title_id INTEGER NOT NULL REFERENCES lv_titles(id) ON DELETE CASCADE,
+  position_no TEXT,
+  description TEXT NOT NULL,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lv_items_title ON lv_items(title_id);
 `;
 
 const COLORS = {
@@ -279,6 +313,92 @@ async function seedDemoData(client) {
         );
       }
     }
+  }
+
+  // Leistungsverzeichnis (Demo) für die ersten Projekte
+  const lvDemo = [
+    {
+      project: projectIds[0],
+      titles: [
+        {
+          no: '01',
+          name: 'Erdarbeiten',
+          items: [
+            ['01.01', 'Oberboden abtragen und seitlich lagern', 250, 'm³'],
+            ['01.02', 'Boden liefern und profilgerecht einbauen', 120, 'm³'],
+          ],
+        },
+        {
+          no: '02',
+          name: 'Pflasterarbeiten',
+          items: [
+            ['02.01', 'Pflasterfläche aus Betonstein herstellen', 480, 'm²'],
+            ['02.02', 'Beton-Randsteine setzen', 180, 'lfm'],
+          ],
+        },
+        {
+          no: '03',
+          name: 'Bepflanzung',
+          items: [
+            ['03.01', 'Staudenbeete anlegen und bepflanzen', 120, 'm²'],
+            ['03.02', 'Laubbäume pflanzen inkl. Pfahlgerüst', 8, 'Stück'],
+          ],
+        },
+      ],
+    },
+    {
+      project: projectIds[1],
+      titles: [
+        {
+          no: '01',
+          name: 'Pflasterarbeiten',
+          items: [
+            ['01.01', 'Verbundpflaster verlegen', 65, 'm²'],
+            ['01.02', 'Sockelsteine setzen', 28, 'lfm'],
+          ],
+        },
+        {
+          no: '02',
+          name: 'Bepflanzung',
+          items: [['02.01', 'Rollrasen liefern und verlegen', 40, 'm²']],
+        },
+      ],
+    },
+  ];
+  for (const lv of lvDemo) {
+    let tOrder = 0;
+    for (const t of lv.titles) {
+      tOrder += 1;
+      const tr = await client.query(
+        `INSERT INTO lv_titles (project_id, title_no, name, sort_order) VALUES ($1,$2,$3,$4) RETURNING id`,
+        [lv.project, t.no, t.name, tOrder]
+      );
+      let iOrder = 0;
+      for (const it of t.items) {
+        iOrder += 1;
+        await client.query(
+          `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [tr.rows[0].id, it[0], it[1], it[2], it[3], iOrder]
+        );
+      }
+    }
+  }
+
+  // Materiallisten (Demo)
+  const materialDemo = [
+    [projectIds[0], 'Beton-Verbundpflaster „Nevada“', 480, 'm²', 'Farbe Anthrazit, 8 cm'],
+    [projectIds[0], 'Beton-Randsteine 8/20', 180, 'lfm', null],
+    [projectIds[0], 'Staudenmischung „Sonnig“', 120, 'm²', null],
+    [projectIds[1], 'Verbundpflaster „Terra“', 65, 'm²', null],
+    [projectIds[1], 'Rollrasen', 40, 'm²', null],
+    [projectIds[3], 'Rindenmulch', 12, 'm³', null],
+  ];
+  for (const m of materialDemo) {
+    await client.query(
+      `INSERT INTO materials (project_id, name, quantity, unit, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [...m, bauleiterId]
+    );
   }
 
   // Bundesweite Feiertage für Vorjahr, aktuelles Jahr und Folgejahr

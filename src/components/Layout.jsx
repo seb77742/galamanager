@@ -12,6 +12,7 @@ import {
   KeyRound,
   Leaf,
   Calendar,
+  Package,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -22,6 +23,7 @@ import { Avatar, Modal, Field } from './ui.jsx';
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/projekte', label: 'Projekte', icon: FolderKanban },
+  { to: '/material', label: 'Material', icon: Package },
   { to: '/zeiterfassung', label: 'Zeiterfassung', icon: Clock },
   { to: '/planung', label: 'Einsatzplanung', icon: CalendarDays },
   { to: '/mitarbeiter', label: 'Mitarbeiter', icon: Users, adminOnly: true },
@@ -29,7 +31,9 @@ const NAV_ITEMS = [
 
 const PAGE_META = [
   { match: /^\/$/, title: 'Dashboard', subtitle: 'Überblick über deinen Betrieb' },
+  { match: /^\/projekte\/[^/]+/, title: 'Projektdetails', subtitle: 'Zeiten, Material und Leistungsverzeichnis' },
   { match: /^\/projekte/, title: 'Projekte', subtitle: 'Baustellen & Aufträge verwalten' },
+  { match: /^\/material/, title: 'Material', subtitle: 'Materiallisten für die Baustellen' },
   { match: /^\/zeiterfassung/, title: 'Zeiterfassung', subtitle: 'Arbeitszeiten erfassen, prüfen & freigeben' },
   { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter & Baustellen der Woche' },
   { match: /^\/mitarbeiter/, title: 'Mitarbeiter', subtitle: 'Team & Zugänge verwalten' },

@@ -141,6 +141,12 @@ bestehenden PostgreSQL-Datenbank (Tabellen werden bei Bedarf angelegt, vorhanden
 4. **Deploy the stack** – Portainer baut das Image aus dem Dockerfile und startet den Container.
 5. App öffnen: `http://192.168.2.115:8080` (bzw. gewählter `APP_PORT`).
 
+**Auto-Update aus Git:** Beim Stack unter *GitOps updates* die Option **Auto update** aktivieren, Mechanismus
+**Polling** wählen und z. B. `5m` als Intervall setzen. Portainer vergleicht dann regelmäßig den letzten Commit auf
+`main` mit dem deployten Stand und baut/startet den Stack bei Änderungen automatisch neu. Ein Push auf `main` genügt
+also – „Pull and redeploy“ muss nicht mehr von Hand geklickt werden. Alternativ lässt sich ein Webhook einrichten,
+den das Git-Repository bei jedem Push aufruft.
+
 ### Variante B – Projekt auf dem Docker-Host
 
 Ordner auf den Host kopieren (z. B. `/opt/galamanager`) und dort starten:

@@ -58,6 +58,22 @@ router.post('/', requireRole('admin'), async (req, res) => {
   res.status(201).json({ user: rows[0] });
 });
 
+// Sollarbeitszeit (Wochenstunden) setzen – Admin und Bauleiter
+router.put('/:id/weekly-hours', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const weekly = Number(req.body?.weekly_hours);
+  if (!Number.isFinite(weekly) || weekly < 0 || weekly > 80) {
+    throw new HttpError(400, 'Wochenstunden müssen zwischen 0 und 80 liegen.');
+  }
+  const { rows } = await pool.query(
+    `UPDATE users SET weekly_hours = $1 WHERE id = $2
+     RETURNING id, name, email, role, weekly_hours, phone, color, active`,
+    [round2(weekly), id]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
+  res.json({ user: rows[0] });
+});
+
 router.put('/:id', requireRole('admin'), async (req, res) => {
   const id = Number(req.params.id);
   const { rows: existingRows } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);

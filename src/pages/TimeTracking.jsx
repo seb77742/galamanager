@@ -11,18 +11,22 @@ import {
   Clock,
   RefreshCw,
   FilterX,
+  Settings2,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
 import {
   ACTIVITY_SUGGESTIONS,
+  ROLE_LABELS,
   addDays,
+  fmtDate,
   fmtDateShort,
   fmtHours,
   fmtNum,
   fmtRange,
   isoDate,
+  parseISO,
   startOfWeek,
   todayISO,
 } from '../lib/format.js';
@@ -42,6 +46,107 @@ const STATUS_FILTERS = [
   ['genehmigt', 'Genehmigt'],
   ['abgelehnt', 'Abgelehnt'],
 ];
+
+const VIEWS = [
+  ['week', 'Woche'],
+  ['month', 'Monat'],
+  ['year', 'Jahr'],
+];
+
+const VIEW_UNITS = {
+  week: { prev: 'Vorherige Woche', next: 'Nächste Woche' },
+  month: { prev: 'Vorheriger Monat', next: 'Nächster Monat' },
+  year: { prev: 'Vorheriges Jahr', next: 'Nächstes Jahr' },
+};
+
+function periodRange(view, anchor) {
+  if (view === 'month') {
+    const y = anchor.getFullYear();
+    const m = anchor.getMonth();
+    return { from: isoDate(new Date(y, m, 1)), to: isoDate(new Date(y, m + 1, 0)) };
+  }
+  if (view === 'year') {
+    const y = anchor.getFullYear();
+    return { from: `${y}-01-01`, to: `${y}-12-31` };
+  }
+  const start = startOfWeek(anchor);
+  return { from: isoDate(start), to: isoDate(addDays(start, 6)) };
+}
+
+function shiftAnchor(view, anchor, dir) {
+  if (view === 'month') return new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1);
+  if (view === 'year') return new Date(anchor.getFullYear() + dir, 0, 1);
+  return addDays(anchor, 7 * dir);
+}
+
+function periodTitle(view, anchor, from, to) {
+  if (view === 'month') {
+    return new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(anchor);
+  }
+  if (view === 'year') return String(anchor.getFullYear());
+  return fmtRange(from, to);
+}
+
+function periodSubtitle(view, anchor) {
+  if (view === 'month') return 'Monatsansicht';
+  if (view === 'year') return 'Jahresansicht';
+  return `KW ${isoWeekNumber(anchor)}`;
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+// Werktage (Mo–Fr) im Zeitraum – für den laufenden Zeitraum nur bis heute gezählt.
+function workingDaysUntil(from, to, today = todayISO()) {
+  const end = to < today ? to : today;
+  if (from > end) return 0;
+  let count = 0;
+  const last = parseISO(end);
+  for (let d = parseISO(from); d <= last; d = addDays(d, 1)) {
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) count += 1;
+  }
+  return count;
+}
+
+// Soll-Stunden = Werktage bis heute × (Wochenstunden ÷ 5)
+function targetHours(weeklyHours, from, to, today = todayISO()) {
+  return round2(workingDaysUntil(from, to, today) * ((Number(weeklyHours) || 0) / 5));
+}
+
+function sumEntries(list) {
+  const s = { total: 0, approved: 0, open: 0, rejected: 0 };
+  for (const e of list) {
+    if (e.status === 'abgelehnt') s.rejected += e.hours;
+    else {
+      s.total += e.hours;
+      if (e.status === 'genehmigt') s.approved += e.hours;
+      else s.open += e.hours;
+    }
+  }
+  return s;
+}
+
+function saldoClass(saldo) {
+  if (saldo > 0) return 'saldo saldo-plus';
+  if (saldo < 0) return 'saldo saldo-minus';
+  return 'saldo';
+}
+
+function fmtSaldo(saldo) {
+  return `${saldo > 0 ? '+' : ''}${fmtNum(saldo, 2)} h`;
+}
+
+function saldoHint(saldo) {
+  if (saldo > 0) return 'Überstunden';
+  if (saldo < 0) return 'Minusstunden';
+  return 'ausgeglichen';
+}
+
+function monthLabel(year, monthIndex) {
+  return new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(year, monthIndex, 1));
+}
 
 function calcHours(start, end, pause) {
   if (!start || !end) return null;
@@ -79,6 +184,104 @@ function findOverlap(entries, { userId, date, startTime, endTime, excludeId }) {
 
 function overlapMessage(overlap, date) {
   return `Zeitüberschneidung: ${overlap.user_name} hat am ${fmtDate(date)} bereits einen Eintrag von ${overlap.start_time} bis ${overlap.end_time} Uhr (${overlap.project_name}). Bitte die Zeiten anpassen.`;
+}
+
+function SollHoursModal({ users, onClose, onSaved }) {
+  const toast = useToast();
+  const editable = users.filter((u) => u.active);
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(editable.map((u) => [u.id, String(u.weekly_hours ?? 40)]))
+  );
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    const changed = [];
+    for (const u of editable) {
+      const v = Number(values[u.id]);
+      if (!Number.isFinite(v) || v < 0 || v > 80) {
+        setError(`Bitte für ${u.name} Wochenstunden zwischen 0 und 80 angeben.`);
+        return;
+      }
+      if (round2(v) !== Number(u.weekly_hours)) changed.push({ id: u.id, weekly_hours: round2(v) });
+    }
+    if (changed.length === 0) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const c of changed) {
+        await api(`/users/${c.id}/weekly-hours`, { method: 'PUT', body: { weekly_hours: c.weekly_hours } });
+      }
+      toast('Sollarbeitszeit wurde gespeichert.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Sollarbeitszeit"
+      subtitle="Soll-Wochenstunden pro Mitarbeiter – z. B. 40 Std. pro Woche"
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="alert alert-info">
+          Soll = Werktage (Mo–Fr) bis heute × Wochenstunden ÷ 5. Aus Soll und erfassten Stunden werden Über- und
+          Minusstunden berechnet.
+        </div>
+        <div className="soll-list">
+          {editable.map((u) => {
+            const v = Number(values[u.id]);
+            const perDay = Number.isFinite(v) ? round2(v / 5) : 0;
+            return (
+              <div className="soll-row" key={u.id}>
+                <span className="soll-row-user">
+                  <Avatar name={u.name} color={u.color} size={28} />
+                  <span>
+                    {u.name}
+                    <span className="cell-sub cell-block">
+                      {ROLE_LABELS[u.role] || u.role} · {fmtNum(perDay, 1)} Std./Tag
+                    </span>
+                  </span>
+                </span>
+                <span className="soll-input">
+                  <input
+                    type="number"
+                    min="0"
+                    max="80"
+                    step="0.5"
+                    value={values[u.id] ?? ''}
+                    onChange={(e) => setValues((vals) => ({ ...vals, [u.id]: e.target.value }))}
+                    aria-label={`Wochenstunden ${u.name}`}
+                    required
+                  />
+                  <span className="cell-sub">Std./Woche</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : 'Sollarbeitszeit speichern'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 function EntryFormModal({ entry, projects, users, entries, isApprover, me, defaultDate, onClose, onSaved }) {
@@ -308,6 +511,7 @@ export default function TimeTracking() {
   const toast = useToast();
   const [searchParams] = useSearchParams();
 
+  const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(() => startOfWeek());
   const [allEntries, setAllEntries] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -315,15 +519,17 @@ export default function TimeTracking() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [sollModal, setSollModal] = useState(false);
+  const [breakdownUserId, setBreakdownUserId] = useState('');
   const [filters, setFilters] = useState(() => ({
     user_id: '',
     project_id: '',
     status: searchParams.get('status') || '',
   }));
 
-  const from = isoDate(anchor);
-  const to = isoDate(addDays(anchor, 6));
-  const currentWeek = isoDate(startOfWeek());
+  const { from, to } = periodRange(view, anchor);
+  const currentFrom = periodRange(view, parseISO(todayISO())).from;
+  const isCurrentPeriod = from === currentFrom;
 
   useEffect(() => {
     let alive = true;
@@ -348,9 +554,23 @@ export default function TimeTracking() {
     setReloadKey((k) => k + 1);
   }
 
-  function changeWeek(nextAnchor) {
+  function reloadUsers() {
+    if (!isApprover) return;
+    api('/users')
+      .then((d) => setUsers(d.users))
+      .catch(() => {});
+  }
+
+  function changePeriod(nextAnchor) {
     setLoading(true);
     setAnchor(nextAnchor);
+  }
+
+  function changeView(nextView) {
+    if (nextView === view) return;
+    setLoading(true);
+    setView(nextView);
+    setAnchor(new Date());
   }
 
   function retry() {
@@ -378,18 +598,69 @@ export default function TimeTracking() {
     });
   }, [allEntries, filters]);
 
-  const summary = useMemo(() => {
-    const s = { total: 0, approved: 0, open: 0, rejected: 0 };
+  const summary = useMemo(() => sumEntries(allEntries), [allEntries]);
+
+  // Mitarbeiter für Soll/Ist: Admin/Bauleiter sehen alle aktiven (bzw. im Zeitraum gebuchten), Mitarbeiter sich selbst
+  const people = useMemo(() => {
+    if (!isApprover) return [user];
+    const withEntries = new Set(allEntries.map((e) => e.user_id));
+    return users.filter((u) => u.active || withEntries.has(u.id));
+  }, [isApprover, users, allEntries, user]);
+
+  const balances = useMemo(() => {
+    const sums = new Map();
     for (const e of allEntries) {
-      if (e.status === 'abgelehnt') s.rejected += e.hours;
-      else {
-        s.total += e.hours;
-        if (e.status === 'genehmigt') s.approved += e.hours;
-        else s.open += e.hours;
-      }
+      if (e.status === 'abgelehnt') continue;
+      const cur = sums.get(e.user_id) || { total: 0, open: 0 };
+      cur.total = round2(cur.total + e.hours);
+      if (e.status !== 'genehmigt') cur.open = round2(cur.open + e.hours);
+      sums.set(e.user_id, cur);
     }
-    return s;
-  }, [allEntries]);
+    return people.map((u) => {
+      const sum = sums.get(u.id) || { total: 0, open: 0 };
+      const soll = targetHours(u.weekly_hours, from, to);
+      return { user: u, soll, ist: sum.total, open: sum.open, saldo: round2(sum.total - soll) };
+    });
+  }, [people, allEntries, from, to]);
+
+  const breakdownPerson =
+    people.find((u) => u.id === (isApprover ? Number(breakdownUserId) || people[0]?.id : user.id)) || people[0] || null;
+
+  const monthlyRows = useMemo(() => {
+    if (view !== 'year' || !breakdownPerson) return [];
+    const year = anchor.getFullYear();
+    const today = todayISO();
+    return Array.from({ length: 12 }, (_, m) => {
+      const first = isoDate(new Date(year, m, 1));
+      const last = isoDate(new Date(year, m + 1, 0));
+      const sums = sumEntries(
+        allEntries.filter((e) => e.user_id === breakdownPerson.id && e.date >= first && e.date <= last)
+      );
+      const soll = targetHours(breakdownPerson.weekly_hours, first, last, today);
+      return {
+        key: m,
+        label: monthLabel(year, m),
+        isCurrent: today >= first && today <= last,
+        isFuture: first > today,
+        soll,
+        ist: sums.total,
+        saldo: round2(sums.total - soll),
+      };
+    });
+  }, [view, anchor, breakdownPerson, allEntries]);
+
+  const monthlyTotals = useMemo(
+    () =>
+      monthlyRows.reduce(
+        (acc, m) => ({
+          soll: round2(acc.soll + m.soll),
+          ist: round2(acc.ist + m.ist),
+          saldo: round2(acc.saldo + m.saldo),
+        }),
+        { soll: 0, ist: 0, saldo: 0 }
+      ),
+    [monthlyRows]
+  );
 
   const activeFilters = Boolean(filters.user_id || filters.project_id || filters.status);
 
@@ -463,27 +734,58 @@ export default function TimeTracking() {
     return entry.user_id === user.id && entry.status !== 'genehmigt';
   }
 
+  const periodIn = view === 'month' ? 'diesem Monat' : 'dieser Woche';
+  const periodFuer = view === 'month' ? 'diesen Monat' : 'diese Woche';
+
   return (
     <div className="page">
       <div className="page-toolbar">
+        <div className="view-switch" role="group" aria-label="Zeitraum wählen">
+          {VIEWS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`view-switch-btn ${view === value ? 'is-active' : ''}`}
+              aria-pressed={view === value}
+              onClick={() => changeView(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="week-nav">
-          <button type="button" className="icon-btn icon-btn-border" onClick={() => changeWeek(addDays(anchor, -7))} aria-label="Vorherige Woche">
+          <button
+            type="button"
+            className="icon-btn icon-btn-border"
+            onClick={() => changePeriod(shiftAnchor(view, anchor, -1))}
+            aria-label={VIEW_UNITS[view].prev}
+          >
             <ChevronLeft size={18} />
           </button>
           <div className="week-nav-label">
-            <strong>{fmtRange(from, to)}</strong>
-            <span>KW {isoWeekNumber(anchor)}</span>
+            <strong>{periodTitle(view, anchor, from, to)}</strong>
+            <span>{periodSubtitle(view, anchor)}</span>
           </div>
-          <button type="button" className="icon-btn icon-btn-border" onClick={() => changeWeek(addDays(anchor, 7))} aria-label="Nächste Woche">
+          <button
+            type="button"
+            className="icon-btn icon-btn-border"
+            onClick={() => changePeriod(shiftAnchor(view, anchor, 1))}
+            aria-label={VIEW_UNITS[view].next}
+          >
             <ChevronRight size={18} />
           </button>
-          {from !== currentWeek && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => changeWeek(startOfWeek())}>
+          {!isCurrentPeriod && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => changePeriod(parseISO(todayISO()))}>
               Heute
             </button>
           )}
         </div>
         <div className="spacer" />
+        {isApprover && (
+          <button type="button" className="btn btn-ghost" onClick={() => setSollModal(true)}>
+            <Settings2 size={16} /> Sollarbeitszeit
+          </button>
+        )}
         <button type="button" className="btn btn-primary" onClick={openCreate}>
           <Plus size={17} /> Zeit erfassen
         </button>
@@ -515,10 +817,133 @@ export default function TimeTracking() {
       <div className="card">
         <div className="card-head card-head-wrap">
           <div>
+            <h3>Soll &amp; Saldo</h3>
+            <p>Sollarbeitszeit × Werktage (Mo–Fr) bis heute – daraus ergeben sich Über- und Minusstunden.</p>
+          </div>
+        </div>
+        {loading ? (
+          <Loading label="Soll und Saldo werden berechnet …" />
+        ) : (
+          <div className="table-wrap">
+            <table className="table table-balance">
+              <thead>
+                <tr>
+                  <th>Mitarbeiter</th>
+                  <th className="num">Soll</th>
+                  <th className="num">Erfasst</th>
+                  <th className="num">Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {balances.map(({ user: u, soll, ist, open, saldo }) => (
+                  <tr key={u.id}>
+                    <td>
+                      <span className="cell-user">
+                        <Avatar name={u.name} color={u.color} size={28} />
+                        {u.name}
+                      </span>
+                    </td>
+                    <td className="num">
+                      <strong>{fmtNum(soll, 2)} h</strong>
+                      <span className="cell-sub cell-block">{fmtNum(u.weekly_hours, 2)} Std./Woche</span>
+                    </td>
+                    <td className="num">
+                      <strong>{fmtNum(ist, 2)} h</strong>
+                      {open > 0 && <span className="cell-sub cell-block">davon {fmtNum(open, 2)} h offen</span>}
+                    </td>
+                    <td className="num">
+                      <strong className={saldoClass(saldo)}>{fmtSaldo(saldo)}</strong>
+                      <span className="cell-sub cell-block">{saldoHint(saldo)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {view === 'year' && !loading && breakdownPerson && (
+        <div className="card">
+          <div className="card-head card-head-wrap">
+            <div>
+              <h3>Monatsaufstellung {anchor.getFullYear()}</h3>
+              <p>Soll, erfasste Stunden und Saldo je Monat für {breakdownPerson.name}</p>
+            </div>
+            {isApprover && people.length > 1 && (
+              <select
+                className="toolbar-select"
+                value={breakdownPerson.id}
+                onChange={(e) => setBreakdownUserId(e.target.value)}
+                aria-label="Mitarbeiter für Monatsaufstellung"
+              >
+                {people.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div className="table-wrap">
+            <table className="table table-balance">
+              <thead>
+                <tr>
+                  <th>Monat</th>
+                  <th className="num">Soll</th>
+                  <th className="num">Erfasst</th>
+                  <th className="num">Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthlyRows.map((m) => (
+                  <tr key={m.key} className={m.isCurrent ? 'row-current' : m.isFuture ? 'row-future' : ''}>
+                    <td>
+                      <strong>{m.label}</strong>
+                      {m.isCurrent && <span className="cell-sub"> · aktuell</span>}
+                    </td>
+                    {m.isFuture ? (
+                      <>
+                        <td className="num muted">–</td>
+                        <td className="num muted">–</td>
+                        <td className="num muted">–</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="num">{fmtNum(m.soll, 2)} h</td>
+                        <td className="num">{fmtNum(m.ist, 2)} h</td>
+                        <td className="num">
+                          <strong className={saldoClass(m.saldo)}>{fmtSaldo(m.saldo)}</strong>
+                          <span className="cell-sub cell-block">{saldoHint(m.saldo)}</span>
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+                <tr className="row-total">
+                  <td>
+                    <strong>Gesamt {anchor.getFullYear()}</strong>
+                  </td>
+                  <td className="num">{fmtNum(monthlyTotals.soll, 2)} h</td>
+                  <td className="num">{fmtNum(monthlyTotals.ist, 2)} h</td>
+                  <td className="num">
+                    <strong className={saldoClass(monthlyTotals.saldo)}>{fmtSaldo(monthlyTotals.saldo)}</strong>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {view !== 'year' && (
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
             <h3>Zeiteinträge</h3>
             <p>
               {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
-              {isApprover ? ' in dieser Woche' : ' · deine eigenen Einträge'}
+              {isApprover ? (view === 'month' ? ' in diesem Monat' : ' in dieser Woche') : ' · deine eigenen Einträge'}
             </p>
           </div>
           {isApprover && (
@@ -584,11 +1009,11 @@ export default function TimeTracking() {
         ) : entries.length === 0 ? (
           <EmptyState
             icon={Clock}
-            title={allEntries.length === 0 ? 'Keine Zeiteinträge in dieser Woche' : 'Keine Einträge für diese Filter'}
+            title={allEntries.length === 0 ? `Keine Zeiteinträge in ${periodIn}` : 'Keine Einträge für diese Filter'}
             text={
               allEntries.length === 0
-                ? 'Erfasse deine erste Arbeitszeit für diese Woche.'
-                : 'Setze die Filter zurück, um alle Einträge der Woche zu sehen.'
+                ? `Erfasse deine erste Arbeitszeit für ${periodFuer}.`
+                : `Setze die Filter zurück, um alle Einträge ${periodIn} zu sehen.`
             }
             action={
               allEntries.length === 0 ? (
@@ -723,6 +1148,11 @@ export default function TimeTracking() {
           </div>
         )}
       </div>
+      )}
+
+      {sollModal && isApprover && (
+        <SollHoursModal users={users} onClose={() => setSollModal(false)} onSaved={reloadUsers} />
+      )}
 
       {modal && (
         <EntryFormModal

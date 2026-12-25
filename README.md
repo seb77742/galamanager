@@ -16,7 +16,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter) |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin) |
-| **Zeiterfassung** | Wochenansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden, Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit einem Einsatz pro Mitarbeiter und Tag, farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
 
 ### Rollen & Rechte
@@ -31,6 +31,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Eigene Zeiteinträge erfassen / bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Zeiteinträge genehmigen / ablehnen | ✔ | ✔ | – |
+| Sollarbeitszeit (Wochenstunden) festlegen | ✔ | ✔ | – |
 | Mitarbeiter verwalten | ✔ | – | – |
 
 **Freigabe-Logik der Zeiterfassung**
@@ -43,6 +44,18 @@ Die Oberfläche ist durchgängig deutsch.
   bereits beim Eintippen und deaktiviert „Speichern“; auch das Backend lehnt überlappende Einträge mit `409` ab
   (z. B. bei direkten API-Aufrufen oder abweichendem Datum). Angrenzende Einträge (07:00–12:00 und 12:00–16:00) sind
   erlaubt, Einträge ohne `Von`/`Bis` sowie abgelehnte Einträge zählen nicht als Belegung.
+
+**Ansichten & Sollarbeitszeit**
+
+- Die Zeiterfassung hat drei Ansichten: **Woche**, **Monat** und **Jahr** (umschaltbar oben links, Navigation mit
+  Pfeilen und „Heute“). Die Jahresansicht zeigt zusätzlich eine Monatsaufstellung für einen wählbaren Mitarbeiter.
+- Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) wird direkt in der Zeiterfassung über die Schaltfläche
+  „Sollarbeitszeit“ gepflegt – Admin und Bauleiter können sie für alle aktiven Mitarbeiter setzen (gilt auch im
+  Mitarbeiter-Formular der Verwaltung).
+- **Soll** = Werktage (Mo–Fr) im Zeitraum bis heute × Wochenstunden ÷ 5. Feiertage, Urlaub und Krankheit werden nicht
+  berücksichtigt; für zukünftige Zeiträume ist das Soll 0. **Erfasst** = alle Einträge ohne abgelehnte, **Saldo** =
+  Erfasst − Soll (positiv = Überstunden, negativ = Minusstunden). Das Soll bezieht sich immer auf die aktuell
+  hinterlegten Wochenstunden (keine Historisierung).
 
 ---
 
@@ -256,6 +269,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `PUT /auth/password` | Passwort ändern `{ current_password, new_password }` | angemeldet |
 | `GET /users` | Teamliste | Admin, Bauleiter |
 | `POST/PUT/DELETE /users[/:id]` | Mitarbeiter verwalten | Admin |
+| `PUT /users/:id/weekly-hours` | Sollarbeitszeit setzen `{ weekly_hours }` | Admin, Bauleiter |
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /time-entries?from&to` | Zeiteinträge im Zeitraum (Mitarbeiter: nur eigene) | angemeldet |

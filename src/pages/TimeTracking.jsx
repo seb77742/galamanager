@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
+import { vacationBalance } from '../lib/vacation.js';
 import {
   ACTIVITY_SUGGESTIONS,
   ROLE_LABELS,
@@ -153,31 +154,6 @@ function calcSoll(weeklyHours, from, to, holidays = [], absences = [], today = t
 function holidayLabel(holidayDays) {
   if (!holidayDays) return '';
   return `${holidayDays} ${holidayDays === 1 ? 'Feiertag' : 'Feiertage'}`;
-}
-
-// Urlaubstage eines Mitarbeiters im Kalenderjahr: Werktage (Mo–Fr) mit Urlaub, ohne Feiertage.
-// Zusätzlich die Anzahl der noch bevorstehenden (geplanten) Urlaubstage.
-function vacationStats(holidays, absences, year, today = todayISO()) {
-  const first = `${year}-01-01`;
-  const last = `${year}-12-31`;
-  const holidaySet = new Set(holidays.filter((h) => h.date >= first && h.date <= last).map((h) => h.date));
-  const days = new Set();
-  let planned = 0;
-  for (const a of absences) {
-    if (a.type !== 'urlaub') continue;
-    const start = a.date_from < first ? first : a.date_from;
-    const end = a.date_to > last ? last : a.date_to;
-    if (start > end) continue;
-    for (let d = parseISO(start), stop = parseISO(end); d <= stop; d = addDays(d, 1)) {
-      const wd = d.getDay();
-      if (wd === 0 || wd === 6) continue;
-      const iso = isoDate(d);
-      if (holidaySet.has(iso) || days.has(iso)) continue;
-      days.add(iso);
-      if (iso > today) planned += 1;
-    }
-  }
-  return { taken: days.size, planned };
 }
 
 function sumEntries(list) {
@@ -907,9 +883,10 @@ export default function TimeTracking() {
   const isCurrentPeriod = from === currentFrom;
 
   // Abwesenheiten und Feiertage zusätzlich für das ganze Kalenderjahr der Ansicht laden
-  // (für die Urlaubsübersicht sowie Wochen über den Jahreswechsel).
+  // (für die Urlaubsübersicht sowie Wochen über den Jahreswechsel); die drei Vorjahre werden für den
+  // Urlaubsübertrag benötigt.
   const anchorYear = anchor.getFullYear();
-  const absFrom = `${anchorYear}-01-01` < from ? `${anchorYear}-01-01` : from;
+  const absFrom = `${anchorYear - 3}-01-01` < from ? `${anchorYear - 3}-01-01` : from;
   const absTo = `${anchorYear}-12-31` > to ? `${anchorYear}-12-31` : to;
 
   useEffect(() => {
@@ -990,19 +967,19 @@ export default function TimeTracking() {
     return users.filter((u) => u.active || withData.has(u.id));
   }, [isApprover, users, allEntries, absences, user]);
 
-  // Urlaubsübersicht für das Kalenderjahr der Ansicht
+  // Urlaubsübersicht für das Kalenderjahr der Ansicht (inkl. Übertrag aus dem Vorjahr bis 31.03.)
   const vacationRows = useMemo(() => {
     const today = todayISO();
-    return people.map((u) => {
-      const stats = vacationStats(
+    return people.map((u) => ({
+      user: u,
+      ...vacationBalance(
         holidays,
         absences.filter((a) => a.user_id === u.id),
+        Number(u.vacation_days) || 0,
         anchorYear,
         today
-      );
-      const entitlement = Number(u.vacation_days) || 0;
-      return { user: u, entitlement, taken: stats.taken, planned: stats.planned, remaining: round2(entitlement - stats.taken) };
-    });
+      ),
+    }));
   }, [people, holidays, absences, anchorYear]);
 
   const balances = useMemo(() => {
@@ -1290,7 +1267,10 @@ export default function TimeTracking() {
         <div className="card-head card-head-wrap">
           <div>
             <h3>Urlaubsübersicht {anchorYear}</h3>
-            <p>Vertraglich vereinbarte Urlaubstage, genommene und verbliebene Tage (Werktage Mo–Fr ohne Feiertage).</p>
+            <p>
+              Vertraglich vereinbarte Urlaubstage, Übertrag aus dem Vorjahr, genommene und verbliebene Tage (Werktage
+              Mo–Fr ohne Feiertage). Resturlaub aus dem Vorjahr kann bis 31.03. genommen werden – danach verfällt er.
+            </p>
           </div>
         </div>
         {loading ? (
@@ -1302,35 +1282,65 @@ export default function TimeTracking() {
                 <tr>
                   <th>Mitarbeiter</th>
                   <th className="num">Urlaubstage</th>
+                  <th className="num">Übertrag</th>
                   <th className="num">Genommen</th>
                   <th className="num">Verblieben</th>
                 </tr>
               </thead>
               <tbody>
-                {vacationRows.map(({ user: u, entitlement, taken, planned, remaining }) => (
-                  <tr key={u.id}>
-                    <td>
-                      <span className="cell-user">
-                        <Avatar name={u.name} color={u.color} size={28} />
-                        {u.name}
-                      </span>
-                    </td>
-                    <td className="num">
-                      <strong>{fmtNum(entitlement, 2)}</strong>
-                      <span className="cell-sub cell-block">Tage/Jahr</span>
-                    </td>
-                    <td className="num">
-                      <strong>{fmtNum(taken, 2)}</strong>
-                      {planned > 0 && <span className="cell-sub cell-block">davon {fmtNum(planned, 2)} geplant</span>}
-                    </td>
-                    <td className="num">
-                      <strong className={remaining < 0 ? 'saldo saldo-minus' : 'saldo'}>{fmtNum(remaining, 2)}</strong>
-                      <span className="cell-sub cell-block">
-                        {remaining < 0 ? 'Tage über Anspruch' : 'Tage verblieben'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {vacationRows.map((row) => {
+                  const { user: u, entitlement, carryIn, usedFromCarry, carryAvailable, expiredCarry, taken, planned, remaining, projected } =
+                    row;
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <span className="cell-user">
+                          <Avatar name={u.name} color={u.color} size={28} />
+                          {u.name}
+                        </span>
+                      </td>
+                      <td className="num">
+                        <strong>{fmtNum(entitlement, 2)}</strong>
+                        <span className="cell-sub cell-block">Tage/Jahr</span>
+                      </td>
+                      <td className="num">
+                        {carryIn <= 0 ? (
+                          <span className="muted">–</span>
+                        ) : carryAvailable > 0 ? (
+                          <>
+                            <strong>{fmtNum(carryAvailable, 2)}</strong>
+                            <span className="cell-sub cell-block">
+                              {projected ? 'voraussichtlich ' : ''}aus {anchorYear - 1}
+                            </span>
+                            <span className="cell-sub cell-block">bis 31.03.{anchorYear}</span>
+                          </>
+                        ) : (
+                          <>
+                            <strong className="muted">0</strong>
+                            <span className="cell-sub cell-block">
+                              {expiredCarry > 0
+                                ? `${fmtNum(expiredCarry, 2)} aus ${anchorYear - 1} verfallen`
+                                : `${fmtNum(usedFromCarry, 2)} aus ${anchorYear - 1} genutzt`}
+                            </span>
+                          </>
+                        )}
+                      </td>
+                      <td className="num">
+                        <strong>{fmtNum(taken, 2)}</strong>
+                        {usedFromCarry > 0 && (
+                          <span className="cell-sub cell-block">davon {fmtNum(usedFromCarry, 2)} aus Übertrag</span>
+                        )}
+                        {planned > 0 && <span className="cell-sub cell-block">davon {fmtNum(planned, 2)} geplant</span>}
+                      </td>
+                      <td className="num">
+                        <strong className={remaining < 0 ? 'saldo saldo-minus' : 'saldo'}>{fmtNum(remaining, 2)}</strong>
+                        <span className="cell-sub cell-block">
+                          {remaining < 0 ? 'Tage über Anspruch' : 'Tage verblieben'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

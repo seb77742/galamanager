@@ -84,14 +84,23 @@ Die Oberfläche ist durchgängig deutsch.
 **Urlaubsübersicht**
 
 - Die Karte **„Urlaubsübersicht <Jahr>“** zeigt immer für das Kalenderjahr der aktuellen Ansicht je Mitarbeiter:
-  **Urlaubstage** (vertraglicher Jahresanspruch), **Genommen** und **Verblieben** (Anspruch − genommen).
+  **Urlaubstage** (vertraglicher Jahresanspruch), **Übertrag**, **Genommen** und **Verblieben**.
   Mitarbeiter sehen nur ihre eigene Zeile, Admin/Bauleiter alle.
 - Als Urlaubstage zählen Werktage (Mo–Fr) mit einer Urlaubs-Abwesenheit im Jahr, **ohne Feiertage** und Wochenenden
-  (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage). Es gibt keine Übertragung von
-  Resturlaub aus dem Vorjahr (der Anspruch gilt je Kalenderjahr).
+  (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage).
+- **Übertrag & Verfall:** Resturlaub aus einem Jahr wird ins Folgejahr übertragen und kann dort **bis einschließlich
+  31.03.** genommen werden – danach verfällt er. Urlaub zwischen 01.01. und 31.03. wird zuerst vom Übertrag abgezogen,
+  der Rest vom laufenden Jahresanspruch. In der Spalte „Übertrag“ steht der noch verfügbare Übertrag samt Frist
+  (z. B. `7` mit „aus 2025“ und „bis 31.03.2026“); ist er abgelaufen, steht dort `0` mit Hinweis „x aus 2025 verfallen“ und
+  er zählt nicht mehr zu „Verblieben“. Der Übertrag wird über die Jahre fortgeschrieben (ein Übertrag, der im
+  Frühjahr genommen wurde, mindert nicht zusätzlich den neuen Jahresanspruch).
 - Noch bevorstehende Urlaubstage werden mitgezählt und unter „Genommen“ als „davon x geplant“ ausgewiesen.
   Übersteigt die Summe den Anspruch, erscheint der negative Rest rot als „x Tage über Anspruch“.
 - Krankheitstage zählen nicht auf die Urlaubstage.
+- Hinweise zur Berechnung: Der Jahresanspruch je Jahr entspricht immer dem aktuell hinterlegten Wert
+  (keine Historisierung). Die Übertragshistorie beginnt mit dem ersten Jahr, für das Abwesenheiten erfasst sind
+  (sonst mit dem laufenden Jahr) – Jahre davor werden nicht als „verfallen“ ausgewiesen. Beim Blick auf ein
+  Folgejahr erscheint der Übertrag aus dem laufenden Jahr als „voraussichtlich“.
 
 ---
 
@@ -110,7 +119,7 @@ Galamanager/
 │  ├─ components/            Layout, Toast, UI-Bausteine (Modal, Badges, Avatar …)
 │  ├─ context/AuthContext    AuthProvider (Login-Status & Rollen-Helfer)
 │  ├─ hooks/                 useAuth, useToast (Context + Hooks, getrennt von den Providern)
-│  ├─ lib/                   API-Wrapper, Formatierungs-/Datumshelfer
+│  ├─ lib/                   API-Wrapper, Formatierungs-/Datumshelfer, vacation.js (Urlaubskonto/Übertrag)
 │  ├─ pages/                 Login, Dashboard, Projects, Employees, TimeTracking, Planning
 │  ├─ App.jsx                Routen & Zugriffsschutz
 │  ├─ main.jsx               Einstiegspunkt

@@ -166,6 +166,18 @@ function noteNumber(id) {
   return `LS-${String(id).padStart(4, '0')}`;
 }
 
+// Datum eines Zeitstempels in deutscher Zeit als 'YYYY-MM-DD' (passend zu Backend/PDF)
+function berlinISODate(value) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
 // Einklappbare Bereiche auf der Projektseite – der Zustand bleibt je Bereich im Browser gespeichert.
 function readSectionOpen(section) {
   try {
@@ -256,7 +268,7 @@ function readBtDayOpen(projectId, date) {
   }
 }
 
-function BautagebuchDay({ projectId, day, onAssign, onEdit, onDelete }) {
+function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete }) {
   const [open, setOpen] = useState(() => readBtDayOpen(projectId, day.date));
 
   function toggle() {
@@ -320,13 +332,15 @@ function BautagebuchDay({ projectId, day, onAssign, onEdit, onDelete }) {
           >
             <Download size={14} /> Bautagebuch-PDF
           </a>
-          <a
-            className="btn btn-sm btn-ghost"
-            href={`/api/projects/${projectId}/rapport-pdf?date=${day.date}`}
-            title="Rapport dieses Tages als PDF exportieren (Rapportstunden, Material und Geräte mit „Verbucht am“ an diesem Tag)"
-          >
-            <Download size={14} /> Rapport-PDF
-          </a>
+          {hasRapport && (
+            <a
+              className="btn btn-sm btn-ghost"
+              href={`/api/projects/${projectId}/rapport-pdf?date=${day.date}`}
+              title="Rapport dieses Tages als PDF exportieren (Rapportstunden, Rapport-Material und Rapport-Geräte dieses Tages)"
+            >
+              <Download size={14} /> Rapport-PDF
+            </a>
+          )}
           {day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
             <button type="button" className="btn btn-sm btn-primary" onClick={onAssign}>
               <Plus size={14} /> Zeit zuordnen
@@ -2028,6 +2042,11 @@ export default function ProjectDetail() {
   const smallDeviceCount = projectDevices.filter((d) => d.kind === 'kleingeraet').length;
   const materialRapportCount = materials.filter((m) => m.rapport).length;
   const deviceRapportCount = projectDevices.filter((d) => d.rapport).length;
+  // Tage mit Rapport-Material („Verbucht am“ in deutscher Zeit) bzw. Rapport-Geräten (booked_on) – wie im Backend/PDF
+  const rapportMaterialDates = new Set(
+    materials.filter((m) => m.rapport).map((m) => berlinISODate(m.created_at))
+  );
+  const rapportDeviceDates = new Set(projectDevices.filter((d) => d.rapport).map((d) => d.booked_on));
 
   return (
     <div className="page project-detail">
@@ -2196,6 +2215,9 @@ export default function ProjectDetail() {
                 key={day.date}
                 projectId={project.id}
                 day={day}
+                hasRapport={
+                  day.rapport_hours > 0 || rapportMaterialDates.has(day.date) || rapportDeviceDates.has(day.date)
+                }
                 onAssign={() => setBtModal({ day, allocation: null })}
                 onEdit={(allocation) => setBtModal({ day, allocation })}
                 onDelete={(allocation) => {

@@ -379,10 +379,11 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   schreibgeschützt. Die Kartenüberschrift zeigt zusätzlich „· davon … Rapport“; die Kennzeichnung wird in der
   Datenbank gespeichert (`materials.rapport`, `project_devices.rapport`) und bleibt beim Bearbeiten der übrigen Felder
   erhalten. Neue Materialien/Gerätezuordnungen starten mit „kein Rapport“.
-- **Export „Rapport-PDF“ – ein Tagesrapport je Tag:** Jeder Tag im Bautagebuch hat die Schaltfläche **„Rapport-PDF“**
-  und exportiert **nur diesen Tag** (`GET /api/projects/:id/rapport-pdf?date=YYYY-MM-DD`); einen Sammel-Export über
-  alle Tage gibt es in der Oberfläche nicht mehr. Dateiname: `Rapportarbeiten_<Projektnummer>.pdf`. Jede Tages-Seite
-  enthält:
+- **Export „Rapport-PDF“ – ein Tagesrapport je Tag:** Die Schaltfläche **„Rapport-PDF“** erscheint an einem Tag im
+  Bautagebuch **nur dann**, wenn es an diesem Tag Rapportdaten gibt – also Rapportstunden (Rapport-Zuordnung), am Tag
+  verbuchtes Rapport-Material („Verbucht am“ = Tag) oder am Tag verbuchte Rapport-Geräte (`booked_on` = Tag). Sie
+  exportiert **nur diesen Tag** (`GET /api/projects/:id/rapport-pdf?date=YYYY-MM-DD`); einen Sammel-Export über alle
+  Tage gibt es in der Oberfläche nicht. Dateiname: `Rapportarbeiten_<Projektnummer>.pdf`. Jede Tages-Seite enthält:
   1. **Tageskopf & Tageskennzahlen:** Projektnummer/-name, Auftraggeber, Baustellenadresse, Stand/Uhrzeit, Ersteller:in,
      groß das Tagesdatum (z. B. „Sonntag, 20. Dezember 2026“) sowie drei Kennzahlen für diesen Tag – Rapportstunden,
      Rapport-Material, Rapport-Geräte (inkl. Einsatzzeit).
@@ -655,7 +656,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
-| `GET /bautagebuch?project_id=…` | Bautagebuch eines Projekts: `{ days: [{ date, recorded_hours, allocated_hours, rapport_hours, open_hours, over_hours, complete, entries: [{ id, user_id, user_name, user_color, start_time, end_time, break_minutes, hours, activity, note, status … }], allocations: [{ id, kind, lv_item_id, position_no, position_title, description, hours, is_rapport, created_by_name, … }] }] }` – Tage mit erfassten Zeiten (alle Mitarbeiter, abgelehnte Einträge zählen nicht) bzw. Zuordnungen, neueste zuerst | angemeldet |
+| `GET /bautagebuch?project_id=…` | Bautagebuch eines Projekts: `{ days: [{ date, recorded_hours, allocated_hours, rapport_hours, rapport_materials (Anzahl Rapport-Material mit „Verbucht am“ = Tag), rapport_devices (Anzahl Rapport-Geräte mit `booked_on` = Tag), has_rapport (Rapportstunden, Rapport-Material oder Rapport-Geräte an diesem Tag vorhanden – steuert den „Rapport-PDF“-Button), open_hours, over_hours, complete, entries: [{ id, user_id, user_name, user_color, start_time, end_time, break_minutes, hours, activity, note, status … }], allocations: [{ id, kind, lv_item_id, position_no, position_title, description, hours, is_rapport, created_by_name, … }] }] }` – Tage mit erfassten Zeiten (alle Mitarbeiter, abgelehnte Einträge zählen nicht) bzw. Zuordnungen, neueste zuerst | angemeldet |
 | `POST /bautagebuch` | Zeit zuordnen `{ project_id, date, kind: 'lv' \| 'nicht_vertraglich', lv_item_id?, description?, hours, is_rapport? }` (`lv_item_id` muss zum Projekt gehören; bei `nicht_vertraglich` ist `description` Pflicht; Summe der Zuordnungen ≤ erfasste Stunden des Tages, sonst `409`) | angemeldet |
 | `PUT/DELETE /bautagebuch/:id` | Zuordnung bearbeiten (gleiche Felder/Regeln; eigene Stunden stehen wieder zur Verfügung) / löschen (Stunden werden wieder offen) | angemeldet |
 | `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`) | angemeldet |

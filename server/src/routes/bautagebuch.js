@@ -161,6 +161,26 @@ router.get('/', async (req, res) => {
     )
   ).rows;
 
+  // Rapport-Material („Verbucht am“ = Erfassungstag in deutscher Zeit) und Rapport-Geräte (booked_on) je Tag
+  const [rapportMatRes, rapportDevRes] = await Promise.all([
+    pool.query(
+      `SELECT to_char((created_at AT TIME ZONE 'Europe/Berlin')::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+         FROM materials
+        WHERE project_id = $1 AND rapport = TRUE
+        GROUP BY (created_at AT TIME ZONE 'Europe/Berlin')::date`,
+      [projectId]
+    ),
+    pool.query(
+      `SELECT to_char(booked_on, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+         FROM project_devices
+        WHERE project_id = $1 AND rapport = TRUE
+        GROUP BY booked_on`,
+      [projectId]
+    ),
+  ]);
+  const rapportMaterials = new Map(rapportMatRes.rows.map((r) => [r.date, r.count]));
+  const rapportDevices = new Map(rapportDevRes.rows.map((r) => [r.date, r.count]));
+
   const days = new Map();
   const ensureDay = (date) => {
     if (!days.has(date)) days.set(date, { date, entries: [], allocations: [] });
@@ -179,11 +199,17 @@ router.get('/', async (req, res) => {
       );
       const open_hours = round2(Math.max(0, recorded_hours - allocated_hours));
       const over_hours = round2(Math.max(0, allocated_hours - recorded_hours));
+      const rapport_materials = rapportMaterials.get(d.date) || 0;
+      const rapport_devices = rapportDevices.get(d.date) || 0;
       return {
         date: d.date,
         recorded_hours,
         allocated_hours,
         rapport_hours,
+        rapport_materials,
+        rapport_devices,
+        // Für den Rapport-PDF-Button: nur wenn es an diesem Tag Rapportstunden, Rapport-Material oder Rapport-Geräte gibt
+        has_rapport: rapport_hours > 0 || rapport_materials > 0 || rapport_devices > 0,
         open_hours,
         over_hours,
         complete: recorded_hours > 0 && over_hours === 0 && open_hours === 0,

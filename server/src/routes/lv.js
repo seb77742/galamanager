@@ -10,7 +10,8 @@ router.use(requireAuth);
 const PLANNER = requireRole('admin', 'bauleiter');
 const MAX_GAEB_BYTES = 10 * 1024 * 1024;
 
-async function fetchTitles(projectId) {
+// withPrices=false (Mitarbeiter): Preise werden nicht mitgeliefert.
+async function fetchTitles(projectId, withPrices = true) {
   const titles = (
     await pool.query(
       `SELECT id, project_id, title_no, name, sort_order FROM lv_titles WHERE project_id = $1 ORDER BY sort_order, id`,
@@ -19,13 +20,16 @@ async function fetchTitles(projectId) {
   ).rows;
   if (titles.length === 0) return [];
 
-  const items = (
+  const allItems = (
     await pool.query(
-      `SELECT id, title_id, position_no, description, quantity, unit, sort_order
+      `SELECT id, title_id, position_no, description, quantity, unit, unit_price, total_price, sort_order
          FROM lv_items WHERE title_id = ANY($1::int[]) ORDER BY sort_order, id`,
       [titles.map((t) => t.id)]
     )
   ).rows;
+  const items = withPrices
+    ? allItems
+    : allItems.map((it) => ({ ...it, unit_price: null, total_price: null }));
   const byTitle = new Map(titles.map((t) => [t.id, []]));
   for (const it of items) byTitle.get(it.title_id)?.push(it);
   return titles.map((t) => ({ ...t, items: byTitle.get(t.id) || [] }));
@@ -37,7 +41,8 @@ router.get('/', async (req, res) => {
   if (!projectId) throw new HttpError(400, 'Bitte project_id angeben.');
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
-  res.json({ titles: await fetchTitles(projectId) });
+  // Preise nur für Admin/Bauleiter – Mitarbeiter erhalten sie nicht.
+  res.json({ titles: await fetchTitles(projectId, req.user.role !== 'mitarbeiter') });
 });
 
 // GAEB-DA-XML importieren: { project_id, filename, data_base64, mode: 'append' | 'replace' }
@@ -84,9 +89,18 @@ router.post('/import', PLANNER, async (req, res) => {
       for (const item of title.items) {
         itemOrder += 1;
         await client.query(
-          `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6)`,
-          [titleId, item.position_no, item.description, item.quantity, item.unit, itemOrder]
+          `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, unit_price, total_price, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            titleId,
+            item.position_no,
+            item.description,
+            item.quantity,
+            item.unit,
+            item.unit_price ?? null,
+            item.total_price ?? null,
+            itemOrder,
+          ]
         );
         itemCount += 1;
       }
@@ -94,7 +108,7 @@ router.post('/import', PLANNER, async (req, res) => {
     await client.query('COMMIT');
     res.status(201).json({
       titles: await fetchTitles(projectId),
-      imported: { titles: parsed.titles.length, items: itemCount, mode, filename },
+      imported: { titles: parsed.titles.length, items: itemCount, mode, filename, format: parsed.format },
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -149,6 +163,8 @@ router.delete('/titles/:id', PLANNER, async (req, res) => {
 });
 
 // --- Positionen ---
+const round4 = (n) => Math.round(n * 10000) / 10000;
+
 function parseItemBody(body) {
   const position_no = clean(body.position_no);
   const description = clean(body.description);
@@ -157,7 +173,19 @@ function parseItemBody(body) {
   if (!description) throw new HttpError(400, 'Bitte eine Leistungsbeschreibung angeben.');
   if (!Number.isFinite(quantity) || quantity < 0 || quantity > 100000000) throw new HttpError(400, 'Menge ist ungültig.');
   if (unit.length > 20) throw new HttpError(400, 'Die Einheit ist zu lang.');
-  return { position_no, description, quantity: round2(quantity), unit };
+
+  // Einheitspreis optional; Gesamtpreis = Menge × Einheitspreis
+  let unit_price = null;
+  if (body.unit_price !== undefined && body.unit_price !== null && String(body.unit_price).trim() !== '') {
+    const price = Number(body.unit_price);
+    if (!Number.isFinite(price) || price < 0 || price > 100000000) {
+      throw new HttpError(400, 'Der Einheitspreis ist ungültig.');
+    }
+    unit_price = round4(price);
+  }
+  const qty = round2(quantity);
+  const total_price = unit_price === null ? null : round2(qty * unit_price);
+  return { position_no, description, quantity: qty, unit, unit_price, total_price };
 }
 
 router.post('/items', PLANNER, async (req, res) => {
@@ -168,10 +196,10 @@ router.post('/items', PLANNER, async (req, res) => {
 
   const data = parseItemBody(req.body || {});
   const { rows } = await pool.query(
-    `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, sort_order)
-     VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT MAX(sort_order) + 1 FROM lv_items WHERE title_id = $1), 1))
-     RETURNING id, title_id, position_no, description, quantity, unit, sort_order`,
-    [titleId, data.position_no, data.description, data.quantity, data.unit]
+    `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, unit_price, total_price, sort_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE((SELECT MAX(sort_order) + 1 FROM lv_items WHERE title_id = $1), 1))
+     RETURNING id, title_id, position_no, description, quantity, unit, unit_price, total_price, sort_order`,
+    [titleId, data.position_no, data.description, data.quantity, data.unit, data.unit_price, data.total_price]
   );
   res.status(201).json({ item: rows[0] });
 });
@@ -183,9 +211,10 @@ router.put('/items/:id', PLANNER, async (req, res) => {
 
   const data = parseItemBody(req.body || {});
   const { rows } = await pool.query(
-    `UPDATE lv_items SET position_no = $1, description = $2, quantity = $3, unit = $4 WHERE id = $5
-     RETURNING id, title_id, position_no, description, quantity, unit, sort_order`,
-    [data.position_no, data.description, data.quantity, data.unit, id]
+    `UPDATE lv_items SET position_no = $1, description = $2, quantity = $3, unit = $4, unit_price = $5, total_price = $6
+      WHERE id = $7
+     RETURNING id, title_id, position_no, description, quantity, unit, unit_price, total_price, sort_order`,
+    [data.position_no, data.description, data.quantity, data.unit, data.unit_price, data.total_price, id]
   );
   res.json({ item: rows[0] });
 });

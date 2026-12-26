@@ -108,6 +108,22 @@ export function fmtHours(n) {
   return `${fmtNum(n, 2)} Std.`;
 }
 
+export function fmtEuro(n) {
+  const v = Number(n);
+  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number.isFinite(v) ? v : 0);
+}
+
+// Einheitspreis: GAEB erlaubt bis zu 3 Nachkommastellen (z. B. 12,345 €)
+export function fmtEuroUnit(n) {
+  const v = Number(n);
+  return new Intl.NumberFormat('de-DE', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(Number.isFinite(v) ? v : 0);
+}
+
 export function initials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';

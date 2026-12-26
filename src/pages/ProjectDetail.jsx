@@ -22,7 +22,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
-import { fmtDate, fmtDateShort, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
+import { fmtDate, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import {
@@ -37,6 +37,17 @@ import {
 } from '../components/ui.jsx';
 
 const LV_UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
+
+function lvHasPrice(item) {
+  return (
+    (item.unit_price !== null && item.unit_price !== undefined) ||
+    (item.total_price !== null && item.total_price !== undefined)
+  );
+}
+
+function lvSumTotal(items) {
+  return items.reduce((sum, it) => sum + (Number(it.total_price) || 0), 0);
+}
 
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -137,6 +148,7 @@ function LvItemModal({ title, item, onClose, onSaved }) {
     description: item?.description || '',
     quantity: item ? String(item.quantity) : '',
     unit: item?.unit || '',
+    unit_price: item?.unit_price !== null && item?.unit_price !== undefined ? String(item.unit_price) : '',
   }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -149,6 +161,13 @@ function LvItemModal({ title, item, onClose, onSaved }) {
     if (!form.description.trim()) return setError('Bitte eine Leistungsbeschreibung angeben.');
     const qty = form.quantity === '' ? 0 : Number(form.quantity);
     if (!Number.isFinite(qty) || qty < 0) return setError('Bitte eine gültige Menge angeben (0 oder größer).');
+    let unitPrice = null;
+    if (String(form.unit_price).trim() !== '') {
+      unitPrice = Number(form.unit_price);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        return setError('Bitte einen gültigen Einheitspreis angeben (0 oder größer).');
+      }
+    }
     setBusy(true);
     try {
       const body = {
@@ -157,6 +176,7 @@ function LvItemModal({ title, item, onClose, onSaved }) {
         description: form.description,
         quantity: qty,
         unit: form.unit,
+        unit_price: unitPrice,
       };
       if (isEdit) {
         await api(`/lv/items/${item.id}`, { method: 'PUT', body });
@@ -198,6 +218,16 @@ function LvItemModal({ title, item, onClose, onSaved }) {
             </datalist>
           </Field>
         </div>
+        <Field label="Einheitspreis (€)" hint="optional – Gesamtpreis wird berechnet (Menge × Einheitspreis)">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.unit_price}
+            onChange={set('unit_price')}
+            placeholder="z. B. 12,50"
+          />
+        </Field>
         <Field label="Beschreibung" required>
           <textarea
             rows={3}
@@ -222,8 +252,15 @@ function LvItemModal({ title, item, onClose, onSaved }) {
 }
 
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
-const GAEB_EXTENSIONS = ['x83', 'x84', 'x85', 'x86', 'x87', 'x88', 'x89', 'xml'];
-const GAEB_TEXT_EXTENSIONS = ['d83', 'd84', 'd85', 'd86', 'd87', 'd88', 'd89'];
+const GAEB_EXTENSIONS = [
+  'x81', 'x82', 'x83', 'x84', 'x85', 'x86', 'x87', 'x88', 'x89', 'xml',
+  'd81', 'd82', 'd83', 'd84', 'd85', 'd86', 'd87', 'd88', 'd89',
+  'p81', 'p82', 'p83', 'p84', 'p85', 'p86', 'p87', 'p88', 'p89',
+];
+const GAEB_ACCEPT =
+  '.xml,' +
+  [81, 82, 83, 84, 85, 86, 87, 88, 89].flatMap((n) => [`.x${n}`, `.d${n}`, `.p${n}`]).join(',') +
+  ',text/xml,application/xml';
 
 function LvGaebImportModal({ project, existingTitles, existingPositions, onClose, onSaved }) {
   const toast = useToast();
@@ -239,14 +276,8 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
     e.target.value = '';
     if (!f) return;
     const ext = (f.name.split('.').pop() || '').toLowerCase();
-    if (GAEB_TEXT_EXTENSIONS.includes(ext)) {
-      setError(
-        `Das alte GAEB-Textformat (.${ext}) wird nicht unterstützt – bitte eine GAEB-DA-XML-Datei (.x83, .x84, …) wählen.`
-      );
-      return;
-    }
     if (!GAEB_EXTENSIONS.includes(ext)) {
-      setError('Bitte eine GAEB-DA-XML-Datei (.x83, .x84, .x86, .x87, .x89 oder .xml) wählen.');
+      setError('Bitte eine GAEB-Datei (.x83/.x84 …, .d83/.d84 … oder .p83/.p84 …) wählen.');
       return;
     }
     if (f.size > GAEB_MAX_BYTES) {
@@ -303,17 +334,12 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
             <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
               <Upload size={16} /> Datei auswählen
             </button>
-            <input
-              ref={fileRef}
-              hidden
-              type="file"
-              accept=".x83,.x84,.x85,.x86,.x87,.x88,.x89,.xml,text/xml,application/xml"
-              onChange={onFile}
-            />
+            <input ref={fileRef} hidden type="file" accept={GAEB_ACCEPT} onChange={onFile} />
           </div>
           <span className="field-hint">
-            GAEB-DA-XML (X83, X84, X86 …), max. 10 MB. Importiert Titel und Positionen mit Menge und Einheit. Das alte
-            GAEB-Textformat (.d83/.d84) wird nicht unterstützt.
+            GAEB DA XML (.x83/.x84 …), GAEB 90 (.d83/.d84 …) und GAEB 2000 (.p83/.p84 …), max. 10 MB. Importiert Titel und
+            Positionen mit Menge und Einheit; Preise (Einheitspreis/Gesamtpreis) werden übernommen und nur für Admin/Bauleiter
+            angezeigt.
           </span>
           {file && (
             <div className="dn-existing">
@@ -948,6 +974,8 @@ export default function ProjectDetail() {
   }, [entries]);
 
   const lvPositionCount = useMemo(() => lvTitles.reduce((n, t) => n + t.items.length, 0), [lvTitles]);
+  const lvHasPrices = useMemo(() => lvTitles.some((t) => t.items.some(lvHasPrice)), [lvTitles]);
+  const lvTotal = useMemo(() => lvTitles.reduce((sum, t) => sum + lvSumTotal(t.items), 0), [lvTitles]);
 
   function canDeleteNote(n) {
     return canPlan || (user && n.created_by === user.id);
@@ -1427,6 +1455,12 @@ export default function ProjectDetail() {
             <p>
               {lvTitles.length} {lvTitles.length === 1 ? 'Titel' : 'Titel'} · {lvPositionCount}{' '}
               {lvPositionCount === 1 ? 'Position' : 'Positionen'}
+              {canPlan && lvHasPrices && (
+                <>
+                  {' '}
+                  · Summe <strong>{fmtEuro(lvTotal)}</strong>
+                </>
+              )}
             </p>
           </div>
           {canPlan && (
@@ -1473,6 +1507,9 @@ export default function ProjectDetail() {
                     <span className="cell-sub">
                       {t.items.length} {t.items.length === 1 ? 'Position' : 'Positionen'}
                     </span>
+                    {canPlan && t.items.some(lvHasPrice) && (
+                      <span className="cell-sub">· {fmtEuro(lvSumTotal(t.items))}</span>
+                    )}
                   </div>
                   {canPlan && (
                     <div className="row-actions">
@@ -1516,6 +1553,8 @@ export default function ProjectDetail() {
                           <th>Leistung</th>
                           <th className="num">Menge</th>
                           <th>Einheit</th>
+                          {canPlan && <th className="num">Einheitspreis</th>}
+                          {canPlan && <th className="num">Gesamtpreis</th>}
                           {canPlan && <th className="actions-col" />}
                         </tr>
                       </thead>
@@ -1528,6 +1567,24 @@ export default function ProjectDetail() {
                               <strong>{fmtNum(it.quantity, 2)}</strong>
                             </td>
                             <td className="nowrap">{it.unit || '–'}</td>
+                            {canPlan && (
+                              <td className="num nowrap">
+                                {it.unit_price !== null && it.unit_price !== undefined ? (
+                                  fmtEuroUnit(it.unit_price)
+                                ) : (
+                                  <span className="muted">–</span>
+                                )}
+                              </td>
+                            )}
+                            {canPlan && (
+                              <td className="num nowrap">
+                                {it.total_price !== null && it.total_price !== undefined ? (
+                                  <strong>{fmtEuro(it.total_price)}</strong>
+                                ) : (
+                                  <span className="muted">–</span>
+                                )}
+                              </td>
+                            )}
                             {canPlan && (
                               <td className="actions-col">
                                 <div className="row-actions">

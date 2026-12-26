@@ -165,10 +165,15 @@ CREATE TABLE IF NOT EXISTS lv_items (
   description TEXT NOT NULL,
   quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   unit TEXT NOT NULL DEFAULT '',
+  unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
+  total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0),
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_lv_items_title ON lv_items(title_id);
+-- Nachrüstung: Preise aus GAEB-Importen (Einheitspreis / Gesamtpreis)
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0);
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0);
 
 CREATE TABLE IF NOT EXISTS delivery_notes (
   id SERIAL PRIMARY KEY,

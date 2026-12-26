@@ -221,6 +221,143 @@ function LvItemModal({ title, item, onClose, onSaved }) {
   );
 }
 
+const GAEB_MAX_BYTES = 10 * 1024 * 1024;
+const GAEB_EXTENSIONS = ['x83', 'x84', 'x85', 'x86', 'x87', 'x88', 'x89', 'xml'];
+const GAEB_TEXT_EXTENSIONS = ['d83', 'd84', 'd85', 'd86', 'd87', 'd88', 'd89'];
+
+function LvGaebImportModal({ project, existingTitles, existingPositions, onClose, onSaved }) {
+  const toast = useToast();
+  const fileRef = useRef(null);
+  const [file, setFile] = useState(null);
+  const [mode, setMode] = useState('append');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function onFile(e) {
+    setError('');
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (GAEB_TEXT_EXTENSIONS.includes(ext)) {
+      setError(
+        `Das alte GAEB-Textformat (.${ext}) wird nicht unterstützt – bitte eine GAEB-DA-XML-Datei (.x83, .x84, …) wählen.`
+      );
+      return;
+    }
+    if (!GAEB_EXTENSIONS.includes(ext)) {
+      setError('Bitte eine GAEB-DA-XML-Datei (.x83, .x84, .x86, .x87, .x89 oder .xml) wählen.');
+      return;
+    }
+    if (f.size > GAEB_MAX_BYTES) {
+      setError('Die Datei ist zu groß (max. 10 MB).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setFile({ name: f.name || `lv.${ext}`, size: f.size, dataUrl: String(reader.result) });
+    reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
+    reader.readAsDataURL(f);
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!file) return setError('Bitte eine GAEB-Datei auswählen.');
+    setBusy(true);
+    try {
+      const res = await api('/lv/import', {
+        method: 'POST',
+        body: {
+          project_id: project.id,
+          filename: file.name,
+          data_base64: file.dataUrl.split(',')[1] || '',
+          mode,
+        },
+      });
+      const imp = res.imported;
+      toast(
+        `GAEB importiert: ${imp.titles} ${imp.titles === 1 ? 'Titel' : 'Titel'}, ${imp.items} ${
+          imp.items === 1 ? 'Position' : 'Positionen'
+        }.`
+      );
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="GAEB-Datei importieren"
+      subtitle={`${project.project_number} · ${project.name}`}
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="field">
+          <span className="field-label">GAEB-Datei</span>
+          <div className="dn-pick">
+            <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
+              <Upload size={16} /> Datei auswählen
+            </button>
+            <input
+              ref={fileRef}
+              hidden
+              type="file"
+              accept=".x83,.x84,.x85,.x86,.x87,.x88,.x89,.xml,text/xml,application/xml"
+              onChange={onFile}
+            />
+          </div>
+          <span className="field-hint">
+            GAEB-DA-XML (X83, X84, X86 …), max. 10 MB. Importiert Titel und Positionen mit Menge und Einheit. Das alte
+            GAEB-Textformat (.d83/.d84) wird nicht unterstützt.
+          </span>
+          {file && (
+            <div className="dn-existing">
+              <FileText size={15} />
+              <span>
+                {file.name} · {fmtSize(file.size)}
+              </span>
+              <button type="button" className="link-btn" onClick={() => setFile(null)} disabled={busy}>
+                Entfernen
+              </button>
+            </div>
+          )}
+        </div>
+
+        {existingTitles > 0 && (
+          <Field
+            label="Vorhandenes Leistungsverzeichnis"
+            hint={
+              mode === 'replace'
+                ? `Achtung: Alle ${existingTitles} Titel und ${existingPositions} Positionen dieses Projekts werden gelöscht und durch die GAEB-Datei ersetzt.`
+                : 'Die Titel aus der GAEB-Datei werden hinten angefügt; bestehende Titel und Positionen bleiben erhalten.'
+            }
+          >
+            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="append">Anhängen (bestehende Titel bleiben erhalten)</option>
+              <option value="replace">Ersetzen (bestehende Titel &amp; Positionen löschen)</option>
+            </select>
+          </Field>
+        )}
+
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !file}>
+            {busy ? 'Wird importiert …' : 'LV importieren'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
   const toast = useToast();
   const fileRef = useRef(null);
@@ -744,6 +881,7 @@ export default function ProjectDetail() {
 
   const [titleModal, setTitleModal] = useState(null);
   const [itemModal, setItemModal] = useState(null);
+  const [gaebOpen, setGaebOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [deviceModal, setDeviceModal] = useState(null);
@@ -1292,9 +1430,14 @@ export default function ProjectDetail() {
             </p>
           </div>
           {canPlan && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTitleModal({ title: null })}>
-              <Plus size={15} /> Titel hinzufügen
-            </button>
+            <div className="card-head-actions">
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGaebOpen(true)}>
+                <Upload size={15} /> GAEB importieren
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTitleModal({ title: null })}>
+                <Plus size={15} /> Titel hinzufügen
+              </button>
+            </div>
           )}
         </div>
         {lvTitles.length === 0 ? (
@@ -1303,14 +1446,19 @@ export default function ProjectDetail() {
             title="Noch kein Leistungsverzeichnis"
             text={
               canPlan
-                ? 'Lege Titel und Positionen mit Mengen und Einheiten an.'
+                ? 'Importiere eine GAEB-Datei (.x83/.x84 …) oder lege Titel und Positionen mit Mengen und Einheiten manuell an.'
                 : 'Für dieses Projekt wurde noch kein Leistungsverzeichnis angelegt.'
             }
             action={
               canPlan ? (
-                <button type="button" className="btn btn-primary" onClick={() => setTitleModal({ title: null })}>
-                  <Plus size={16} /> Titel hinzufügen
-                </button>
+                <div className="empty-actions">
+                  <button type="button" className="btn btn-ghost" onClick={() => setGaebOpen(true)}>
+                    <Upload size={16} /> GAEB importieren
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => setTitleModal({ title: null })}>
+                    <Plus size={16} /> Titel hinzufügen
+                  </button>
+                </div>
               ) : null
             }
           />
@@ -1423,6 +1571,16 @@ export default function ProjectDetail() {
 
       {itemModal && (
         <LvItemModal title={itemModal.title} item={itemModal.item} onClose={() => setItemModal(null)} onSaved={reload} />
+      )}
+
+      {gaebOpen && (
+        <LvGaebImportModal
+          project={project}
+          existingTitles={lvTitles.length}
+          existingPositions={lvPositionCount}
+          onClose={() => setGaebOpen(false)}
+          onSaved={reload}
+        />
       )}
 
       {uploadOpen && (

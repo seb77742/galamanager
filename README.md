@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter; **GAEB-DA-XML-Import** als .x83/.x84/.x86 …) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -245,6 +245,32 @@ Die Oberfläche ist durchgängig deutsch.
   bitte die Kolonne bearbeiten). **„Kolonne entfernen“** löscht die Kolonne samt aller zugehörigen Einsätze; Geräte
   bleiben in der Geräteliste des Projekts. Mitarbeiter sehen ihre eigenen Einsätze/Kolonnen schreibgeschützt.
 
+**Leistungsverzeichnis & GAEB-Import**
+
+- Auf der Projektseite lassen sich Titel und Positionen des **Leistungsverzeichnisses** manuell pflegen
+  (Admin/Bauleiter). Zusätzlich gibt es in der Karte „Leistungsverzeichnis“ die Schaltfläche **„GAEB importieren“**.
+- **Unterstütztes Format:** **GAEB DA XML** (X83, X84, X85, X86, X87, X88, X89; Endungen `.x83`, `.x84`, … `.xml`,
+  max. 10 MB). Das alte GAEB-Textformat (`.d83`/`.d84` …) wird nicht unterstützt und mit einem Hinweis abgelehnt.
+  Die XML-Namespaces der verschiedenen DA-XML-Versionen (z. B. `DA83/3.2`, `DA84/3.3`, `200407`) werden ignoriert;
+  UTF-8 sowie ISO-8859-1/Windows-1252 werden korrekt dekodiert (Umlaute).
+- **Was importiert wird:**
+  - **Titel** aus den Kategorien (`BoQCtgy`): `title_no` = Rangnummern-Pfad (`RNoPart` mit Punkt verbunden, z. B.
+    „01“ oder „01.01“), Name aus `LblTx` (bei leerer Beschriftung der Name der übergeordneten Kategorie). Da das
+    Leistungsverzeichnis der App eine Ebene kennt, werden verschachtelte Kategorien flach als einzelne Titel
+    übernommen (nur Kategorien mit Positionen werden zu Titeln).
+  - **Positionen** (`Itemlist/Item`): vollständige Ordnungszahl aus Kategorie-Pfad + `RNoPart` (z. B. „01.01.0010“),
+    Menge aus `Qty` (englische Punkt-Dezimalzahlen, zur Sicherheit auch deutsches Komma; fehlende Menge bzw.
+    `LumpSumItem`/`QtyTBD` → 0), Einheit aus `QU` (max. 20 Zeichen) und **Beschreibung** aus dem Langtext
+    (`Description/CompleteText/DetailTxt`, Absätze als Zeilenumbrüche; falls leer, Kurztext aus `OutlineText`, sonst
+    „Position …“). Mengen werden auf 2 Nachkommastellen gerundet.
+  - Schutzgrenzen: max. 1.000 Titel / 20.000 Positionen; Fehler (keine XML-Datei, keine GAEB-Daten, keine Positionen,
+    zu groß) liefern `400` mit deutscher Meldung, ohne etwas zu ändern.
+- **Bestehendes LV:** Sind bereits Titel vorhanden, fragt das Import-Fenster, ob die importierten Titel **angehängt**
+  (Standard) oder das bestehende LV **ersetzt** werden soll (Ersetzen löscht die bisherigen Titel/Positionen des
+  Projekts). Der Import läuft in einer Transaktion; bei einem Fehler bleibt das LV unverändert.
+- Nach dem Import stehen Titel und Positionen wie gewohnt zur Bearbeitung bereit (Positionen/Titel anlegen, ändern,
+  löschen).
+
 **Wetter auf der Projektseite**
 
 - Auf der Projektseite steht oben – direkt unter den Projektdetails und vor der Zeitenliste – der Bereich
@@ -269,7 +295,7 @@ Die Oberfläche ist durchgängig deutsch.
 ## Technik
 
 - **Frontend:** React 19, Vite 8, React Router 7, lucide-react, eigenes CSS-Designsystem (kein UI-Framework)
-- **Backend:** Node.js, Express 5, `pg`, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`
+- **Backend:** Node.js, Express 5, `pg`, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`, `pdfkit` (Lieferschein-PDF), `fast-xml-parser` (GAEB-Import)
 - **Datenbank:** PostgreSQL (eigene Datenbank `galamanager`)
 - **Dev-Server:** Vite auf Port `5173` mit Proxy `/api` → `http://localhost:4000`
 
@@ -291,6 +317,8 @@ Galamanager/
 │  │  ├─ db.js               Schema, Seed-Daten, Datumshelfer
 │  │  ├─ auth.js             JWT-Cookie, requireAuth / requireRole
 │  │  ├─ utils.js            Validierung & Stundenberechnung
+│  │  ├─ weather.js          Tageswetter (Open-Meteo) inkl. Tages-Cache
+│  │  ├─ gaeb.js             GAEB-DA-XML-Parser für den Leistungsverzeichnis-Import
 │  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
@@ -495,6 +523,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
 | `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
+| `POST /lv/import` | GAEB-DA-XML-Datei importieren `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ titles, imported: { titles, items, mode, filename } }` (Standard `append`; `replace` löscht bestehende Titel/Positionen; Transaktion) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit }` | Admin, Bauleiter |
 | `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) | angemeldet |

@@ -2,11 +2,13 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
+import { parseGaebBuffer } from '../gaeb.js';
 
 const router = Router();
 router.use(requireAuth);
 
 const PLANNER = requireRole('admin', 'bauleiter');
+const MAX_GAEB_BYTES = 10 * 1024 * 1024;
 
 async function fetchTitles(projectId) {
   const titles = (
@@ -36,6 +38,70 @@ router.get('/', async (req, res) => {
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
   res.json({ titles: await fetchTitles(projectId) });
+});
+
+// GAEB-DA-XML importieren: { project_id, filename, data_base64, mode: 'append' | 'replace' }
+router.post('/import', PLANNER, async (req, res) => {
+  const body = req.body || {};
+  const projectId = Number(body.project_id);
+  const filename = (clean(body.filename) || 'datei.x83').slice(0, 200);
+  const mode = body.mode === 'replace' ? 'replace' : 'append';
+
+  if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  const raw = typeof body.data_base64 === 'string' ? body.data_base64 : '';
+  if (!raw) throw new HttpError(400, 'Bitte eine GAEB-Datei auswählen.');
+  const buf = Buffer.from(raw, 'base64');
+  if (buf.length === 0) throw new HttpError(400, 'Die Datei ist leer.');
+  if (buf.length > MAX_GAEB_BYTES) throw new HttpError(400, 'Die Datei ist zu groß (max. 10 MB).');
+
+  // Datei parsen, bevor die Datenbank angefasst wird (Fehler → 400 mit Meldung)
+  const parsed = parseGaebBuffer(buf);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const proj = await client.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+    if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+    if (mode === 'replace') {
+      await client.query('DELETE FROM lv_titles WHERE project_id = $1', [projectId]);
+    }
+    const maxRes = await client.query(
+      'SELECT COALESCE(MAX(sort_order), 0) AS m FROM lv_titles WHERE project_id = $1',
+      [projectId]
+    );
+    let titleOrder = Number(maxRes.rows[0].m) || 0;
+    let itemCount = 0;
+
+    for (const title of parsed.titles) {
+      titleOrder += 1;
+      const tr = await client.query(
+        `INSERT INTO lv_titles (project_id, title_no, name, sort_order) VALUES ($1,$2,$3,$4) RETURNING id`,
+        [projectId, title.title_no, title.name, titleOrder]
+      );
+      const titleId = tr.rows[0].id;
+      let itemOrder = 0;
+      for (const item of title.items) {
+        itemOrder += 1;
+        await client.query(
+          `INSERT INTO lv_items (title_id, position_no, description, quantity, unit, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [titleId, item.position_no, item.description, item.quantity, item.unit, itemOrder]
+        );
+        itemCount += 1;
+      }
+    }
+    await client.query('COMMIT');
+    res.status(201).json({
+      titles: await fetchTitles(projectId),
+      imported: { titles: parsed.titles.length, items: itemCount, mode, filename },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 // --- Titel ---

@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Pencil, Trash2, Package, RefreshCw, FilterX } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  Package,
+  RefreshCw,
+  FilterX,
+  FileText,
+  Upload,
+  Camera,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
@@ -9,9 +20,38 @@ import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/
 
 const UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
 
+// Art/Herkunft des Materials
+const ORIGINS = [
+  ['vom_lager', 'Vom Lager', 'blue'],
+  ['zum_lager', 'Zum Lager', 'amber'],
+  ['lieferant', 'Lieferant (vor Ort)', 'green'],
+];
+const ORIGIN_MAP = Object.fromEntries(ORIGINS.map(([value, label, tone]) => [value, { label, tone }]));
+
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+function OriginBadge({ origin }) {
+  const o = ORIGIN_MAP[origin] || { label: origin || '–', tone: 'gray' };
+  return (
+    <span className={`badge badge-${o.tone}`}>
+      <span className="badge-dot" />
+      {o.label}
+    </span>
+  );
+}
+
 function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(material);
+  const fileRef = useRef(null);
+  const cameraRef = useRef(null);
   const [form, setForm] = useState(() => ({
     project_id: String(
       material?.project_id ?? defaultProjectId ?? projects.find((p) => p.status === 'laufend')?.id ?? projects[0]?.id ?? ''
@@ -19,12 +59,33 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
     name: material?.name || '',
     quantity: material ? String(material.quantity) : '',
     unit: material?.unit || 'Stück',
+    origin: material?.origin || 'vom_lager',
     note: material?.note || '',
   }));
+  const [noteFile, setNoteFile] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function onNoteFile(e) {
+    setError('');
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.type && !PHOTO_TYPES.includes(f.type)) {
+      setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
+      return;
+    }
+    if (f.size > MAX_PHOTO_BYTES) {
+      setError('Das Bild ist zu groß (max. 15 MB). Bitte ein kleineres Foto wählen.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setNoteFile({ name: f.name || 'lieferschein.jpg', size: f.size, dataUrl: String(reader.result) });
+    reader.onerror = () => setError('Das Bild konnte nicht gelesen werden.');
+    reader.readAsDataURL(f);
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -41,8 +102,12 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
         name: form.name,
         quantity: qty,
         unit: form.unit.trim(),
+        origin: form.origin,
         note: form.note,
       };
+      if (noteFile) {
+        body.delivery_note = { filename: noteFile.name, data_base64: noteFile.dataUrl.split(',')[1] || '' };
+      }
       if (isEdit) {
         await api(`/materials/${material.id}`, { method: 'PUT', body });
         toast('Material wurde aktualisiert.');
@@ -104,6 +169,74 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
               </datalist>
             </Field>
           </div>
+          <Field
+            label="Art"
+            required
+            hint={
+              form.origin === 'vom_lager'
+                ? 'Material kommt aus dem eigenen Lager.'
+                : form.origin === 'zum_lager'
+                  ? 'Material geht ins Lager, z. B. zur Entsorgung.'
+                  : 'Material wurde von einem Lieferanten direkt vor Ort angeliefert – Lieferschein unten hinterlegen.'
+            }
+          >
+            <select value={form.origin} onChange={set('origin')}>
+              {ORIGINS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          {form.origin === 'lieferant' && (
+            <div className="field">
+              <span className="field-label">Lieferschein</span>
+              <div className="dn-pick">
+                <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
+                  <Upload size={16} /> Bild auswählen
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
+                  <Camera size={16} /> Foto aufnehmen
+                </button>
+                <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={onNoteFile} />
+                <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onNoteFile} />
+              </div>
+              {material?.delivery_note_id && !noteFile && (
+                <div className="dn-existing">
+                  <FileText size={15} />
+                  <span>Hinterlegt: {material.delivery_note_filename}</span>
+                  <a
+                    href={`/api/delivery-notes/${material.delivery_note_id}/image`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="link-btn"
+                  >
+                    Ansehen
+                  </a>
+                </div>
+              )}
+              {noteFile && (
+                <div className="dn-picked">
+                  <img src={noteFile.dataUrl} alt="Vorschau Lieferschein" />
+                  <div className="dn-picked-info">
+                    <strong>{noteFile.name}</strong>
+                    <span className="cell-sub">{fmtSize(noteFile.size)}</span>
+                    <button type="button" className="link-btn" onClick={() => setNoteFile(null)} disabled={busy}>
+                      Entfernen
+                    </button>
+                  </div>
+                </div>
+              )}
+              <span className="field-hint">
+                JPG, PNG oder WebP, max. 15 MB. Optional – kann später ergänzt werden.{' '}
+                {material?.delivery_note_id
+                  ? 'Ein neues Bild ersetzt den hinterlegten Lieferschein (der bisherige bleibt in der Projekt-Lieferscheinliste).'
+                  : 'Der Lieferschein erscheint auch in der Lieferscheinliste des Projekts.'}
+              </span>
+            </div>
+          )}
+
           <Field label="Notiz">
             <input value={form.note} onChange={set('note')} placeholder="optional, z. B. Farbe, Lieferant" />
           </Field>
@@ -208,7 +341,6 @@ export default function Materials() {
   const toast = useToast();
   const [searchParams] = useSearchParams();
 
-  const [tab, setTab] = useState('projekt');
   const [materials, setMaterials] = useState([]);
   const [stockItems, setStockItems] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -218,7 +350,7 @@ export default function Materials() {
 
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState(() => searchParams.get('project') || '');
-  const [stockSearch, setStockSearch] = useState('');
+  const [originFilter, setOriginFilter] = useState('');
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -262,22 +394,20 @@ export default function Materials() {
     const q = search.trim().toLowerCase();
     return materials.filter((m) => {
       if (projectFilter && m.project_id !== Number(projectFilter)) return false;
+      if (originFilter && m.origin !== originFilter) return false;
       if (!q) return true;
-      return [m.name, m.note, m.project_name, m.project_number, m.unit].some((v) => (v || '').toLowerCase().includes(q));
+      return [m.name, m.note, m.project_name, m.project_number, m.unit, ORIGIN_MAP[m.origin]?.label].some((v) =>
+        (v || '').toLowerCase().includes(q)
+      );
     });
-  }, [materials, search, projectFilter]);
+  }, [materials, search, projectFilter, originFilter]);
 
-  const filteredStock = useMemo(() => {
-    const q = stockSearch.trim().toLowerCase();
-    if (!q) return stockItems;
-    return stockItems.filter((s) => [s.name, s.note, s.unit].some((v) => (v || '').toLowerCase().includes(q)));
-  }, [stockItems, stockSearch]);
-
-  const hasFilter = Boolean(search.trim() || projectFilter);
+  const hasFilter = Boolean(search.trim() || projectFilter || originFilter);
 
   function resetFilters() {
     setSearch('');
     setProjectFilter('');
+    setOriginFilter('');
   }
 
   async function confirmDelete() {
@@ -316,23 +446,51 @@ export default function Materials() {
 
   return (
     <div className="page">
-      <div className="view-switch" role="group" aria-label="Bereich wählen">
-        <button
-          type="button"
-          className={`view-switch-btn ${tab === 'projekt' ? 'is-active' : ''}`}
-          aria-pressed={tab === 'projekt'}
-          onClick={() => setTab('projekt')}
+      <div className="page-toolbar">
+        <div className="search-box">
+          <Search size={17} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Material, Projekt oder Notiz suchen …"
+            aria-label="Material durchsuchen"
+          />
+        </div>
+        <select
+          className="toolbar-select"
+          value={projectFilter}
+          onChange={(e) => setProjectFilter(e.target.value)}
+          aria-label="Nach Projekt filtern"
         >
-          Material Projekte
-        </button>
-        <button
-          type="button"
-          className={`view-switch-btn ${tab === 'lager' ? 'is-active' : ''}`}
-          aria-pressed={tab === 'lager'}
-          onClick={() => setTab('lager')}
+          <option value="">Alle Projekte</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.project_number} · {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="toolbar-select"
+          value={originFilter}
+          onChange={(e) => setOriginFilter(e.target.value)}
+          aria-label="Nach Art filtern"
         >
-          Lagermaterial
-        </button>
+          <option value="">Alle Arten</option>
+          {ORIGINS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <span className="toolbar-count">
+          {filtered.length} {filtered.length === 1 ? 'Materialposition' : 'Materialpositionen'}
+        </span>
+        <div className="spacer" />
+        {canPlan && (
+          <button type="button" className="btn btn-primary" onClick={() => setModal({ material: null })}>
+            <Plus size={17} /> Material erfassen
+          </button>
+        )}
       </div>
 
       {error && (
@@ -344,234 +502,194 @@ export default function Materials() {
         </div>
       )}
 
-      {tab === 'projekt' ? (
-        <>
-          <div className="page-toolbar">
-            <div className="search-box">
-              <Search size={17} />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Material, Projekt oder Notiz suchen …"
-                aria-label="Material durchsuchen"
-              />
-            </div>
-            <select
-              className="toolbar-select"
-              value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              aria-label="Nach Projekt filtern"
-            >
-              <option value="">Alle Projekte</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.project_number} · {p.name}
-                </option>
-              ))}
-            </select>
-            <span className="toolbar-count">
-              {filtered.length} {filtered.length === 1 ? 'Materialposition' : 'Materialpositionen'}
-            </span>
-            <div className="spacer" />
-            {canPlan && (
-              <button type="button" className="btn btn-primary" onClick={() => setModal({ material: null })}>
-                <Plus size={17} /> Material erfassen
-              </button>
-            )}
+      <div className="card">
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title={materials.length === 0 ? 'Noch kein Material erfasst' : 'Keine Materialien gefunden'}
+            text={
+              materials.length === 0
+                ? 'Erfasse Material mit Menge, Einheit und Art (vom Lager, zum Lager oder Lieferant) – es erscheint dann auf der Projektseite in der Materialliste.'
+                : 'Passe Suche oder Filter an, um andere Materialien zu sehen.'
+            }
+            action={
+              materials.length === 0 ? (
+                canPlan ? (
+                  <button type="button" className="btn btn-primary" onClick={() => setModal({ material: null })}>
+                    <Plus size={17} /> Material erfassen
+                  </button>
+                ) : null
+              ) : hasFilter ? (
+                <button type="button" className="btn btn-ghost" onClick={resetFilters}>
+                  <FilterX size={16} /> Filter zurücksetzen
+                </button>
+              ) : null
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="table table-materials">
+              <thead>
+                <tr>
+                  <th>Material</th>
+                  <th>Projekt</th>
+                  <th>Art</th>
+                  <th className="num">Menge</th>
+                  <th>Notiz</th>
+                  <th>Lieferschein</th>
+                  {canPlan && <th className="actions-col">Aktionen</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((m) => (
+                  <tr key={m.id}>
+                    <td>
+                      <span className="cell-activity">{m.name}</span>
+                    </td>
+                    <td>
+                      <span className="cell-project">
+                        <i style={{ background: m.project_color }} />
+                        <span>{m.project_name}</span>
+                      </span>
+                      <span className="cell-sub cell-block">{m.project_number}</span>
+                    </td>
+                    <td>
+                      <OriginBadge origin={m.origin} />
+                    </td>
+                    <td className="num nowrap">
+                      <strong>{fmtNum(m.quantity, 2)}</strong> {m.unit}
+                    </td>
+                    <td>{m.note ? m.note : <span className="muted">–</span>}</td>
+                    <td className="nowrap">
+                      {m.delivery_note_id ? (
+                        <a
+                          className="btn btn-sm btn-ghost"
+                          href={`/api/delivery-notes/${m.delivery_note_id}/image`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <FileText size={14} /> Ansehen
+                        </a>
+                      ) : (
+                        <span className="muted">–</span>
+                      )}
+                    </td>
+                    {canPlan && (
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Material bearbeiten"
+                            onClick={() => setModal({ material: m })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Material löschen"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleting(m);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+        )}
+      </div>
 
-          <div className="card">
-            {filtered.length === 0 ? (
-              <EmptyState
-                icon={Package}
-                title={materials.length === 0 ? 'Noch kein Material erfasst' : 'Keine Materialien gefunden'}
-                text={
-                  materials.length === 0
-                    ? 'Erfasse Material mit Menge und Einheit – es erscheint dann auf der Projektseite in der Materialliste.'
-                    : 'Passe Suche oder Projektfilter an, um andere Materialien zu sehen.'
-                }
-                action={
-                  materials.length === 0 ? (
-                    canPlan ? (
-                      <button type="button" className="btn btn-primary" onClick={() => setModal({ material: null })}>
-                        <Plus size={17} /> Material erfassen
-                      </button>
-                    ) : null
-                  ) : hasFilter ? (
-                    <button type="button" className="btn btn-ghost" onClick={resetFilters}>
-                      <FilterX size={16} /> Filter zurücksetzen
-                    </button>
-                  ) : null
-                }
-              />
-            ) : (
-              <div className="table-wrap">
-                <table className="table table-materials">
-                  <thead>
-                    <tr>
-                      <th>Material</th>
-                      <th>Projekt</th>
-                      <th className="num">Menge</th>
-                      <th>Einheit</th>
-                      <th>Notiz</th>
-                      {canPlan && <th className="actions-col">Aktionen</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((m) => (
-                      <tr key={m.id}>
-                        <td>
-                          <span className="cell-activity">{m.name}</span>
-                        </td>
-                        <td>
-                          <span className="cell-project">
-                            <i style={{ background: m.project_color }} />
-                            <span>{m.project_name}</span>
-                          </span>
-                          <span className="cell-sub cell-block">{m.project_number}</span>
-                        </td>
-                        <td className="num nowrap">
-                          <strong>{fmtNum(m.quantity, 2)}</strong>
-                        </td>
-                        <td>{m.unit}</td>
-                        <td>{m.note ? m.note : <span className="muted">–</span>}</td>
-                        {canPlan && (
-                          <td className="actions-col">
-                            <div className="row-actions">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                title="Material bearbeiten"
-                                onClick={() => setModal({ material: m })}
-                              >
-                                <Pencil size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn icon-btn-danger"
-                                title="Material löschen"
-                                onClick={() => {
-                                  setDeleteError('');
-                                  setDeleting(m);
-                                }}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3>Lagermaterial</h3>
+            <p>
+              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand – daraus lassen sich auf der
+              Projektseite Lieferscheine erstellen.
+            </p>
           </div>
-        </>
-      ) : (
-        <>
-          <div className="page-toolbar">
-            <div className="search-box">
-              <Search size={17} />
-              <input
-                value={stockSearch}
-                onChange={(e) => setStockSearch(e.target.value)}
-                placeholder="Lagermaterial suchen …"
-                aria-label="Lagermaterial durchsuchen"
-              />
-            </div>
-            <span className="toolbar-count">
-              {filteredStock.length} Artikel
-            </span>
-            <div className="spacer" />
-            {canPlan && (
-              <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
-                <Plus size={17} /> Lagermaterial erfassen
-              </button>
-            )}
+          {canPlan && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModal({ item: null })}>
+              <Plus size={15} /> Lagermaterial erfassen
+            </button>
+          )}
+        </div>
+        {stockItems.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title="Noch kein Lagermaterial erfasst"
+            text="Erfasse das Material auf Lager (Bezeichnung, Bestand, Einheit)."
+            action={
+              canPlan ? (
+                <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
+                  <Plus size={17} /> Lagermaterial erfassen
+                </button>
+              ) : null
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="table table-materials">
+              <thead>
+                <tr>
+                  <th>Material</th>
+                  <th className="num">Bestand</th>
+                  <th>Einheit</th>
+                  <th>Notiz</th>
+                  {canPlan && <th className="actions-col">Aktionen</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {stockItems.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <span className="cell-activity">{s.name}</span>
+                    </td>
+                    <td className="num nowrap">
+                      <strong>{fmtNum(s.stock, 2)}</strong>
+                    </td>
+                    <td>{s.unit}</td>
+                    <td>{s.note ? s.note : <span className="muted">–</span>}</td>
+                    {canPlan && (
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Lagermaterial bearbeiten"
+                            onClick={() => setStockModal({ item: s })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Lagermaterial löschen"
+                            onClick={() => {
+                              setStockDeleteError('');
+                              setDeletingStock(s);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-
-          <div className="card">
-            {filteredStock.length === 0 ? (
-              <EmptyState
-                icon={Package}
-                title={stockItems.length === 0 ? 'Noch kein Lagermaterial erfasst' : 'Keine Lagermaterialien gefunden'}
-                text={
-                  stockItems.length === 0
-                    ? 'Erfasse das Material auf Lager (Bezeichnung, Bestand, Einheit) – daraus lassen sich auf der Projektseite Lieferscheine erstellen.'
-                    : 'Passe die Suche an, um andere Artikel zu sehen.'
-                }
-                action={
-                  stockItems.length === 0 ? (
-                    canPlan ? (
-                      <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
-                        <Plus size={17} /> Lagermaterial erfassen
-                      </button>
-                    ) : null
-                  ) : (
-                    <button type="button" className="btn btn-ghost" onClick={() => setStockSearch('')}>
-                      <FilterX size={16} /> Suche zurücksetzen
-                    </button>
-                  )
-                }
-              />
-            ) : (
-              <div className="table-wrap">
-                <table className="table table-materials">
-                  <thead>
-                    <tr>
-                      <th>Material</th>
-                      <th className="num">Bestand</th>
-                      <th>Einheit</th>
-                      <th>Notiz</th>
-                      {canPlan && <th className="actions-col">Aktionen</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStock.map((s) => (
-                      <tr key={s.id}>
-                        <td>
-                          <span className="cell-activity">{s.name}</span>
-                        </td>
-                        <td className="num nowrap">
-                          <strong>{fmtNum(s.stock, 2)}</strong>
-                        </td>
-                        <td>{s.unit}</td>
-                        <td>{s.note ? s.note : <span className="muted">–</span>}</td>
-                        {canPlan && (
-                          <td className="actions-col">
-                            <div className="row-actions">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                title="Lagermaterial bearbeiten"
-                                onClick={() => setStockModal({ item: s })}
-                              >
-                                <Pencil size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn icon-btn-danger"
-                                title="Lagermaterial löschen"
-                                onClick={() => {
-                                  setStockDeleteError('');
-                                  setDeletingStock(s);
-                                }}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+        )}
+      </div>
 
       {modal && (
         <MaterialFormModal
@@ -600,6 +718,9 @@ export default function Materials() {
             Soll <strong>„{deleting.name}“</strong> ({fmtNum(deleting.quantity, 2)} {deleting.unit}) aus der Materialliste von{' '}
             <strong>{deleting.project_name}</strong> wirklich gelöscht werden?
           </p>
+          {deleting.delivery_note_id && (
+            <p className="muted">Der hinterlegte Lieferschein bleibt in der Lieferscheinliste des Projekts erhalten.</p>
+          )}
         </ConfirmDialog>
       )}
 

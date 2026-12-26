@@ -37,6 +37,12 @@ const LV_UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palett
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
+const ORIGIN_META = {
+  vom_lager: { label: 'Vom Lager', tone: 'blue' },
+  zum_lager: { label: 'Zum Lager', tone: 'amber' },
+  lieferant: { label: 'Lieferant (vor Ort)', tone: 'green' },
+};
+
 function fmtSize(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
@@ -884,24 +890,49 @@ export default function ProjectDetail() {
               <thead>
                 <tr>
                   <th>Material</th>
+                  <th>Art</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
                   <th>Notiz</th>
+                  <th>Lieferschein</th>
                 </tr>
               </thead>
               <tbody>
-                {materials.map((m) => (
-                  <tr key={m.id}>
-                    <td>
-                      <span className="cell-activity">{m.name}</span>
-                    </td>
-                    <td className="num nowrap">
-                      <strong>{fmtNum(m.quantity, 2)}</strong>
-                    </td>
-                    <td>{m.unit}</td>
-                    <td>{m.note ? m.note : <span className="muted">–</span>}</td>
-                  </tr>
-                ))}
+                {materials.map((m) => {
+                  const om = ORIGIN_META[m.origin] || { label: m.origin || '–', tone: 'gray' };
+                  return (
+                    <tr key={m.id}>
+                      <td>
+                        <span className="cell-activity">{m.name}</span>
+                      </td>
+                      <td>
+                        <span className={`badge badge-${om.tone}`}>
+                          <span className="badge-dot" />
+                          {om.label}
+                        </span>
+                      </td>
+                      <td className="num nowrap">
+                        <strong>{fmtNum(m.quantity, 2)}</strong>
+                      </td>
+                      <td>{m.unit}</td>
+                      <td>{m.note ? m.note : <span className="muted">–</span>}</td>
+                      <td className="nowrap">
+                        {m.delivery_note_id ? (
+                          <a
+                            className="btn btn-sm btn-ghost"
+                            href={`/api/delivery-notes/${m.delivery_note_id}/image`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <FileText size={14} /> Ansehen
+                          </a>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

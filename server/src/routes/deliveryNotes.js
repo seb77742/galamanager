@@ -3,19 +3,11 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import { sendDeliveryNotePdf } from '../deliveryNotePdf.js';
+import { decodeImageBase64 } from '../imageUtils.js';
 
 const router = Router();
-const MAX_BYTES = 15 * 1024 * 1024;
 
 router.use(requireAuth);
-
-// Nur echte Bilddaten (JPG/PNG/WebP) anhand der Magic Bytes akzeptieren
-function detectImageMime(buf) {
-  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-  if (buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
-  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
-  return null;
-}
 
 const NOTE_SELECT = `
   SELECT n.id, n.project_id, n.title, n.recipient, n.note, n.filename, n.mime_type, n.size_bytes, n.created_by,
@@ -73,22 +65,7 @@ router.post('/', async (req, res) => {
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
-  let base64 = typeof body.data_base64 === 'string' ? body.data_base64 : '';
-  const comma = base64.indexOf(',');
-  if (base64.startsWith('data:') && comma >= 0) base64 = base64.slice(comma + 1);
-  if (!base64) throw new HttpError(400, 'Bitte ein Bild des Lieferscheins auswählen.');
-
-  let buf;
-  try {
-    buf = Buffer.from(base64, 'base64');
-  } catch {
-    buf = Buffer.alloc(0);
-  }
-  if (!buf || buf.length === 0) throw new HttpError(400, 'Das Bild konnte nicht gelesen werden.');
-  if (buf.length > MAX_BYTES) throw new HttpError(413, 'Das Bild ist zu groß (max. 15 MB).');
-
-  const mime = detectImageMime(buf);
-  if (!mime) throw new HttpError(400, 'Nur Bilder im Format JPG, PNG oder WebP werden unterstützt.');
+  const { buf, mime } = decodeImageBase64(body.data_base64);
 
   const title = clean(body.title);
   const note = clean(body.note);

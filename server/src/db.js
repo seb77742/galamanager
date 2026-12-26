@@ -139,11 +139,14 @@ CREATE TABLE IF NOT EXISTS materials (
   name TEXT NOT NULL,
   quantity NUMERIC(10,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
   unit TEXT NOT NULL DEFAULT 'Stück',
+  origin TEXT NOT NULL DEFAULT 'vom_lager',
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
+-- Nachrüstung: Herkunft/Ziel des Materials (vom_lager | zum_lager | lieferant)
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'vom_lager';
 
 CREATE TABLE IF NOT EXISTS lv_titles (
   id SERIAL PRIMARY KEY,
@@ -170,6 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_lv_items_title ON lv_items(title_id);
 CREATE TABLE IF NOT EXISTS delivery_notes (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
   title TEXT,
   recipient TEXT,
   note TEXT,
@@ -181,8 +185,9 @@ CREATE TABLE IF NOT EXISTS delivery_notes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_notes_project ON delivery_notes(project_id);
--- Nachrüstung: erstellte Lieferscheine (aus Lagermaterial) haben kein Bild, Empfänger kam später hinzu
+-- Nachrüstung: erstellte Lieferscheine (aus Lagermaterial) haben kein Bild, Empfänger/Materialbezug kamen später hinzu
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS recipient TEXT;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL;
 ALTER TABLE delivery_notes ALTER COLUMN filename DROP NOT NULL;
 ALTER TABLE delivery_notes ALTER COLUMN mime_type DROP NOT NULL;
 ALTER TABLE delivery_notes ALTER COLUMN size_bytes DROP NOT NULL;

@@ -2088,6 +2088,24 @@ input[type='date'] {
   gap: 10px;
 }
 
+.dn-existing {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.dn-existing svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
 .dn-picked {
   display: flex;
   align-items: center;

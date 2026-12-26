@@ -181,6 +181,19 @@ router.get('/', async (req, res) => {
   const rapportMaterials = new Map(rapportMatRes.rows.map((r) => [r.date, r.count]));
   const rapportDevices = new Map(rapportDevRes.rows.map((r) => [r.date, r.count]));
 
+  // Eintragungen je Tag (Behinderungen/Bedenken, Anordnungen, Bemerkungen)
+  const notesRows = (
+    await pool.query(
+      `SELECT to_char(n.date, 'YYYY-MM-DD') AS date, n.behinderungen, n.anordnungen, n.bemerkungen,
+              n.updated_at, u.name AS updated_by_name
+         FROM bautagebuch_notes n
+         LEFT JOIN users u ON u.id = n.updated_by
+        WHERE n.project_id = $1`,
+      [projectId]
+    )
+  ).rows;
+  const notesByDate = new Map(notesRows.map((n) => [n.date, n]));
+
   const days = new Map();
   const ensureDay = (date) => {
     if (!days.has(date)) days.set(date, { date, entries: [], allocations: [] });
@@ -201,6 +214,7 @@ router.get('/', async (req, res) => {
       const over_hours = round2(Math.max(0, allocated_hours - recorded_hours));
       const rapport_materials = rapportMaterials.get(d.date) || 0;
       const rapport_devices = rapportDevices.get(d.date) || 0;
+      const note = notesByDate.get(d.date) || null;
       return {
         date: d.date,
         recorded_hours,
@@ -208,6 +222,11 @@ router.get('/', async (req, res) => {
         rapport_hours,
         rapport_materials,
         rapport_devices,
+        behinderungen: note?.behinderungen ?? null,
+        anordnungen: note?.anordnungen ?? null,
+        bemerkungen: note?.bemerkungen ?? null,
+        notes_updated_by_name: note?.updated_by_name ?? null,
+        notes_updated_at: note?.updated_at ?? null,
         // Für den Rapport-PDF-Button: nur wenn es an diesem Tag Rapportstunden, Rapport-Material oder Rapport-Geräte gibt
         has_rapport: rapport_hours > 0 || rapport_materials > 0 || rapport_devices > 0,
         open_hours,
@@ -240,6 +259,46 @@ router.post('/', async (req, res) => {
     ]
   );
   res.status(201).json({ item: await fetchAllocation(rows[0].id) });
+});
+
+// Eintragungen eines Tages speichern: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen
+// (alle angemeldeten Rollen, wie die übrigen Bautagebuch-Eintragungen)
+const NOTE_FIELDS = ['behinderungen', 'anordnungen', 'bemerkungen'];
+const NOTE_MAX_LENGTH = 5000;
+
+router.put('/notes', async (req, res) => {
+  const body = req.body || {};
+  const projectId = Number(body.project_id);
+  const date = clean(body.date);
+  if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (!isValidDate(date)) throw new HttpError(400, 'Bitte ein gültiges Datum angeben.');
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const values = {};
+  for (const field of NOTE_FIELDS) {
+    const value = clean(body[field]);
+    if (value && value.length > NOTE_MAX_LENGTH) {
+      throw new HttpError(400, `Die Eintragung ist zu lang (max. ${NOTE_MAX_LENGTH} Zeichen).`);
+    }
+    values[field] = value;
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO bautagebuch_notes (project_id, date, behinderungen, anordnungen, bemerkungen, updated_by, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6, now())
+     ON CONFLICT (project_id, date) DO UPDATE
+        SET behinderungen = EXCLUDED.behinderungen,
+            anordnungen = EXCLUDED.anordnungen,
+            bemerkungen = EXCLUDED.bemerkungen,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = now()
+     RETURNING to_char(date, 'YYYY-MM-DD') AS date, behinderungen, anordnungen, bemerkungen, updated_at`,
+    [projectId, date, values.behinderungen, values.anordnungen, values.bemerkungen, req.user.id]
+  );
+  const updatedByName =
+    (await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id])).rows[0]?.name || null;
+  res.json({ notes: { project_id: projectId, ...rows[0], updated_by_name: updatedByName } });
 });
 
 router.put('/:id', async (req, res) => {

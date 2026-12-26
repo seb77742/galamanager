@@ -378,6 +378,18 @@ CREATE TABLE IF NOT EXISTS project_files (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_project_files_project_kind ON project_files(project_id, kind);
+
+-- Bautagebuch-Eintragungen je Tag: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen
+CREATE TABLE IF NOT EXISTS bautagebuch_notes (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  behinderungen TEXT,
+  anordnungen TEXT,
+  bemerkungen TEXT,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, date)
+);
 `;
 
 const COLORS = {

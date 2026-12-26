@@ -4312,3 +4312,59 @@ button.plan-item:hover {
     min-height: 360px;
   }
 }
+
+/* ---------- Bautagebuch: Eintragungen je Tag ---------- */
+
+.bt-notes {
+  margin-top: 6px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.bt-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 6px;
+}
+
+.bt-notes-title {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bt-notes-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.bt-notes-list > div {
+  display: grid;
+  gap: 2px;
+}
+
+.bt-notes-list dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bt-notes-list dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.bt-notes-empty {
+  margin: 0;
+  font-size: 13px;
+}

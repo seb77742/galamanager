@@ -284,6 +284,36 @@ function drawSignatures(doc, y) {
   return sy + 24;
 }
 
+// Eintragungen des Tages: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen
+function drawNotesSection(doc, y, notes) {
+  let ty = sectionHeading(doc, y, 'Behinderungen, Anordnungen & Bemerkungen');
+  const items = [
+    ['BEHINDERUNGEN / BEDENKEN', notes?.behinderungen],
+    ['ANORDNUNGEN DURCH DEN AUFTRAGGEBER', notes?.anordnungen],
+    ['BEMERKUNGEN', notes?.bemerkungen],
+  ];
+  for (const [label, raw] of items) {
+    const value = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+    const text = value || '–';
+    doc.font(value ? 'Helvetica' : 'Helvetica-Oblique').fontSize(9.5);
+    const bodyH = doc.heightOfString(text, { width: WIDTH, lineGap: 1.5 });
+    // Überschrift und mindestens die erste Zeile zusammenhalten
+    if (ty + 14 + Math.min(bodyH, 30) > PAGE_BOTTOM) {
+      doc.addPage();
+      ty = 60;
+    }
+    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5).text(label, LEFT, ty, { characterSpacing: 0.5 });
+    ty += 13;
+    doc
+      .fillColor(value ? INK : MUTED)
+      .font(value ? 'Helvetica' : 'Helvetica-Oblique')
+      .fontSize(9.5)
+      .text(text, LEFT, ty, { width: WIDTH, lineGap: 1.5 });
+    ty = doc.y + 9;
+  }
+  return ty;
+}
+
 const EMP_COLS = [
   { label: 'MITARBEITER', x: LEFT + 6, w: 95 },
   { label: 'ZEIT', x: LEFT + 106, w: 82 },
@@ -326,7 +356,18 @@ const DEV_COLS = [
  */
 export function sendBautagebuchPdf(
   res,
-  { project, date, city = '', weather = null, entries = [], allocations = [], materials = [], devices = [], generatedBy = '' }
+  {
+    project,
+    date,
+    city = '',
+    weather = null,
+    entries = [],
+    allocations = [],
+    materials = [],
+    devices = [],
+    notes = null,
+    generatedBy = '',
+  }
 ) {
   const doc = new PDFDocument({
     size: 'A4',
@@ -480,6 +521,9 @@ export function sendBautagebuchPdf(
   ]);
   ty = drawTable(doc, ty, DEV_COLS, devRows, 'Keine Geräte an diesem Tag verbucht.');
   if (devices.length) ty = totalLine(doc, ty, `Summe Einsatzzeit: ${fmtHours(deviceHours)} h`);
+
+  // Eintragungen des Tages (Behinderungen/Bedenken, Anordnungen, Bemerkungen)
+  ty = drawNotesSection(doc, ty + 18, notes);
 
   // Unterschriftenfelder am Ende des Dokuments
   drawSignatures(doc, ty + 14);

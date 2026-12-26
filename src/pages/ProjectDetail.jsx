@@ -280,8 +280,9 @@ function readBtDayOpen(projectId, date) {
   }
 }
 
-function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete }) {
+function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete, onEditNotes }) {
   const [open, setOpen] = useState(() => readBtDayOpen(projectId, day.date));
+  const hasNotes = Boolean(day.behinderungen || day.anordnungen || day.bemerkungen);
 
   function toggle() {
     setOpen((prev) => {
@@ -475,6 +476,35 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
               </table>
             </div>
           )}
+
+          <div className="bt-notes">
+            <div className="bt-notes-head">
+              <span className="bt-notes-title">Behinderungen, Anordnungen &amp; Bemerkungen</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEditNotes(day)}>
+                <Pencil size={14} /> {hasNotes ? 'Bearbeiten' : 'Eintragen'}
+              </button>
+            </div>
+            {hasNotes ? (
+              <dl className="bt-notes-list">
+                <div>
+                  <dt>Behinderungen / Bedenken</dt>
+                  <dd>{day.behinderungen || <span className="muted">–</span>}</dd>
+                </div>
+                <div>
+                  <dt>Anordnungen durch den Auftraggeber</dt>
+                  <dd>{day.anordnungen || <span className="muted">–</span>}</dd>
+                </div>
+                <div>
+                  <dt>Bemerkungen</dt>
+                  <dd>{day.bemerkungen || <span className="muted">–</span>}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="muted bt-notes-empty">
+                Noch keine Eintragungen zu Behinderungen/Bedenken, Anordnungen oder Bemerkungen.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -1005,6 +1035,71 @@ function lvPositionsForSelect(titles) {
     }
   }
   return out;
+}
+
+function BautagebuchNotizenModal({ projectId, day, onClose, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState(() => ({
+    behinderungen: day.behinderungen || '',
+    anordnungen: day.anordnungen || '',
+    bemerkungen: day.bemerkungen || '',
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (Object.values(form).some((v) => v.trim().length > 5000)) {
+      return setError('Eine Eintragung ist zu lang (max. 5.000 Zeichen).');
+    }
+    setBusy(true);
+    try {
+      await api('/bautagebuch/notes', {
+        method: 'PUT',
+        body: { project_id: projectId, date: day.date, ...form },
+      });
+      toast('Eintragungen wurden gespeichert.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Behinderungen, Anordnungen & Bemerkungen"
+      subtitle={fmtDateLong(day.date)}
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <Field label="Behinderungen / Bedenken" hint="z. B. Witterung, fehlende Zufahrt, Bedenken zur Ausführung">
+          <textarea rows={3} value={form.behinderungen} onChange={set('behinderungen')} placeholder="Beschreibung …" />
+        </Field>
+        <Field label="Anordnungen durch den Auftraggeber" hint="z. B. mündliche oder schriftliche Anweisungen">
+          <textarea rows={3} value={form.anordnungen} onChange={set('anordnungen')} placeholder="Beschreibung …" />
+        </Field>
+        <Field label="Bemerkungen" hint="z. B. Besprechungen, sonstige Hinweise">
+          <textarea rows={3} value={form.bemerkungen} onChange={set('bemerkungen')} placeholder="Beschreibung …" />
+        </Field>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : 'Eintragungen speichern'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSaved }) {
@@ -2054,6 +2149,7 @@ export default function ProjectDetail() {
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
   const [btModal, setBtModal] = useState(null);
+  const [btNotesModal, setBtNotesModal] = useState(null);
   const [btDeleting, setBtDeleting] = useState(null);
   const [btDeleteBusy, setBtDeleteBusy] = useState(false);
   const [btDeleteError, setBtDeleteError] = useState('');
@@ -2487,6 +2583,7 @@ export default function ProjectDetail() {
                   setBtDeleteError('');
                   setBtDeleting({ day, allocation });
                 }}
+                onEditNotes={(d) => setBtNotesModal(d)}
               />
             ))}
           </div>
@@ -3073,6 +3170,15 @@ export default function ProjectDetail() {
           allocation={btModal.allocation}
           lvTitles={lvTitles}
           onClose={() => setBtModal(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {btNotesModal && (
+        <BautagebuchNotizenModal
+          projectId={project.id}
+          day={btNotesModal}
+          onClose={() => setBtNotesModal(null)}
           onSaved={reload}
         />
       )}

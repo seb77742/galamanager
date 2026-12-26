@@ -15,10 +15,10 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **Zeitwert** nur für Admin/Bauleiter sichtbar; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
-| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
+| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; **Gerätezuordnung** zu einzelnen Einsätzen und **Kolonnen** aus mehreren Mitarbeitern und Geräten; Geräte und Kolonnen-Namen erscheinen auf den Karten; für Mitarbeiter schreibgeschützt |
@@ -35,7 +35,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
 | Geräte einem Projekt zuordnen (Geräteliste, inkl. Verbucht am & Einsatzzeit) | ✔ | ✔ | – (nur lesen) |
-| Zeitwert (€/h) der Geräte sehen | ✔ | ✔ | – |
+| Zeitwert (€/h) der Geräte sehen (Seite „Geräte“, Einsatzplanung) | ✔ | ✔ | – (in Projektdetails wird er niemandem angezeigt) |
 | Geräte in der Einsatzplanung zuordnen | ✔ | ✔ | – |
 | Kolonnen planen / ändern / entfernen | ✔ | ✔ | – |
 | Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
@@ -201,17 +201,19 @@ Die Oberfläche ist durchgängig deutsch.
   das Zeitwert-Feld entfällt im Formular („pauschal – ohne Zeitwert“), die Tabelle zeigt „pauschal“, und das Backend
   speichert für Kleingeräte immer `hourly_rate = NULL` (auch wenn ein Wert mitgeschickt wird).
   Suche und Art-Filter (Alle Arten / Gerät / Kleingerät). Pflege durch Admin/Bauleiter; Mitarbeiter: lesend.
-- **Zeitwert nur für Admin/Bauleiter:** Mitarbeiter sehen den Zeitwert (€/h) nicht – in der Geräteliste und in der
-  Projekt-Geräteliste wird die Spalte „Zeitwert“ für sie ausgeblendet. Auch das Backend liefert für Mitarbeiter in
-  `GET /api/devices`, `GET /api/project-devices` und in den Geräten der Einsatzplanung (`GET /api/planning`)
-  `hourly_rate: null`; das Formular zum Erfassen/Bearbeiten ist ohnehin nur für Admin/Bauleiter zugänglich.
-- **Geräteliste im Projekt:** Auf der Projektseite (Karte **„Geräteliste“** zwischen Materialliste und Lieferscheinen)
-  stehen alle dem Projekt zugeordneten Geräte mit **Art**, **Zeitwert** (bzw. „pauschal“, nur für Admin/Bauleiter),
-  **Verbucht am** (Datum der Zuordnung/Buchung), **Einsatzzeit** (Stunden auf der Baustelle, z. B. 8 h), Notiz und –
-  für Admin/Bauleiter – Aktionen (bearbeiten, entfernen). Über **„Gerät zuordnen“** wählt man ein Gerät aus der
-  Firmen-Geräteliste (bereits zugeordnete Geräte werden nicht erneut angeboten); **Verbucht am** ist mit heute
-  vorbelegt und lässt sich ändern, die **Einsatzzeit** (Std., optional, z. B. 8) und eine Notiz können gleich mit
-  erfasst und später über den Stift bearbeitet werden. Ein Gerät kann pro Projekt nur einmal vorkommen.
+- **Zeitwert nur für Admin/Bauleiter:** Mitarbeiter sehen den Zeitwert (€/h) nicht – auf der Seite „Geräte“ wird die
+  Spalte „Zeitwert“ für sie ausgeblendet. Auch das Backend liefert für Mitarbeiter in `GET /api/devices`,
+  `GET /api/project-devices` und in den Geräten der Einsatzplanung (`GET /api/planning`) `hourly_rate: null`; das
+  Formular zum Erfassen/Bearbeiten ist ohnehin nur für Admin/Bauleiter zugänglich.
+- **Geräteliste im Projekt (ohne Zeitwert):** Auf der Projektseite (Karte **„Geräteliste“** zwischen Materialliste und
+  Lieferscheinen) stehen alle dem Projekt zugeordneten Geräte mit **Art**, **ohne Zeitwert** (weder für
+  Admin/Bauleiter noch für Mitarbeiter – der Zeitwert erscheint nur auf der Seite „Geräte“ und in der
+  Einsatzplanung), **Verbucht am** (Datum der Zuordnung/Buchung), **Einsatzzeit** (Stunden auf der Baustelle, z. B.
+  8 h), Notiz und – für Admin/Bauleiter – Aktionen (bearbeiten, entfernen). Über **„Gerät zuordnen“** wählt man ein
+  Gerät aus der Firmen-Geräteliste (bereits zugeordnete Geräte werden nicht erneut angeboten; die Auswahl zeigt nur
+  Name und Art, keinen Zeitwert); **Verbucht am** ist mit heute vorbelegt und lässt sich ändern, die
+  **Einsatzzeit** (Std., optional, z. B. 8) und eine Notiz können gleich mit erfasst und später über den Stift
+  bearbeitet werden. Ein Gerät kann pro Projekt nur einmal vorkommen.
 - **Automatische Zuordnung über die Einsatzplanung:** Werden Geräte bei einem Einsatz oder einer Kolonne zugeordnet,
   erscheinen sie automatisch in der Geräteliste des jeweiligen Projekts – mit **Verbucht am = Datum des Einsatzes**
   (bei Kolonnen das Kolonnen-Datum) und leerer Einsatzzeit, die sich anschließend in der Projekt-Geräteliste pflegen

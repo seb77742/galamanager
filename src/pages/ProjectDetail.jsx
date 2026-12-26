@@ -23,7 +23,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
 import { fmtDate, fmtDateShort, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
-import { deviceSubtitle, fmtDeviceValue } from '../lib/devices.js';
+import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import {
   Avatar,
@@ -678,7 +678,7 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
           {isEdit ? (
             <Field label="Gerät">
               <input
-                value={`${assignment.device_name} (${deviceSubtitle(assignment)})`}
+                value={`${assignment.device_name} (${DEVICE_KIND_MAP[assignment.kind]?.label || assignment.kind})`}
                 disabled
                 aria-label="Gerät"
               />
@@ -689,7 +689,7 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
                 <option value="">Gerät wählen …</option>
                 {available.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name} · {deviceSubtitle(d)}
+                    {d.name} · {DEVICE_KIND_MAP[d.kind]?.label || d.kind}
                   </option>
                 ))}
               </select>
@@ -1117,7 +1117,7 @@ export default function ProjectDetail() {
             <p>
               {projectDevices.length} {projectDevices.length === 1 ? 'Gerät' : 'Geräte'} für dieses Projekt
               {smallDeviceCount > 0
-                ? ` · davon ${smallDeviceCount} ${smallDeviceCount === 1 ? 'Kleingerät' : 'Kleingeräte'} (pauschal)`
+                ? ` · davon ${smallDeviceCount} ${smallDeviceCount === 1 ? 'Kleingerät' : 'Kleingeräte'}`
                 : ''}
             </p>
           </div>
@@ -1147,7 +1147,6 @@ export default function ProjectDetail() {
                 <tr>
                   <th>Gerät</th>
                   <th>Art</th>
-                  {canPlan && <th className="num">Zeitwert</th>}
                   <th>Verbucht am</th>
                   <th className="num">Einsatzzeit</th>
                   <th>Notiz</th>
@@ -1163,17 +1162,6 @@ export default function ProjectDetail() {
                     <td>
                       <DeviceKindBadge kind={d.kind} />
                     </td>
-                    {canPlan && (
-                      <td className="num nowrap">
-                        {d.kind === 'kleingeraet' ? (
-                          <span className="muted">pauschal</span>
-                        ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
-                          <strong>{fmtDeviceValue(d)}</strong>
-                        ) : (
-                          <span className="muted">–</span>
-                        )}
-                      </td>
-                    )}
                     <td className="nowrap">{fmtDate(d.booked_on)}</td>
                     <td className="num nowrap">
                       {d.hours !== null && d.hours !== undefined ? (

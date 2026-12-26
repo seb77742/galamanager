@@ -153,6 +153,22 @@ function isPdfNote(note) {
   return note?.mime_type === 'application/pdf' || /\.pdf$/i.test(String(note?.filename || ''));
 }
 
+// GPS-Koordinaten eines Bildes als lesbarer Text (z. B. „52,120094° N · 9,351578° O“); null wenn keine vorhanden
+function fmtGps(file) {
+  if (file?.latitude === null || file?.latitude === undefined || file?.longitude === null || file?.longitude === undefined) {
+    return null;
+  }
+  const lat = Number(file.latitude);
+  const lon = Number(file.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const fmt = (v) => Math.abs(v).toLocaleString('de-DE', { minimumFractionDigits: 5, maximumFractionDigits: 6 });
+  return `${fmt(lat)}° ${lat >= 0 ? 'N' : 'S'} · ${fmt(lon)}° ${lon >= 0 ? 'O' : 'W'}`;
+}
+
+function gpsMapUrl(file) {
+  return `https://www.openstreetmap.org/?mlat=${file.latitude}&mlon=${file.longitude}#map=17/${file.latitude}/${file.longitude}`;
+}
+
 const ORIGIN_META = {
   vom_lager: { label: 'Vom Lager', tone: 'blue' },
   zum_lager: { label: 'Zum Lager', tone: 'amber' },
@@ -1810,6 +1826,7 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
         <p className="field-hint">
           {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB. „Foto aufnehmen“ öffnet auf dem
           Smartphone direkt die Kamera.
+          {isBild ? ' GPS-Daten (Standort) in der Bilddatei werden automatisch mitgespeichert.' : ''}
         </p>
         {file && (
           <div className="dn-picked">
@@ -1883,6 +1900,16 @@ function ProjectFileViewer({ file, canDelete, onClose, onDelete }) {
         <div className="dn-viewer-pdf-actions">
           <a className="btn btn-sm btn-ghost" href={fileUrl} target="_blank" rel="noreferrer">
             <FileText size={14} /> PDF in neuem Tab öffnen
+          </a>
+        </div>
+      )}
+      {fmtGps(file) && (
+        <div className="dn-geo">
+          <span className="dn-geo-text">
+            <MapPin size={14} /> GPS: {fmtGps(file)}
+          </span>
+          <a className="btn btn-sm btn-ghost" href={gpsMapUrl(file)} target="_blank" rel="noreferrer">
+            <MapPin size={14} /> Auf Karte anzeigen
           </a>
         </div>
       )}
@@ -3082,26 +3109,34 @@ export default function ProjectDetail() {
           />
         ) : (
           <div className="dn-grid">
-            {projectImages.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className="dn-tile"
-                onClick={() => setFileViewer(f)}
-                title="Bild ansehen"
-              >
-                <span className="dn-thumb">
-                  <img src={`/api/project-files/${f.id}/file`} alt={f.title || f.filename} loading="lazy" />
-                </span>
-                <span className="dn-tile-body">
-                  <strong>{f.title || f.filename}</strong>
-                  <span className="cell-sub">
-                    {fmtDateTime(f.created_at)}
-                    {f.created_by_name ? ` · ${f.created_by_name}` : ''}
+            {projectImages.map((f) => {
+              const gps = fmtGps(f);
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="dn-tile"
+                  onClick={() => setFileViewer(f)}
+                  title="Bild ansehen"
+                >
+                  <span className="dn-thumb">
+                    <img src={`/api/project-files/${f.id}/file`} alt={f.title || f.filename} loading="lazy" />
                   </span>
-                </span>
-              </button>
-            ))}
+                  <span className="dn-tile-body">
+                    <strong>{f.title || f.filename}</strong>
+                    {gps && (
+                      <span className="cell-sub dn-gps" title={`GPS-Standort: ${gps}`}>
+                        <MapPin size={12} /> {gps}
+                      </span>
+                    )}
+                    <span className="cell-sub">
+                      {fmtDateTime(f.created_at)}
+                      {f.created_by_name ? ` · ${f.created_by_name}` : ''}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </CollapsibleCard>

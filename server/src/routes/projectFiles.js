@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import exifr from 'exifr';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { HttpError, clean } from '../utils.js';
@@ -21,12 +22,26 @@ const MIME_EXT = {
 
 const FILE_SELECT = `
   SELECT f.id, f.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
-         f.kind, f.title, f.note, f.filename, f.mime_type, f.size_bytes, f.created_by,
-         u.name AS created_by_name, f.created_at
+         f.kind, f.title, f.note, f.filename, f.mime_type, f.size_bytes, f.latitude, f.longitude,
+         f.created_by, u.name AS created_by_name, f.created_at
     FROM project_files f
     JOIN projects p ON p.id = f.project_id
     LEFT JOIN users u ON u.id = f.created_by
 `;
+
+// GPS-Koordinaten aus den EXIF-Daten eines Bildes lesen (z. B. Smartphone-Fotos); sonst null
+async function readImageGps(buf) {
+  try {
+    const gps = await exifr.gps(buf);
+    const lat = gps?.latitude;
+    const lon = gps?.longitude;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { latitude: null, longitude: null };
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return { latitude: null, longitude: null };
+    return { latitude: Number(lat.toFixed(6)), longitude: Number(lon.toFixed(6)) };
+  } catch {
+    return { latitude: null, longitude: null };
+  }
+}
 
 // Dateien eines Projekts (optional gefiltert nach kind=bild|aufmass), ohne Dateiinhalt
 router.get('/', async (req, res) => {
@@ -60,6 +75,8 @@ router.post('/', async (req, res) => {
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
   const { buf, mime } = kind === 'bild' ? decodeImageBase64(body.data_base64) : decodeDeliveryNoteFileBase64(body.data_base64);
+  // GPS-Daten (Standort) aus den EXIF-Daten nur bei „Bilder“-Uploads übernehmen
+  const { latitude, longitude } = kind === 'bild' ? await readImageGps(buf) : { latitude: null, longitude: null };
 
   const title = clean(body.title);
   const note = clean(body.note);
@@ -67,9 +84,9 @@ router.post('/', async (req, res) => {
   const filename = (clean(body.filename) || fallback).slice(0, 200);
 
   const { rows } = await pool.query(
-    `INSERT INTO project_files (project_id, kind, title, note, filename, mime_type, size_bytes, data, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-    [projectId, kind, title, note, filename, mime, buf.length, buf, req.user.id]
+    `INSERT INTO project_files (project_id, kind, title, note, filename, mime_type, size_bytes, data, latitude, longitude, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    [projectId, kind, title, note, filename, mime, buf.length, buf, latitude, longitude, req.user.id]
   );
   const created = await pool.query(`${FILE_SELECT} WHERE f.id = $1`, [rows[0].id]);
   res.status(201).json({ file: created.rows[0] });

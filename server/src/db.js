@@ -374,10 +374,15 @@ CREATE TABLE IF NOT EXISTS project_files (
   mime_type TEXT NOT NULL,
   size_bytes INTEGER NOT NULL,
   data BYTEA NOT NULL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_project_files_project_kind ON project_files(project_id, kind);
+-- Nachrüstung: GPS-Koordinaten aus den EXIF-Daten aufgenommener Bilder (nur „Bilder“)
+ALTER TABLE project_files ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE project_files ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 
 -- Bautagebuch-Prüfung/Genehmigung je Tag (Bauleiter/Admin); kein Eintrag = noch ungeprüft (offen)
 CREATE TABLE IF NOT EXISTS bautagebuch_reviews (

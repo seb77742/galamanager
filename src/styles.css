@@ -4423,3 +4423,35 @@ button.plan-item:hover {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---------- Bilder: GPS-Standort ---------- */
+
+.dn-gps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0369a1;
+}
+
+.dn-geo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.dn-geo-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #0369a1;
+  font-weight: 600;
+}

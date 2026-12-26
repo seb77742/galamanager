@@ -161,6 +161,11 @@ Die Oberfläche ist durchgängig deutsch.
 - **Bilder:** Über **„Bild hinzufügen“** kann man ein Bild **auswählen** (Datei-Upload) oder **„Foto aufnehmen“** –
   auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Erlaubt sind **JPG, PNG und WebP bis
   15 MB** (Dateisignatur wird geprüft); PDFs sind hier nicht erlaubt.
+- **GPS-Daten bei Bildern:** Enthält eine hochgeladene/aufgenommene Bilddatei EXIF-GPS-Koordinaten (typisch für
+  Smartphone-Fotos mit aktiviertem Standort), liest das Backend diese aus und speichert sie in
+  `project_files.latitude`/`longitude` (auf 6 Nachkommastellen, nur gültige Werte −90…90 / −180…180; sonst leer). Die
+  Koordinaten erscheinen als Standortzeile auf der Bild-Kachel (z. B. „52,120094° N · 9,351578° O“) und in der großen
+  Ansicht mit **„Auf Karte anzeigen“** (OpenStreetMap-Link). Bei Aufmaßen werden keine GPS-Daten übernommen.
 - **Aufmaße:** Über **„Aufmaß hinzufügen“** ebenfalls per Datei-Upload oder Kamera-Foto; **zusätzlich sind
   PDF-Dateien erlaubt** (JPG/PNG/WebP/PDF, max. 15 MB, Signaturprüfung). PDF-Aufmaße erscheinen als Kachel mit
   Dokument-Symbol und „PDF“-Badge und werden in einer eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“
@@ -745,8 +750,8 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
-| `GET /project-files?project_id&kind` | Bilder (`kind=bild`) bzw. Aufmaße (`kind=aufmass`) eines Projekts als Metadaten (ohne Dateiinhalt); ohne `kind` alle Dateien des Projekts | angemeldet |
-| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64 }` – bei `bild` nur JPG/PNG/WebP, bei `aufmass` zusätzlich PDF, max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
+| `GET /project-files?project_id&kind` | Bilder (`kind=bild`) bzw. Aufmaße (`kind=aufmass`) eines Projekts als Metadaten (ohne Dateiinhalt), inkl. `latitude`/`longitude` (aus EXIF, bei Bildern; sonst `null`); ohne `kind` alle Dateien des Projekts | angemeldet |
+| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64 }` – bei `bild` nur JPG/PNG/WebP (EXIF-GPS wird automatisch als `latitude`/`longitude` übernommen), bei `aufmass` zusätzlich PDF, max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
 | `GET /project-files/:id/file` | Datei eines Bilds/Aufmaßes ausliefern (Bild mit seinem MIME-Typ, PDF mit `application/pdf` und `Content-Disposition: inline`) | angemeldet |
 | `DELETE /project-files/:id` | Bild/Aufmaß löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene) |
 | `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |
@@ -773,7 +778,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `bautagebuch_notes`, `bautagebuch_reviews`, `project_files`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `bautagebuch_notes`, `bautagebuch_reviews`, `project_files`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `project_files.latitude`, `project_files.longitude`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

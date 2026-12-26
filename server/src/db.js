@@ -201,6 +201,8 @@ CREATE TABLE IF NOT EXISTS stock_items (
   note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Nachrüstung: Material mit Art „zum Lager“ wird dem Lagermaterial zugerechnet (Verweis auf den Lagerartikel)
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_item_id INTEGER REFERENCES stock_items(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS delivery_note_items (
   id SERIAL PRIMARY KEY,

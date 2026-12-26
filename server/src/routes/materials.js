@@ -9,9 +9,9 @@ router.use(requireAuth);
 
 // Art/Herkunft des Materials:
 // - vom_lager:  Material kommt aus dem eigenen Lager
-// - zum_lager:  Material geht ins Lager (z. B. zur Entsorgung)
+// - zum_lager:  Material geht ins Lager (z. B. zur Entsorgung) → wird dem Lagermaterial zugerechnet
 // - lieferant:  Material wurde von einem Lieferanten direkt vor Ort angeliefert (mit Lieferschein)
-export const MATERIAL_ORIGINS = ['vom_lager', 'zum_lager', 'lieferant'];
+const MATERIAL_ORIGINS = ['vom_lager', 'zum_lager', 'lieferant'];
 
 const MATERIAL_SELECT = `
   SELECT m.id, m.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
@@ -64,6 +64,42 @@ async function insertDeliveryNote(client, { projectId, materialId, materialName,
   );
 }
 
+/** Passenden Lagerartikel finden: bevorzugt die bisher verknüpfte ID (wenn Name/Einheit gleich), sonst gleicher Name + Einheit. */
+async function findStockItem(client, data, preferStockItemId = null) {
+  if (preferStockItemId) {
+    const pre = await client.query(
+      'SELECT id FROM stock_items WHERE id = $1 AND lower(name) = lower($2) AND unit = $3',
+      [preferStockItemId, data.name, data.unit]
+    );
+    if (pre.rows[0]) return pre.rows[0].id;
+  }
+  const found = await client.query(
+    'SELECT id FROM stock_items WHERE lower(name) = lower($1) AND unit = $2 ORDER BY id LIMIT 1',
+    [data.name, data.unit]
+  );
+  return found.rows[0]?.id || null;
+}
+
+/** Lagermaterial um eine Menge erhöhen; legt den Artikel bei Bedarf neu an. Gibt die Lagerartikel-ID zurück. */
+async function addToStock(client, data, stockItemId = null) {
+  let stockId = stockItemId || (await findStockItem(client, data, null));
+  if (stockId) {
+    await client.query('UPDATE stock_items SET stock = stock + $1 WHERE id = $2', [data.quantity, stockId]);
+    return stockId;
+  }
+  const ins = await client.query(
+    'INSERT INTO stock_items (name, unit, stock, note) VALUES ($1,$2,$3,$4) RETURNING id',
+    [data.name, data.unit, data.quantity, data.note]
+  );
+  return ins.rows[0].id;
+}
+
+/** Zuvor zugerechnete Lagermenge wieder abziehen (nie unter 0). */
+async function removeFromStock(client, stockItemId, quantity) {
+  if (!stockItemId) return;
+  await client.query('UPDATE stock_items SET stock = GREATEST(0, stock - $1) WHERE id = $2', [quantity, stockItemId]);
+}
+
 // Materialliste (alle Projekte oder gefiltert nach project_id)
 router.get('/', async (req, res) => {
   const params = [];
@@ -98,6 +134,12 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
       [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, req.user.id]
     );
     materialId = ins.rows[0].id;
+
+    // Art „zum Lager“: dem Lagermaterial hinzufügen (Bestand aufstocken oder Artikel neu anlegen)
+    if (data.origin === 'zum_lager') {
+      const stockId = await addToStock(client, data);
+      await client.query('UPDATE materials SET stock_item_id = $1 WHERE id = $2', [stockId, materialId]);
+    }
     if (image) {
       await insertDeliveryNote(client, {
         projectId: data.project_id,
@@ -121,8 +163,10 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
 
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
-  const existing = await pool.query('SELECT id FROM materials WHERE id = $1', [id]);
-  if (!existing.rows[0]) throw new HttpError(404, 'Material nicht gefunden.');
+  const existing = (
+    await pool.query('SELECT id, origin, quantity, stock_item_id FROM materials WHERE id = $1', [id])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Material nicht gefunden.');
 
   const body = req.body || {};
   const data = parseMaterialBody(body);
@@ -133,10 +177,32 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    const oldStockItemId = existing.origin === 'zum_lager' ? existing.stock_item_id : null;
+    let stockItemId = null;
+
+    if (data.origin === 'zum_lager') {
+      const target = await findStockItem(client, data, oldStockItemId);
+      if (oldStockItemId && target === oldStockItemId) {
+        // Gleicher Lagerartikel: nur die Differenz buchen
+        const delta = round2(data.quantity - existing.quantity);
+        if (delta > 0) await client.query('UPDATE stock_items SET stock = stock + $1 WHERE id = $2', [delta, target]);
+        else if (delta < 0) await removeFromStock(client, target, -delta);
+        stockItemId = target;
+      } else {
+        if (oldStockItemId) await removeFromStock(client, oldStockItemId, existing.quantity);
+        stockItemId = await addToStock(client, data, target);
+      }
+    } else if (oldStockItemId) {
+      // Nicht mehr „zum Lager“: bisherige Zurechnung zurücknehmen
+      await removeFromStock(client, oldStockItemId, existing.quantity);
+    }
+
     await client.query(
-      `UPDATE materials SET project_id=$1, name=$2, quantity=$3, unit=$4, origin=$5, note=$6 WHERE id=$7`,
-      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, id]
+      `UPDATE materials SET project_id=$1, name=$2, quantity=$3, unit=$4, origin=$5, note=$6, stock_item_id=$7 WHERE id=$8`,
+      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, stockItemId, id]
     );
+
     if (image) {
       // Ein neues Lieferschein-Bild ersetzt die Zuordnung bisheriger Lieferscheine (die Dokumente bleiben in der Projektliste)
       await client.query('UPDATE delivery_notes SET material_id = NULL WHERE material_id = $1', [id]);
@@ -161,8 +227,26 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
 });
 
 router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM materials WHERE id = $1', [Number(req.params.id)]);
-  if (!rowCount) throw new HttpError(404, 'Material nicht gefunden.');
+  const id = Number(req.params.id);
+  const existing = (
+    await pool.query('SELECT id, origin, quantity, stock_item_id FROM materials WHERE id = $1', [id])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Material nicht gefunden.');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (existing.origin === 'zum_lager' && existing.stock_item_id) {
+      await removeFromStock(client, existing.stock_item_id, existing.quantity);
+    }
+    await client.query('DELETE FROM materials WHERE id = $1', [id]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   res.json({ ok: true });
 });
 

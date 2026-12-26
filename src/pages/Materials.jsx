@@ -176,7 +176,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
               form.origin === 'vom_lager'
                 ? 'Material kommt aus dem eigenen Lager.'
                 : form.origin === 'zum_lager'
-                  ? 'Material geht ins Lager, z. B. zur Entsorgung.'
+                  ? 'Material geht ins Lager, z. B. zur Entsorgung – wird beim Speichern dem Lagermaterial hinzugefügt.'
                   : 'Material wurde von einem Lieferanten direkt vor Ort angeliefert – Lieferschein unten hinterlegen.'
             }
           >
@@ -348,9 +348,11 @@ export default function Materials() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
+  const [tab, setTab] = useState('material');
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState(() => searchParams.get('project') || '');
   const [originFilter, setOriginFilter] = useState('');
+  const [stockSearch, setStockSearch] = useState('');
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -402,6 +404,12 @@ export default function Materials() {
     });
   }, [materials, search, projectFilter, originFilter]);
 
+  const filteredStock = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    if (!q) return stockItems;
+    return stockItems.filter((s) => [s.name, s.note, s.unit].some((v) => (v || '').toLowerCase().includes(q)));
+  }, [stockItems, stockSearch]);
+
   const hasFilter = Boolean(search.trim() || projectFilter || originFilter);
 
   function resetFilters() {
@@ -446,6 +454,36 @@ export default function Materials() {
 
   return (
     <div className="page">
+      <div className="view-switch" role="group" aria-label="Bereich wählen">
+        <button
+          type="button"
+          className={`view-switch-btn ${tab === 'material' ? 'is-active' : ''}`}
+          aria-pressed={tab === 'material'}
+          onClick={() => setTab('material')}
+        >
+          Material
+        </button>
+        <button
+          type="button"
+          className={`view-switch-btn ${tab === 'lager' ? 'is-active' : ''}`}
+          aria-pressed={tab === 'lager'}
+          onClick={() => setTab('lager')}
+        >
+          Lagermaterial
+        </button>
+      </div>
+
+      {error && (
+        <div className="alert alert-error alert-row">
+          <span>Material konnte nicht geladen werden: {error}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={retry}>
+            <RefreshCw size={15} /> Erneut versuchen
+          </button>
+        </div>
+      )}
+
+      {tab === 'material' ? (
+        <>
       <div className="page-toolbar">
         <div className="search-box">
           <Search size={17} />
@@ -492,15 +530,6 @@ export default function Materials() {
           </button>
         )}
       </div>
-
-      {error && (
-        <div className="alert alert-error alert-row">
-          <span>Material konnte nicht geladen werden: {error}</span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={retry}>
-            <RefreshCw size={15} /> Erneut versuchen
-          </button>
-        </div>
-      )}
 
       <div className="card">
         {filtered.length === 0 ? (
@@ -606,6 +635,27 @@ export default function Materials() {
           </div>
         )}
       </div>
+        </>
+      ) : (
+        <>
+      <div className="page-toolbar">
+        <div className="search-box">
+          <Search size={17} />
+          <input
+            value={stockSearch}
+            onChange={(e) => setStockSearch(e.target.value)}
+            placeholder="Lagermaterial suchen …"
+            aria-label="Lagermaterial durchsuchen"
+          />
+        </div>
+        <span className="toolbar-count">{filteredStock.length} Artikel</span>
+        <div className="spacer" />
+        {canPlan && (
+          <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
+            <Plus size={17} /> Lagermaterial erfassen
+          </button>
+        )}
+      </div>
 
       <div className="card">
         <div className="card-head card-head-wrap">
@@ -616,23 +666,28 @@ export default function Materials() {
               Projektseite Lieferscheine erstellen.
             </p>
           </div>
-          {canPlan && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModal({ item: null })}>
-              <Plus size={15} /> Lagermaterial erfassen
-            </button>
-          )}
         </div>
-        {stockItems.length === 0 ? (
+        {filteredStock.length === 0 ? (
           <EmptyState
             icon={Package}
-            title="Noch kein Lagermaterial erfasst"
-            text="Erfasse das Material auf Lager (Bezeichnung, Bestand, Einheit)."
+            title={stockItems.length === 0 ? 'Noch kein Lagermaterial erfasst' : 'Keine Lagermaterialien gefunden'}
+            text={
+              stockItems.length === 0
+                ? 'Erfasse das Material auf Lager (Bezeichnung, Bestand, Einheit).'
+                : 'Passe die Suche an, um andere Artikel zu sehen.'
+            }
             action={
-              canPlan ? (
-                <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
-                  <Plus size={17} /> Lagermaterial erfassen
+              stockItems.length === 0 ? (
+                canPlan ? (
+                  <button type="button" className="btn btn-primary" onClick={() => setStockModal({ item: null })}>
+                    <Plus size={17} /> Lagermaterial erfassen
+                  </button>
+                ) : null
+              ) : (
+                <button type="button" className="btn btn-ghost" onClick={() => setStockSearch('')}>
+                  <FilterX size={16} /> Suche zurücksetzen
                 </button>
-              ) : null
+              )
             }
           />
         ) : (
@@ -648,7 +703,7 @@ export default function Materials() {
                 </tr>
               </thead>
               <tbody>
-                {stockItems.map((s) => (
+                {filteredStock.map((s) => (
                   <tr key={s.id}>
                     <td>
                       <span className="cell-activity">{s.name}</span>
@@ -690,6 +745,8 @@ export default function Materials() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {modal && (
         <MaterialFormModal
@@ -718,6 +775,9 @@ export default function Materials() {
             Soll <strong>„{deleting.name}“</strong> ({fmtNum(deleting.quantity, 2)} {deleting.unit}) aus der Materialliste von{' '}
             <strong>{deleting.project_name}</strong> wirklich gelöscht werden?
           </p>
+          {deleting.origin === 'zum_lager' && (
+            <p className="muted">Die dem Lagermaterial zugerechnete Menge wird wieder abgezogen.</p>
+          )}
           {deleting.delivery_note_id && (
             <p className="muted">Der hinterlegte Lieferschein bleibt in der Lieferscheinliste des Projekts erhalten.</p>
           )}

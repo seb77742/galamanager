@@ -16,7 +16,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
 | **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art und ggf. hinterlegtem Lieferschein), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
-| **Material** (Hauptseite in der Navigation) | Eine Seite mit zwei Listen: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – und Notiz; Suche, Projekt- und Art-Filter) und darunter **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz); erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
+| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – und Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; für Mitarbeiter schreibgeschützt |
@@ -136,9 +136,9 @@ Die Oberfläche ist durchgängig deutsch.
 
 **Lagermaterial & eigene Lieferscheine (PDF)**
 
-- Die Seite **„Material“** hat keinen Tab-Wechsel mehr: oben steht die Materialliste der Projekte, darunter der Bereich
-  **Lagermaterial** (Firmenlager) mit Artikeln (Bezeichnung, **Bestand**, Einheit, Notiz) – Pflege durch
-  Admin/Bauleiter (Mitarbeiter: lesend).
+- Die Seite **„Material“** hat den Umschalter **„Material“ | „Lagermaterial“**: unter „Material“ stehen die
+  Materialpositionen der Projekte (Suche, Projekt- und Art-Filter), unter **„Lagermaterial“** das Firmenlager
+  (Bezeichnung, **Bestand**, Einheit, Notiz) mit eigener Suche. Pflege durch Admin/Bauleiter (Mitarbeiter: lesend).
 - Jede Materialposition hat eine **Art**: **Vom Lager** (Material kommt aus dem eigenen Lager), **Zum Lager** (Material
   geht ins Lager, z. B. zur Entsorgung) oder **Lieferant (vor Ort)** (vom Lieferanten direkt auf der Baustelle
   angeliefert). Bei „Lieferant“ kann im Formular ein **Lieferschein** als Bild hinterlegt werden (Bild auswählen oder
@@ -146,8 +146,14 @@ Die Oberfläche ist durchgängig deutsch.
   erscheint zusätzlich in der Lieferscheinliste der Projektseite; in der Materialliste (Seite „Material“ und
   Projektseite) steht dann „Lieferschein: Ansehen“. Ein neues Bild beim Bearbeiten ersetzt die Zuordnung (das alte
   Dokument bleibt in der Projekt-Lieferscheinliste), beim Löschen des Materials bleibt der Lieferschein erhalten.
-  Die Art steuert den Lagerbestand nicht automatisch (Bestandsbuchungen laufen über „Lieferschein aus Lager
-  erstellen“ auf der Projektseite).
+- **Art „Zum Lager“ → Lagermaterial:** Wird ein Material mit Art „Zum Lager“ angelegt, wird es dem Lagermaterial
+  zugerechnet: Gibt es dort bereits einen Artikel mit gleicher Bezeichnung und Einheit, wird dessen Bestand um die
+  Menge erhöht; sonst wird ein neuer Lagerartikel mit diesem Bestand angelegt. Beim Bearbeiten wird die Differenz
+  gebucht (Menge/Name/Einheit/Art) und beim Löschen des Materials die zugerechnete Menge wieder abgezogen (nie unter
+  0). Bestehende Lagermaterial-Artikel werden dabei nicht verändert, außer sie passen (Name + Einheit). Material mit
+  Art „Vom Lager“ oder „Lieferant“ lässt den Lagerbestand unverändert. Hinweis: „Zum Lager“-Einträge, die vor dieser
+  Funktion angelegt wurden, werden nicht rückwirkend übertragen – einmal bearbeiten und speichern übernimmt sie.
+  (Bestandsabgänge aus Lagermaterial laufen weiterhin über „Lieferschein aus Lager erstellen“ auf der Projektseite.)
 - Auf der Projektseite können Admin/Bauleiter über **„Aus Lager erstellen“** einen eigenen Lieferschein erstellen:
   beliebig viele Positionen aus dem Lagermaterial mit Menge wählen (gleiche Artikel werden zusammengefasst),
   optional Bezeichnung, Notiz und **Empfänger** (mit Kunde/Adresse des Projekts vorbelegt).
@@ -389,7 +395,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
 | `GET /materials?project_id` | Materialliste inkl. Art (`origin`) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
-| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`) | Admin, Bauleiter |
+| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit }` | Admin, Bauleiter |

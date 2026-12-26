@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, isValidDate, round2 } from '../utils.js';
 
 const router = Router();
@@ -126,6 +126,43 @@ async function parseAllocationBody(body, excludeId = null) {
   return { project_id, date, kind, lv_item_id, position_no, position_title, description, hours, is_rapport };
 }
 
+// Prüfung/Genehmigung je Tag (nur Bauleiter/Admin); genehmigte Tage sind gegen Änderungen gesperrt
+const REVIEW_MAX_NOTE = 2000;
+
+async function getDayReview(projectId, date) {
+  const { rows } = await pool.query(
+    `SELECT r.status, r.review_note, r.reviewed_at, u.name AS reviewed_by_name
+       FROM bautagebuch_reviews r
+       LEFT JOIN users u ON u.id = r.reviewed_by
+      WHERE r.project_id = $1 AND r.date = $2`,
+    [projectId, date]
+  );
+  const row = rows[0];
+  if (!row) return { status: 'offen', review_note: null, reviewed_by_name: null, reviewed_at: null };
+  return row;
+}
+
+async function assertDayEditable(projectId, date) {
+  const { rows } = await pool.query(
+    'SELECT status FROM bautagebuch_reviews WHERE project_id = $1 AND date = $2',
+    [projectId, date]
+  );
+  if (rows[0]?.status === 'genehmigt') {
+    throw new HttpError(
+      409,
+      'Dieser Bautagebuch-Tag ist genehmigt und gesperrt. Bitte zuerst die Genehmigung zurücknehmen.'
+    );
+  }
+}
+
+// Wird ein abgelehnter Tag geändert, gilt er wieder als ungeprüft (offen)
+async function resetRejectedReview(projectId, date) {
+  await pool.query(
+    `DELETE FROM bautagebuch_reviews WHERE project_id = $1 AND date = $2 AND status = 'abgelehnt'`,
+    [projectId, date]
+  );
+}
+
 // Bautagebuch eines Projekts: Tage mit erfassten Zeiten (alle Mitarbeiter) + Zuordnungen
 router.get('/', async (req, res) => {
   const projectId = Number(req.query.project_id);
@@ -194,6 +231,19 @@ router.get('/', async (req, res) => {
   ).rows;
   const notesByDate = new Map(notesRows.map((n) => [n.date, n]));
 
+  // Prüfung/Genehmigung je Tag
+  const reviewRows = (
+    await pool.query(
+      `SELECT to_char(r.date, 'YYYY-MM-DD') AS date, r.status, r.review_note, r.reviewed_at,
+              u.name AS reviewed_by_name
+         FROM bautagebuch_reviews r
+         LEFT JOIN users u ON u.id = r.reviewed_by
+        WHERE r.project_id = $1`,
+      [projectId]
+    )
+  ).rows;
+  const reviewByDate = new Map(reviewRows.map((r) => [r.date, r]));
+
   const days = new Map();
   const ensureDay = (date) => {
     if (!days.has(date)) days.set(date, { date, entries: [], allocations: [] });
@@ -215,6 +265,7 @@ router.get('/', async (req, res) => {
       const rapport_materials = rapportMaterials.get(d.date) || 0;
       const rapport_devices = rapportDevices.get(d.date) || 0;
       const note = notesByDate.get(d.date) || null;
+      const review = reviewByDate.get(d.date) || null;
       return {
         date: d.date,
         recorded_hours,
@@ -227,6 +278,10 @@ router.get('/', async (req, res) => {
         bemerkungen: note?.bemerkungen ?? null,
         notes_updated_by_name: note?.updated_by_name ?? null,
         notes_updated_at: note?.updated_at ?? null,
+        review_status: review?.status || 'offen',
+        review_note: review?.review_note ?? null,
+        reviewed_by_name: review?.reviewed_by_name ?? null,
+        reviewed_at: review?.reviewed_at ?? null,
         // Für den Rapport-PDF-Button: nur wenn es an diesem Tag Rapportstunden, Rapport-Material oder Rapport-Geräte gibt
         has_rapport: rapport_hours > 0 || rapport_materials > 0 || rapport_devices > 0,
         open_hours,
@@ -242,6 +297,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   const data = await parseAllocationBody(req.body || {});
+  await assertDayEditable(data.project_id, data.date);
   const { rows } = await pool.query(
     `INSERT INTO bautagebuch (project_id, date, kind, lv_item_id, position_no, position_title, description, hours, is_rapport, created_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
@@ -258,6 +314,7 @@ router.post('/', async (req, res) => {
       req.user.id,
     ]
   );
+  await resetRejectedReview(data.project_id, data.date);
   res.status(201).json({ item: await fetchAllocation(rows[0].id) });
 });
 
@@ -274,6 +331,7 @@ router.put('/notes', async (req, res) => {
   if (!isValidDate(date)) throw new HttpError(400, 'Bitte ein gültiges Datum angeben.');
   const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  await assertDayEditable(projectId, date);
 
   const values = {};
   for (const field of NOTE_FIELDS) {
@@ -298,15 +356,57 @@ router.put('/notes', async (req, res) => {
   );
   const updatedByName =
     (await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id])).rows[0]?.name || null;
+  await resetRejectedReview(projectId, date);
   res.json({ notes: { project_id: projectId, ...rows[0], updated_by_name: updatedByName } });
+});
+
+// Bautagebuch-Tag prüfen und genehmigen bzw. ablehnen oder auf „offen“ zurücksetzen (nur Admin/Bauleiter)
+router.post('/review', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const body = req.body || {};
+  const projectId = Number(body.project_id);
+  const date = clean(body.date);
+  const decision = clean(body.decision);
+  if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (!isValidDate(date)) throw new HttpError(400, 'Bitte ein gültiges Datum angeben.');
+  if (!['genehmigt', 'abgelehnt', 'offen'].includes(decision)) {
+    throw new HttpError(400, 'Bitte decision (genehmigt, abgelehnt oder offen) angeben.');
+  }
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  if (decision === 'offen') {
+    await pool.query('DELETE FROM bautagebuch_reviews WHERE project_id = $1 AND date = $2', [projectId, date]);
+  } else {
+    const note = clean(body.review_note);
+    if (note && note.length > REVIEW_MAX_NOTE) {
+      throw new HttpError(400, `Der Prüfvermerk ist zu lang (max. ${REVIEW_MAX_NOTE} Zeichen).`);
+    }
+    await pool.query(
+      `INSERT INTO bautagebuch_reviews (project_id, date, status, review_note, reviewed_by, reviewed_at)
+       VALUES ($1,$2,$3,$4,$5, now())
+       ON CONFLICT (project_id, date) DO UPDATE
+          SET status = EXCLUDED.status, review_note = EXCLUDED.review_note,
+              reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now()`,
+      [projectId, date, decision, note, req.user.id]
+    );
+  }
+  const review = await getDayReview(projectId, date);
+  res.json({ review: { project_id: projectId, date, ...review } });
 });
 
 router.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const existing = await pool.query('SELECT id FROM bautagebuch WHERE id = $1', [id]);
+  const existing = await pool.query(
+    `SELECT id, project_id, to_char(date, 'YYYY-MM-DD') AS date FROM bautagebuch WHERE id = $1`,
+    [id]
+  );
   if (!existing.rows[0]) throw new HttpError(404, 'Zuordnung nicht gefunden.');
+  const old = existing.rows[0];
 
   const data = await parseAllocationBody(req.body || {}, id);
+  await assertDayEditable(old.project_id, old.date);
+  const moved = old.project_id !== data.project_id || old.date !== data.date;
+  if (moved) await assertDayEditable(data.project_id, data.date);
   await pool.query(
     `UPDATE bautagebuch
         SET project_id = $1, date = $2, kind = $3, lv_item_id = $4, position_no = $5, position_title = $6,
@@ -325,12 +425,22 @@ router.put('/:id', async (req, res) => {
       id,
     ]
   );
+  await resetRejectedReview(old.project_id, old.date);
+  if (moved) await resetRejectedReview(data.project_id, data.date);
   res.json({ item: await fetchAllocation(id) });
 });
 
 router.delete('/:id', async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM bautagebuch WHERE id = $1', [Number(req.params.id)]);
-  if (!rowCount) throw new HttpError(404, 'Zuordnung nicht gefunden.');
+  const id = Number(req.params.id);
+  const existing = await pool.query(
+    `SELECT id, project_id, to_char(date, 'YYYY-MM-DD') AS date FROM bautagebuch WHERE id = $1`,
+    [id]
+  );
+  if (!existing.rows[0]) throw new HttpError(404, 'Zuordnung nicht gefunden.');
+  const old = existing.rows[0];
+  await assertDayEditable(old.project_id, old.date);
+  await pool.query('DELETE FROM bautagebuch WHERE id = $1', [id]);
+  await resetRejectedReview(old.project_id, old.date);
   res.json({ ok: true });
 });
 

@@ -23,6 +23,9 @@ import {
   ChevronDown,
   Image as ImageIcon,
   Ruler,
+  Check,
+  X,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -280,9 +283,11 @@ function readBtDayOpen(projectId, date) {
   }
 }
 
-function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete, onEditNotes }) {
+function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit, onDelete, onEditNotes, onReview }) {
   const [open, setOpen] = useState(() => readBtDayOpen(projectId, day.date));
   const hasNotes = Boolean(day.behinderungen || day.anordnungen || day.bemerkungen);
+  const reviewStatus = day.review_status || 'offen';
+  const locked = reviewStatus === 'genehmigt';
 
   function toggle() {
     setOpen((prev) => {
@@ -335,6 +340,25 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
                 Keine erfassten Stunden
               </span>
             )}
+            {reviewStatus === 'genehmigt' ? (
+              <span
+                className="badge badge-green"
+                title={`Genehmigt${day.reviewed_by_name ? ` von ${day.reviewed_by_name}` : ''}${day.reviewed_at ? ` am ${fmtDateTime(day.reviewed_at)}` : ''}`}
+              >
+                <span className="badge-dot" />
+                Genehmigt
+              </span>
+            ) : reviewStatus === 'abgelehnt' ? (
+              <span className="badge badge-red" title={day.review_note ? `Begründung: ${day.review_note}` : 'Abgelehnt'}>
+                <span className="badge-dot" />
+                Abgelehnt
+              </span>
+            ) : (
+              <span className="badge badge-gray" title="Noch nicht geprüft">
+                <span className="badge-dot" />
+                Ungeprüft
+              </span>
+            )}
           </span>
         </button>
         <div className="bt-day-actions">
@@ -354,7 +378,7 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
               <Download size={14} /> Rapport-PDF
             </a>
           )}
-          {day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
+          {!locked && day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
             <button type="button" className="btn btn-sm btn-primary" onClick={onAssign}>
               <Plus size={14} /> Zeit zuordnen
             </button>
@@ -407,6 +431,7 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
           {day.allocations.length === 0 ? (
             <p className="muted bt-empty">
               Noch keine Zuordnungen – es sind {fmtNum(day.recorded_hours, 2)} h zu verteilen.
+              {locked ? ' Der Tag ist genehmigt und gesperrt.' : ''}
             </p>
           ) : (
             <div className="table-wrap">
@@ -417,7 +442,7 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
                     <th>Position / Beschreibung</th>
                     <th className="num">Stunden</th>
                     <th>Rapport</th>
-                    <th className="actions-col">Aktionen</th>
+                    {!locked && <th className="actions-col">Aktionen</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -450,26 +475,28 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
                           <span className="muted">–</span>
                         )}
                       </td>
-                      <td className="actions-col">
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Zuordnung bearbeiten"
-                            onClick={() => onEdit(a)}
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Zuordnung löschen"
-                            onClick={() => onDelete(a)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
+                      {!locked && (
+                        <td className="actions-col">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Zuordnung bearbeiten"
+                              onClick={() => onEdit(a)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title="Zuordnung löschen"
+                              onClick={() => onDelete(a)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -480,9 +507,11 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
           <div className="bt-notes">
             <div className="bt-notes-head">
               <span className="bt-notes-title">Behinderungen, Anordnungen &amp; Bemerkungen</span>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEditNotes(day)}>
-                <Pencil size={14} /> {hasNotes ? 'Bearbeiten' : 'Eintragen'}
-              </button>
+              {!locked && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEditNotes(day)}>
+                  <Pencil size={14} /> {hasNotes ? 'Bearbeiten' : 'Eintragen'}
+                </button>
+              )}
             </div>
             {hasNotes ? (
               <dl className="bt-notes-list">
@@ -503,6 +532,56 @@ function BautagebuchDay({ projectId, day, hasRapport, onAssign, onEdit, onDelete
               <p className="muted bt-notes-empty">
                 Noch keine Eintragungen zu Behinderungen/Bedenken, Anordnungen oder Bemerkungen.
               </p>
+            )}
+          </div>
+
+          <div className={`bt-review is-${reviewStatus}`}>
+            <div className="bt-review-info">
+              <span className="bt-review-title">Prüfung &amp; Genehmigung</span>
+              {reviewStatus === 'genehmigt' ? (
+                <span>
+                  Genehmigt von <strong>{day.reviewed_by_name || '–'}</strong>
+                  {day.reviewed_at ? ` am ${fmtDateTime(day.reviewed_at)}` : ''}
+                  {day.review_note ? ` · Vermerk: ${day.review_note}` : ''}. Der Tag ist gesperrt – Änderungen erst nach
+                  dem Zurücknehmen der Genehmigung.
+                </span>
+              ) : reviewStatus === 'abgelehnt' ? (
+                <span>
+                  Abgelehnt von <strong>{day.reviewed_by_name || '–'}</strong>
+                  {day.reviewed_at ? ` am ${fmtDateTime(day.reviewed_at)}` : ''}
+                  {day.review_note ? ` · Begründung: ${day.review_note}` : ''}. Der Tag kann überarbeitet werden und gilt
+                  danach wieder als ungeprüft.
+                </span>
+              ) : (
+                <span>Noch nicht geprüft – ein Bauleiter oder Administrator muss diesen Tag prüfen und genehmigen.</span>
+              )}
+            </div>
+            {canPlan && (
+              <div className="bt-review-actions">
+                {reviewStatus === 'genehmigt' ? (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => onReview('revoke', day)}>
+                    <RotateCcw size={14} /> Genehmigung zurücknehmen
+                  </button>
+                ) : (
+                  <>
+                    {reviewStatus === 'abgelehnt' && (
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => onReview('revoke', day)}>
+                        <RotateCcw size={14} /> Zurücksetzen
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost btn-danger-text"
+                      onClick={() => onReview('reject', day)}
+                    >
+                      <X size={14} /> Ablehnen
+                    </button>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => onReview('approve', day)}>
+                      <Check size={14} /> Genehmigen
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1035,6 +1114,62 @@ function lvPositionsForSelect(titles) {
     }
   }
   return out;
+}
+
+function BautagebuchRejectModal({ projectId, day, onClose, onSaved }) {
+  const toast = useToast();
+  const [note, setNote] = useState(day.review_status === 'abgelehnt' ? day.review_note || '' : '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (note.trim().length > 2000) return setError('Die Begründung ist zu lang (max. 2.000 Zeichen).');
+    setBusy(true);
+    try {
+      await api('/bautagebuch/review', {
+        method: 'POST',
+        body: { project_id: projectId, date: day.date, decision: 'abgelehnt', review_note: note },
+      });
+      toast('Bautagebuch-Tag wurde abgelehnt.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Bautagebuch-Tag ablehnen"
+      subtitle={fmtDateLong(day.date)}
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <Field label="Begründung / Hinweis" hint="optional – wird beim Tag und im Bautagebuch-PDF angezeigt">
+          <textarea
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="z. B. Zuordnung der Stunden unvollständig, bitte Ergänzung …"
+          />
+        </Field>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary btn-danger" disabled={busy}>
+            {busy ? 'Speichern …' : 'Ablehnen'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 function BautagebuchNotizenModal({ projectId, day, onClose, onSaved }) {
@@ -2150,6 +2285,10 @@ export default function ProjectDetail() {
   const [gaebOpen, setGaebOpen] = useState(false);
   const [btModal, setBtModal] = useState(null);
   const [btNotesModal, setBtNotesModal] = useState(null);
+  const [btRejectDay, setBtRejectDay] = useState(null);
+  const [btReview, setBtReview] = useState(null);
+  const [btReviewBusy, setBtReviewBusy] = useState(false);
+  const [btReviewError, setBtReviewError] = useState('');
   const [btDeleting, setBtDeleting] = useState(null);
   const [btDeleteBusy, setBtDeleteBusy] = useState(false);
   const [btDeleteError, setBtDeleteError] = useState('');
@@ -2269,6 +2408,27 @@ export default function ProjectDetail() {
       setFileDeleteError(err.message);
     } finally {
       setFileDeleteBusy(false);
+    }
+  }
+
+  async function confirmBtReview() {
+    if (!btReview) return;
+    setBtReviewBusy(true);
+    setBtReviewError('');
+    try {
+      await api('/bautagebuch/review', {
+        method: 'POST',
+        body: { project_id: project.id, date: btReview.day.date, decision: btReview.decision },
+      });
+      if (btReview.decision === 'genehmigt') toast('Bautagebuch-Tag wurde genehmigt.');
+      else if (btReview.day.review_status === 'genehmigt') toast('Genehmigung wurde zurückgenommen.');
+      else toast('Ablehnung wurde zurückgesetzt.');
+      setBtReview(null);
+      reload();
+    } catch (err) {
+      setBtReviewError(err.message);
+    } finally {
+      setBtReviewBusy(false);
     }
   }
 
@@ -2577,6 +2737,7 @@ export default function ProjectDetail() {
                 hasRapport={
                   day.rapport_hours > 0 || rapportMaterialDates.has(day.date) || rapportDeviceDates.has(day.date)
                 }
+                canPlan={canPlan}
                 onAssign={() => setBtModal({ day, allocation: null })}
                 onEdit={(allocation) => setBtModal({ day, allocation })}
                 onDelete={(allocation) => {
@@ -2584,6 +2745,14 @@ export default function ProjectDetail() {
                   setBtDeleting({ day, allocation });
                 }}
                 onEditNotes={(d) => setBtNotesModal(d)}
+                onReview={(kind, d) => {
+                  if (kind === 'reject') {
+                    setBtRejectDay(d);
+                    return;
+                  }
+                  setBtReviewError('');
+                  setBtReview({ day: d, decision: kind === 'approve' ? 'genehmigt' : 'offen', kind });
+                }}
               />
             ))}
           </div>
@@ -3181,6 +3350,71 @@ export default function ProjectDetail() {
           onClose={() => setBtNotesModal(null)}
           onSaved={reload}
         />
+      )}
+
+      {btRejectDay && (
+        <BautagebuchRejectModal
+          projectId={project.id}
+          day={btRejectDay}
+          onClose={() => setBtRejectDay(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {btReview && (
+        <ConfirmDialog
+          title={
+            btReview.kind === 'approve'
+              ? 'Bautagebuch-Tag genehmigen?'
+              : btReview.day.review_status === 'genehmigt'
+                ? 'Genehmigung zurücknehmen?'
+                : 'Ablehnung zurücksetzen?'
+          }
+          confirmLabel={
+            btReview.kind === 'approve'
+              ? 'Genehmigen'
+              : btReview.day.review_status === 'genehmigt'
+                ? 'Genehmigung zurücknehmen'
+                : 'Zurücksetzen'
+          }
+          busy={btReviewBusy}
+          error={btReviewError}
+          onCancel={() => setBtReview(null)}
+          onConfirm={confirmBtReview}
+        >
+          {btReview.kind === 'approve' ? (
+            <>
+              <p>
+                Soll der Bautagebuch-Tag <strong>{fmtDateLong(btReview.day.date)}</strong> geprüft und genehmigt werden?
+              </p>
+              {btReview.day.open_hours > 0 && (
+                <p className="muted">
+                  Achtung: Es sind noch {fmtNum(btReview.day.open_hours, 2)} h keinem Eintrag zugeordnet.
+                </p>
+              )}
+              <p className="muted">
+                Nach der Genehmigung ist der Tag gesperrt – Änderungen an Zuordnungen und Eintragungen sind erst nach
+                dem Zurücknehmen der Genehmigung wieder möglich.
+              </p>
+            </>
+          ) : btReview.day.review_status === 'genehmigt' ? (
+            <>
+              <p>
+                Soll die Genehmigung für den Bautagebuch-Tag <strong>{fmtDateLong(btReview.day.date)}</strong>{' '}
+                zurückgenommen werden?
+              </p>
+              <p className="muted">Der Tag gilt danach wieder als ungeprüft und ist wieder bearbeitbar.</p>
+            </>
+          ) : (
+            <>
+              <p>
+                Soll die Ablehnung für den Bautagebuch-Tag <strong>{fmtDateLong(btReview.day.date)}</strong>{' '}
+                zurückgesetzt werden?
+              </p>
+              <p className="muted">Der Tag gilt danach wieder als ungeprüft.</p>
+            </>
+          )}
+        </ConfirmDialog>
       )}
 
       {btDeleting && (

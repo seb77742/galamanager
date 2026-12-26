@@ -165,7 +165,7 @@ router.get('/:id/bautagebuch-pdf', async (req, res) => {
     throw new HttpError(400, 'Bitte ein gültiges Datum angeben (YYYY-MM-DD).');
   }
 
-  const [entriesRes, allocRes, matRes, devRes, userRes, weather, notesRes] = await Promise.all([
+  const [entriesRes, allocRes, matRes, devRes, userRes, weather, notesRes, reviewRes] = await Promise.all([
     pool.query(
       `SELECT t.id, u.name AS user_name,
               to_char(t.start_time, 'HH24:MI') AS start_time,
@@ -209,6 +209,13 @@ router.get('/:id/bautagebuch-pdf', async (req, res) => {
         WHERE project_id = $1 AND date = $2::date`,
       [id, date]
     ),
+    pool.query(
+      `SELECT r.status, r.review_note, r.reviewed_at, u.name AS reviewed_by_name
+         FROM bautagebuch_reviews r
+         LEFT JOIN users u ON u.id = r.reviewed_by
+        WHERE r.project_id = $1 AND r.date = $2::date`,
+      [id, date]
+    ),
   ]);
 
   sendBautagebuchPdf(res, {
@@ -221,6 +228,7 @@ router.get('/:id/bautagebuch-pdf', async (req, res) => {
     materials: matRes.rows,
     devices: devRes.rows,
     notes: notesRes.rows[0] || null,
+    review: reviewRes.rows[0] || null,
     generatedBy: userRes.rows[0]?.name || '',
   });
 });

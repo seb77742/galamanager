@@ -100,6 +100,12 @@ async function assertNoOverlap(data, userId, excludeId = null) {
   );
 }
 
+// Ändert sich an den erfassten Zeiten eines Tages etwas, verliert der Bautagebuch-Tag seine Prüfung/Genehmigung
+async function invalidateBautagebuchReview(projectId, date) {
+  if (!projectId || !date) return;
+  await pool.query('DELETE FROM bautagebuch_reviews WHERE project_id = $1 AND date = $2', [projectId, date]);
+}
+
 // Zeiteinträge im Zeitraum (Mitarbeiter sehen nur die eigenen)
 router.get('/', async (req, res) => {
   const where = [];
@@ -161,12 +167,16 @@ router.post('/', async (req, res) => {
       autoApprove ? req.user.id : null, autoApprove ? new Date() : null,
     ]
   );
+  await invalidateBautagebuchReview(data.project_id, data.date);
   res.status(201).json({ entry: await fetchEntry(rows[0].id) });
 });
 
 router.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT * FROM time_entries WHERE id = $1', [id]);
+  const { rows } = await pool.query(
+    `SELECT *, to_char(date, 'YYYY-MM-DD') AS date_str FROM time_entries WHERE id = $1`,
+    [id]
+  );
   const entry = rows[0];
   if (!entry) throw new HttpError(404, 'Zeiteintrag nicht gefunden.');
 
@@ -209,12 +219,17 @@ router.put('/:id', async (req, res) => {
       data.activity, data.note, status, reviewNote, reviewedBy, reviewedAt, id,
     ]
   );
+  await invalidateBautagebuchReview(entry.project_id, entry.date_str);
+  await invalidateBautagebuchReview(data.project_id, data.date);
   res.json({ entry: await fetchEntry(id) });
 });
 
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT * FROM time_entries WHERE id = $1', [id]);
+  const { rows } = await pool.query(
+    `SELECT *, to_char(date, 'YYYY-MM-DD') AS date_str FROM time_entries WHERE id = $1`,
+    [id]
+  );
   const entry = rows[0];
   if (!entry) throw new HttpError(404, 'Zeiteintrag nicht gefunden.');
 
@@ -224,6 +239,7 @@ router.delete('/:id', async (req, res) => {
   }
 
   await pool.query('DELETE FROM time_entries WHERE id = $1', [id]);
+  await invalidateBautagebuchReview(entry.project_id, entry.date_str);
   res.json({ ok: true });
 });
 
@@ -232,7 +248,10 @@ router.post('/:id/review', requireRole('admin', 'bauleiter'), async (req, res) =
   const decision = req.body?.decision;
   if (!['genehmigt', 'abgelehnt'].includes(decision)) throw new HttpError(400, 'Ungültige Entscheidung.');
 
-  const { rows } = await pool.query('SELECT * FROM time_entries WHERE id = $1', [id]);
+  const { rows } = await pool.query(
+    `SELECT *, to_char(date, 'YYYY-MM-DD') AS date_str FROM time_entries WHERE id = $1`,
+    [id]
+  );
   const entry = rows[0];
   if (!entry) throw new HttpError(404, 'Zeiteintrag nicht gefunden.');
   if (entry.status === 'genehmigt') throw new HttpError(409, 'Dieser Eintrag ist bereits genehmigt.');
@@ -242,6 +261,10 @@ router.post('/:id/review', requireRole('admin', 'bauleiter'), async (req, res) =
     `UPDATE time_entries SET status = $1, review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE id = $4`,
     [decision, note, req.user.id, id]
   );
+  if (decision === 'abgelehnt') {
+    // Abgelehnte Zeiten zählen nicht mehr zum Bautagebuch-Tag → Genehmigung des Tages zurücksetzen
+    await invalidateBautagebuchReview(entry.project_id, entry.date_str);
+  }
   res.json({ entry: await fetchEntry(id) });
 });
 

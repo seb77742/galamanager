@@ -379,6 +379,17 @@ CREATE TABLE IF NOT EXISTS project_files (
 );
 CREATE INDEX IF NOT EXISTS idx_project_files_project_kind ON project_files(project_id, kind);
 
+-- Bautagebuch-Prüfung/Genehmigung je Tag (Bauleiter/Admin); kein Eintrag = noch ungeprüft (offen)
+CREATE TABLE IF NOT EXISTS bautagebuch_reviews (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('genehmigt', 'abgelehnt')),
+  review_note TEXT,
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, date)
+);
+
 -- Bautagebuch-Eintragungen je Tag: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen
 CREATE TABLE IF NOT EXISTS bautagebuch_notes (
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

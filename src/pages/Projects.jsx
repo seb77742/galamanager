@@ -83,11 +83,12 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
       : emptyForm(projects)
   );
   const [customers, setCustomers] = useState([]);
-  const [customerId, setCustomerId] = useState('');
+  // '__keep__' = bisheriger Kundenname eines bestehenden Projekts, der (noch) nicht in den Adressen steht
+  const [customerId, setCustomerId] = useState(() => (isEdit && project.client ? '__keep__' : ''));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Kunden aus dem Adressverzeichnis laden (nur Art „Kunde“) – zur Auswahl beim Anlegen/Bearbeiten
+  // Kunden aus dem Adressverzeichnis laden (nur Art „Kunde“) – Datenquelle für „Kunde / Auftraggeber“
   useEffect(() => {
     let alive = true;
     api('/addresses?type=kunde')
@@ -98,7 +99,7 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
           const match = d.addresses.find(
             (a) => a.name.toLowerCase() === String(project.client).trim().toLowerCase()
           );
-          if (match) setCustomerId(String(match.id));
+          setCustomerId(match ? String(match.id) : '__keep__');
         }
       })
       .catch(() => {});
@@ -109,16 +110,16 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  function onClientChange(e) {
-    const value = e.target.value;
-    setCustomerId('');
-    setForm((f) => ({ ...f, client: value }));
-  }
+  const legacyClient = customerId === '__keep__' ? form.client : '';
 
   function onPickCustomer(e) {
     const value = e.target.value;
     setCustomerId(value);
-    if (!value) return;
+    if (value === '__keep__') return;
+    if (!value) {
+      setForm((f) => ({ ...f, client: '' }));
+      return;
+    }
     const c = customers.find((x) => String(x.id) === value);
     if (!c) return;
     setForm((f) => ({ ...f, client: c.name, address: customerAddress(c) }));
@@ -172,36 +173,41 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
           <Field label="Projektname" required className="span-2">
             <input value={form.name} onChange={set('name')} placeholder="z. B. Neugestaltung Stadtgarten" required />
           </Field>
-          <div className="field span-2">
-            <span className="field-label">Kunde aus Adressen</span>
-            {customers.length > 0 ? (
-              <>
-                <select value={customerId} onChange={onPickCustomer} aria-label="Kunde aus Adressen wählen">
-                  <option value="">Kunde aus Adressen wählen …</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.city ? ` · ${c.city}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <span className="field-hint">
-                  Übernimmt Name und Anschrift des Kunden in „Kunde / Auftraggeber“ und „Adresse / Baustelle“ – danach frei
-                  editierbar.
-                </span>
-              </>
-            ) : (
-              <span className="field-hint">
-                Noch keine Kunden in den Adressen angelegt –{' '}
-                <Link to="/adressen" className="inline-link">
-                  Adressen
-                </Link>{' '}
-                pflegen oder den Kunden unten frei eingeben.
-              </span>
-            )}
-          </div>
-          <Field label="Kunde / Auftraggeber">
-            <input value={form.client} onChange={onClientChange} placeholder="z. B. Stadtwerke Aerzen" />
+          <Field
+            label="Kunde / Auftraggeber"
+            hint={
+              customers.length === 0 && !legacyClient ? (
+                <>
+                  Noch keine Kunden in den Adressen –{' '}
+                  <Link to="/adressen" className="inline-link">
+                    Adressen
+                  </Link>{' '}
+                  pflegen.
+                </>
+              ) : (
+                'Aus dem Bereich Adressen (Kunden) – die Anschrift wird in „Adresse / Baustelle“ übernommen.'
+              )
+            }
+          >
+            <select
+              value={customerId}
+              onChange={onPickCustomer}
+              aria-label="Kunde / Auftraggeber"
+              disabled={customers.length === 0 && !legacyClient}
+            >
+              {customers.length === 0 && !legacyClient ? (
+                <option value="">Noch keine Kunden in den Adressen</option>
+              ) : (
+                <option value="">Kunde wählen …</option>
+              )}
+              {legacyClient && <option value="__keep__">{legacyClient} (bisheriger Eintrag)</option>}
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.city ? ` · ${c.city}` : ''}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Adresse / Baustelle">
             <input value={form.address} onChange={set('address')} placeholder="Straße, PLZ Ort" />

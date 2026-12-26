@@ -78,7 +78,9 @@ router.get('/:id/weather', async (req, res) => {
   res.json({ weather });
 });
 
-// Rapportarbeiten als PDF: Rapportstunden aus dem Bautagebuch + als Rapport gekennzeichnetes Material und Geräte
+// Rapportarbeiten als PDF – je Tag ein eigener Tagesrapport (eigene Seite):
+// Rapportstunden des Tages (Bautagebuch) + am Tag verbuchtes Rapport-Material + am Tag verbuchte Rapport-Geräte.
+// Optional `?date=YYYY-MM-DD` für genau einen Tag.
 router.get('/:id/rapport-pdf', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
@@ -86,6 +88,12 @@ router.get('/:id/rapport-pdf', async (req, res) => {
     await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [id])
   ).rows[0];
   if (!proj) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const rawDate = clean(req.query.date);
+  if (rawDate && !isValidDate(rawDate)) {
+    throw new HttpError(400, 'Bitte ein gültiges Datum angeben (z. B. 2026-05-01).');
+  }
+  const onlyDate = rawDate || null;
 
   const [hoursRes, matRes, devRes, userRes] = await Promise.all([
     pool.query(
@@ -98,28 +106,46 @@ router.get('/:id/rapport-pdf', async (req, res) => {
       [id]
     ),
     pool.query(
-      `SELECT name, quantity, unit, origin, note, created_at
-         FROM materials
-        WHERE project_id = $1 AND rapport = TRUE
-        ORDER BY name, id`,
+      `SELECT to_char(m.created_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') AS date,
+              m.name, m.quantity, m.unit, m.origin, m.note, m.created_at
+         FROM materials m
+        WHERE m.project_id = $1 AND m.rapport = TRUE
+        ORDER BY (m.created_at AT TIME ZONE 'Europe/Berlin')::date, m.name, m.id`,
       [id]
     ),
     pool.query(
-      `SELECT d.name AS device_name, d.kind, to_char(pd.booked_on, 'YYYY-MM-DD') AS booked_on, pd.hours, pd.note
+      `SELECT to_char(pd.booked_on, 'YYYY-MM-DD') AS date, to_char(pd.booked_on, 'YYYY-MM-DD') AS booked_on,
+              d.name AS device_name, d.kind, pd.hours, pd.note
          FROM project_devices pd
          JOIN devices d ON d.id = pd.device_id
         WHERE pd.project_id = $1 AND pd.rapport = TRUE
-        ORDER BY CASE d.kind WHEN 'geraet' THEN 0 ELSE 1 END, d.name, pd.id`,
+        ORDER BY pd.booked_on, CASE d.kind WHEN 'geraet' THEN 0 ELSE 1 END, d.name, pd.id`,
       [id]
     ),
     pool.query('SELECT name FROM users WHERE id = $1', [req.user.id]),
   ]);
 
+  // Daten nach Tagen gruppieren (Tag der Bautagebuch-Zuordnung, Verbucht-am-Tag des Materials, booked_on der Geräte)
+  const dayMap = new Map();
+  const ensureDay = (date) => {
+    if (!dayMap.has(date)) dayMap.set(date, { date, hours: [], materials: [], devices: [] });
+    return dayMap.get(date);
+  };
+  for (const h of hoursRes.rows) {
+    if (!onlyDate || h.date === onlyDate) ensureDay(h.date).hours.push(h);
+  }
+  for (const m of matRes.rows) {
+    if (!onlyDate || m.date === onlyDate) ensureDay(m.date).materials.push(m);
+  }
+  for (const d of devRes.rows) {
+    if (!onlyDate || d.date === onlyDate) ensureDay(d.date).devices.push(d);
+  }
+  if (onlyDate && !dayMap.has(onlyDate)) ensureDay(onlyDate);
+  const days = [...dayMap.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
   sendRapportPdf(res, {
     project: proj,
-    hours: hoursRes.rows,
-    materials: matRes.rows,
-    devices: devRes.rows,
+    days,
     generatedBy: userRes.rows[0]?.name || '',
   });
 });

@@ -21,7 +21,7 @@ const PAGE_BOTTOM = 752;
 const ORIGIN_LABEL = {
   vom_lager: 'Vom Lager',
   zum_lager: 'Zum Lager',
-  lieferant: 'Lieferant (vor Ort)',
+  lieferant: 'Lieferant',
 };
 const KIND_LABEL = { geraet: 'Gerät', kleingeraet: 'Kleingerät' };
 
@@ -47,6 +47,20 @@ function round2(n) {
 function fmtDateParts(value) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
   return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+}
+
+// 'YYYY-MM-DD' → 'Montag, 3. Juni 2031'
+function fmtDateLong(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!m) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
+  return new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(d);
 }
 
 function fmtDate(value) {
@@ -119,7 +133,8 @@ function drawCells(doc, y, cells, columns) {
 }
 
 function sectionHeading(doc, y, title, subtitle) {
-  if (y + 56 > PAGE_BOTTOM) {
+  // Platz für Überschrift + Tabellenkopf + mindestens eine Zeile
+  if (y + 112 > PAGE_BOTTOM) {
     doc.addPage();
     y = 60;
   }
@@ -198,14 +213,207 @@ function drawSummary(doc, y, items) {
   return y + boxH;
 }
 
+const HOUR_COLS = [
+  { label: 'DATUM', x: LEFT + 6, w: 50 },
+  { label: 'ART', x: LEFT + 58, w: 72 },
+  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 200 },
+  { label: 'MITARBEITER', x: LEFT + 338, w: 88 },
+  { label: 'STUNDEN', x: LEFT + 430, w: 59, align: 'right' },
+];
+const MAT_COLS = [
+  { label: 'POS.', x: LEFT + 6, w: 24 },
+  { label: 'MATERIAL', x: LEFT + 34, w: 190 },
+  { label: 'MENGE', x: LEFT + 228, w: 46, align: 'right' },
+  { label: 'EINHEIT', x: LEFT + 278, w: 42 },
+  { label: 'ART', x: LEFT + 324, w: 88 },
+  { label: 'VERBUCHT AM', x: LEFT + 416, w: 73 },
+];
+const DEV_COLS = [
+  { label: 'POS.', x: LEFT + 6, w: 24 },
+  { label: 'GERÄT', x: LEFT + 34, w: 130 },
+  { label: 'ART', x: LEFT + 168, w: 58 },
+  { label: 'VERBUCHT AM', x: LEFT + 230, w: 64 },
+  { label: 'EINSATZZEIT', x: LEFT + 298, w: 56, align: 'right' },
+  { label: 'NOTIZ', x: LEFT + 360, w: 129 },
+];
+
 /**
- * Erzeugt das PDF „Rapportarbeiten“ eines Projekts und schickt es als Download:
- * Rapportstunden aus dem Bautagebuch, als Rapport gekennzeichnetes Material und Geräte.
+ * Zeichnet einen Tagesrapport (eigene Seite je Tag): Kopf, Tageskennzahlen und die drei Bereiche
+ * Rapportstunden (Bautagebuch), Material (Rapport) und Geräte (Rapport) – jeweils nur für diesen Tag.
+ * day.date === null zeichnet die leere Übersicht (wenn keine Rapportdaten vorhanden sind).
+ */
+function renderDay(doc, { project, day, generatedBy, now }) {
+  const isDay = Boolean(day.date);
+
+  // Kopf: Logo links, Titel + Stand rechts
+  if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
+  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text('RAPPORTARBEITEN', 300, 44, { width: 245, align: 'right' });
+  doc.fillColor(INK).font('Helvetica').fontSize(9).text(`Stand: ${fmtDateTime(now)}`, 300, 73, { width: 245, align: 'right' });
+  doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
+
+  // Projekt (links)
+  let y = 122;
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', LEFT, y, { characterSpacing: 1 });
+  y += 13;
+  const projectTitle = [project.project_number, project.name].filter(Boolean).join(' · ') || 'Projekt';
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(12.5).text(projectTitle, LEFT, y, { width: 300 });
+  y = doc.y + 2;
+  if (project.client) {
+    doc.fillColor(INK).font('Helvetica').fontSize(10).text(project.client, LEFT, y, { width: 300 });
+    y = doc.y + 1;
+  }
+  if (project.address) {
+    doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(project.address, LEFT, y, { width: 300, lineGap: 1 });
+    y = doc.y;
+  }
+
+  // Rechts: Tagesrapport mit Datum (bzw. „Übersicht“ ohne Daten)
+  let ry = 122;
+  if (isDay) {
+    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('TAGESRAPPORT', 330, ry, {
+      width: 215,
+      align: 'right',
+      characterSpacing: 1,
+    });
+    ry += 14;
+    doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(13).text(fmtDateLong(day.date), 310, ry, {
+      width: 235,
+      align: 'right',
+    });
+    ry = doc.y + 3;
+  } else {
+    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ÜBERSICHT', 330, ry, {
+      width: 215,
+      align: 'right',
+      characterSpacing: 1,
+    });
+    ry += 17;
+  }
+  doc.fillColor(MUTED).font('Helvetica').fontSize(9).text(`Erstellt von: ${generatedBy || '–'}`, 330, ry, {
+    width: 215,
+    align: 'right',
+  });
+  ry = doc.y;
+
+  let ty = Math.max(y, ry) + 12;
+
+  const hoursTotal = round2(day.hours.reduce((s, h) => s + (Number(h.hours) || 0), 0));
+  const deviceHours = round2(day.devices.reduce((s, d) => s + (Number(d.hours) || 0), 0));
+
+  ty = drawSummary(doc, ty, [
+    {
+      label: 'RAPPORTSTUNDEN',
+      value: `${fmtHours(hoursTotal)} h`,
+      sub: `${day.hours.length} ${day.hours.length === 1 ? 'Eintrag' : 'Einträge'} im Bautagebuch`,
+      color: hoursTotal > 0 ? AMBER : INK,
+    },
+    {
+      label: 'MATERIAL',
+      value: `${day.materials.length} ${day.materials.length === 1 ? 'Position' : 'Positionen'}`,
+      sub: 'als Rapport gekennzeichnet',
+    },
+    {
+      label: 'GERÄTE',
+      value: `${day.devices.length} ${day.devices.length === 1 ? 'Gerät' : 'Geräte'}`,
+      sub: `${fmtHours(deviceHours)} h Einsatzzeit`,
+    },
+  ]);
+  ty += 18;
+
+  const dayShort = isDay ? fmtDateParts(day.date) : '';
+
+  // 1) Rapportstunden aus dem Bautagebuch
+  ty = sectionHeading(
+    doc,
+    ty,
+    'Rapportstunden (Bautagebuch)',
+    isDay
+      ? `Als Rapportstunden gekennzeichnete Zuordnungen · ${dayShort}`
+      : 'Als Rapportstunden gekennzeichnete Zuordnungen aus dem Bautagebuch'
+  );
+  const hourRows = day.hours.map((h) => {
+    const lv = h.kind === 'lv';
+    return [
+      fmtDateParts(h.date),
+      lv ? 'LV-Position' : 'Nicht vertraglich',
+      lv ? [h.position_no, h.position_title].filter(Boolean).join(' · ') || 'LV-Position' : h.description || '',
+      h.created_by_name || '–',
+      `${fmtHours(h.hours)} h`,
+    ];
+  });
+  ty = drawTable(
+    doc,
+    ty,
+    HOUR_COLS,
+    hourRows,
+    isDay ? 'Keine Rapportstunden an diesem Tag.' : 'Keine Rapportstunden im Bautagebuch eingetragen.'
+  );
+  if (day.hours.length) ty = totalLine(doc, ty, `Summe Rapportstunden: ${fmtHours(hoursTotal)} h`);
+  ty += 18;
+
+  // 2) Material mit Rapport-Kennzeichnung (Verbucht am = Tag des Materialeintrags)
+  ty = sectionHeading(
+    doc,
+    ty,
+    'Material (Rapport)',
+    isDay
+      ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
+      : 'Als Rapportleistung gekennzeichnetes Material'
+  );
+  const matRows = day.materials.map((m, i) => [
+    String(i + 1),
+    { text: m.name || '', sub: m.note || '' },
+    fmtQty(m.quantity),
+    m.unit || '',
+    ORIGIN_LABEL[m.origin] || m.origin || '–',
+    fmtDate(m.created_at),
+  ]);
+  ty = drawTable(
+    doc,
+    ty,
+    MAT_COLS,
+    matRows,
+    isDay ? 'Kein Material mit Rapport an diesem Tag.' : 'Kein Material als Rapport gekennzeichnet.'
+  );
+  ty += 18;
+
+  // 3) Geräte mit Rapport-Kennzeichnung (Verbucht am = booked_on)
+  ty = sectionHeading(
+    doc,
+    ty,
+    'Geräte (Rapport)',
+    isDay
+      ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
+      : 'Als Rapportleistung gekennzeichnete Geräte'
+  );
+  const devRows = day.devices.map((d, i) => [
+    String(i + 1),
+    d.device_name || '',
+    KIND_LABEL[d.kind] || d.kind || '–',
+    fmtDateParts(d.booked_on),
+    d.hours !== null && d.hours !== undefined ? `${fmtHours(d.hours)} h` : '–',
+    d.note || '',
+  ]);
+  ty = drawTable(
+    doc,
+    ty,
+    DEV_COLS,
+    devRows,
+    isDay ? 'Keine Geräte mit Rapport an diesem Tag.' : 'Keine Geräte als Rapport gekennzeichnet.'
+  );
+  if (day.devices.length) ty = totalLine(doc, ty, `Summe Einsatzzeit (Geräte): ${fmtHours(deviceHours)} h`);
+}
+
+/**
+ * Erzeugt das Rapport-PDF eines Projekts und schickt es als Download.
+ * Jeder Tag wird einzeln auf einer eigenen Seite exportiert (Tagesrapport mit den Rapportstunden
+ * des Tages, dem an diesem Tag verbuchten Rapport-Material und den an diesem Tag verbuchten Rapport-Geräten).
  * @param {import('express').Response} res
  * @param {{ project: { project_number?: string, name?: string, client?: string, address?: string },
- *           hours: object[], materials: object[], devices: object[], generatedBy?: string }} data
+ *           days: Array<{ date: string|null, hours: object[], materials: object[], devices: object[] }>,
+ *           generatedBy?: string }} data
  */
-export function sendRapportPdf(res, { project, hours = [], materials = [], devices = [], generatedBy = '' }) {
+export function sendRapportPdf(res, { project, days = [], generatedBy = '' }) {
   const doc = new PDFDocument({
     size: 'A4',
     margin: 50,
@@ -229,148 +437,19 @@ export function sendRapportPdf(res, { project, hours = [], materials = [], devic
 
   const now = new Date();
 
-  // Kopf: Logo links, Titel + Stand rechts
-  if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 42, { width: 150 });
-  doc
-    .fillColor(GREEN)
-    .font('Helvetica-Bold')
-    .fontSize(24)
-    .text('RAPPORTARBEITEN', 290, 46, { width: 255, align: 'right' });
-  doc
-    .fillColor(INK)
-    .font('Helvetica')
-    .fontSize(10)
-    .text(`Stand: ${fmtDateTime(now)}`, 290, 78, { width: 255, align: 'right' });
-  doc.moveTo(LEFT, 120).lineTo(RIGHT, 120).lineWidth(1.5).strokeColor(GREEN).stroke();
-
-  // Projekt (links)
-  let y = 136;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', LEFT, y, { characterSpacing: 1 });
-  y += 14;
-  const projectTitle = [project.project_number, project.name].filter(Boolean).join(' · ') || 'Projekt';
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(13).text(projectTitle, LEFT, y, { width: 300 });
-  y = doc.y + 3;
-  if (project.client) {
-    doc.fillColor(INK).font('Helvetica').fontSize(10.5).text(project.client, LEFT, y, { width: 300 });
-    y = doc.y + 1;
+  if (!days.length) {
+    renderDay(doc, {
+      project,
+      day: { date: null, hours: [], materials: [], devices: [] },
+      generatedBy,
+      now,
+    });
+  } else {
+    days.forEach((day, idx) => {
+      if (idx > 0) doc.addPage();
+      renderDay(doc, { project, day, generatedBy, now });
+    });
   }
-  if (project.address) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(project.address, LEFT, y, { width: 300, lineGap: 1 });
-    y = doc.y;
-  }
-
-  // Meta (rechts)
-  let ry = 136;
-  doc
-    .fillColor(MUTED)
-    .font('Helvetica-Bold')
-    .fontSize(8)
-    .text('ERSTELLT AM', 350, ry, { width: 195, align: 'right', characterSpacing: 1 });
-  ry += 13;
-  doc.fillColor(INK).font('Helvetica').fontSize(10).text(fmtDateTime(now), 350, ry, { width: 195, align: 'right' });
-  ry += 20;
-  doc
-    .fillColor(MUTED)
-    .font('Helvetica-Bold')
-    .fontSize(8)
-    .text('ERSTELLT VON', 350, ry, { width: 195, align: 'right', characterSpacing: 1 });
-  ry += 13;
-  doc.fillColor(INK).font('Helvetica').fontSize(10).text(generatedBy || '–', 350, ry, { width: 195, align: 'right' });
-
-  let ty = Math.max(y, ry + 16) + 16;
-
-  const hoursTotal = round2(hours.reduce((s, h) => s + (Number(h.hours) || 0), 0));
-  const deviceHours = round2(devices.reduce((s, d) => s + (Number(d.hours) || 0), 0));
-
-  ty = drawSummary(doc, ty, [
-    {
-      label: 'RAPPORTSTUNDEN',
-      value: `${fmtHours(hoursTotal)} h`,
-      sub: `${hours.length} ${hours.length === 1 ? 'Eintrag' : 'Einträge'} im Bautagebuch`,
-      color: hoursTotal > 0 ? AMBER : INK,
-    },
-    {
-      label: 'MATERIAL',
-      value: `${materials.length} ${materials.length === 1 ? 'Position' : 'Positionen'}`,
-      sub: 'als Rapport gekennzeichnet',
-    },
-    {
-      label: 'GERÄTE',
-      value: `${devices.length} ${devices.length === 1 ? 'Gerät' : 'Geräte'}`,
-      sub: `${fmtHours(deviceHours)} h Einsatzzeit`,
-    },
-  ]);
-  ty += 22;
-
-  // 1) Rapportstunden aus dem Bautagebuch
-  ty = sectionHeading(
-    doc,
-    ty,
-    'Rapportstunden (Bautagebuch)',
-    'Als Rapportstunden gekennzeichnete Zuordnungen aus dem Bautagebuch'
-  );
-  const hourCols = [
-    { label: 'DATUM', x: LEFT + 6, w: 50 },
-    { label: 'ART', x: LEFT + 58, w: 72 },
-    { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 200 },
-    { label: 'MITARBEITER', x: LEFT + 338, w: 88 },
-    { label: 'STUNDEN', x: LEFT + 430, w: 59, align: 'right' },
-  ];
-  const hourRows = hours.map((h) => {
-    const lv = h.kind === 'lv';
-    return [
-      fmtDateParts(h.date),
-      lv ? 'LV-Position' : 'Nicht vertraglich',
-      lv ? [h.position_no, h.position_title].filter(Boolean).join(' · ') || 'LV-Position' : h.description || '',
-      h.created_by_name || '–',
-      `${fmtHours(h.hours)} h`,
-    ];
-  });
-  ty = drawTable(doc, ty, hourCols, hourRows, 'Keine Rapportstunden im Bautagebuch eingetragen.');
-  if (hours.length) ty = totalLine(doc, ty, `Summe Rapportstunden: ${fmtHours(hoursTotal)} h`);
-  ty += 18;
-
-  // 2) Material mit Rapport-Kennzeichnung
-  ty = sectionHeading(doc, ty, 'Material (Rapport)', 'Als Rapportleistung gekennzeichnetes Material');
-  const matCols = [
-    { label: 'POS.', x: LEFT + 6, w: 24 },
-    { label: 'MATERIAL', x: LEFT + 34, w: 190 },
-    { label: 'MENGE', x: LEFT + 228, w: 46, align: 'right' },
-    { label: 'EINHEIT', x: LEFT + 278, w: 42 },
-    { label: 'ART', x: LEFT + 324, w: 88 },
-    { label: 'VERBUCHT AM', x: LEFT + 416, w: 73 },
-  ];
-  const matRows = materials.map((m, i) => [
-    String(i + 1),
-    { text: m.name || '', sub: m.note || '' },
-    fmtQty(m.quantity),
-    m.unit || '',
-    ORIGIN_LABEL[m.origin] || m.origin || '–',
-    fmtDate(m.created_at),
-  ]);
-  ty = drawTable(doc, ty, matCols, matRows, 'Kein Material als Rapport gekennzeichnet.');
-  ty += 18;
-
-  // 3) Geräte mit Rapport-Kennzeichnung
-  ty = sectionHeading(doc, ty, 'Geräte (Rapport)', 'Als Rapportleistung gekennzeichnete Geräte');
-  const devCols = [
-    { label: 'POS.', x: LEFT + 6, w: 24 },
-    { label: 'GERÄT', x: LEFT + 34, w: 130 },
-    { label: 'ART', x: LEFT + 168, w: 58 },
-    { label: 'VERBUCHT AM', x: LEFT + 230, w: 64 },
-    { label: 'EINSATZZEIT', x: LEFT + 298, w: 56, align: 'right' },
-    { label: 'NOTIZ', x: LEFT + 360, w: 129 },
-  ];
-  const devRows = devices.map((d, i) => [
-    String(i + 1),
-    d.device_name || '',
-    KIND_LABEL[d.kind] || d.kind || '–',
-    fmtDateParts(d.booked_on),
-    d.hours !== null && d.hours !== undefined ? `${fmtHours(d.hours)} h` : '–',
-    d.note || '',
-  ]);
-  ty = drawTable(doc, ty, devCols, devRows, 'Keine Geräte als Rapport gekennzeichnet.');
-  if (devices.length) ty = totalLine(doc, ty, `Summe Einsatzzeit (Geräte): ${fmtHours(deviceHours)} h`);
 
   // Fußzeile mit Seitenzahlen auf jeder Seite
   const range = doc.bufferedPageRange();

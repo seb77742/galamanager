@@ -4175,3 +4175,75 @@ button.plan-item:hover {
     transition: none;
   }
 }
+
+/* ---------- Bautagebuch: einklappbare Tage ---------- */
+
+.bt-day.is-collapsed .bt-day-head {
+  border-bottom: 0;
+}
+
+.bt-day-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bt-day-toggle:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.bt-day-chevron {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--brand-700);
+  transition: background 0.15s ease;
+}
+
+.bt-day-chevron svg {
+  transition: transform 0.18s ease;
+}
+
+.bt-day.is-collapsed .bt-day-chevron svg {
+  transform: rotate(-90deg);
+}
+
+.bt-day-toggle:hover .bt-day-chevron {
+  background: var(--brand-50);
+}
+
+.bt-day-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bt-day-body {
+  animation: pdFadeIn 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-day-body {
+    animation: none;
+  }
+  .bt-day-chevron svg {
+    transition: none;
+  }
+}

@@ -15,8 +15,8 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **Rapport-PDF-Export**), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
-| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **Rapport-PDF-Export je Tag**), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
+| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
@@ -34,7 +34,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Bautagebuch: erfasste Stunden LV-Positionen / nicht vertraglichen Arbeiten zuordnen, Rapportstunden kennzeichnen | ✔ | ✔ | ✔ |
 | Bautagebuch-Zuordnungen aller Mitarbeiter bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Rapport-Kennzeichnung für Material / Geräte (Spalte „Rapport“ in den Projektdetails) | ✔ | ✔ | ✔ |
-| Rapportarbeiten als PDF exportieren (Rapportstunden, Rapport-Material, Rapport-Geräte) | ✔ | ✔ | ✔ |
+| Rapportarbeiten als PDF exportieren (ein Tagesrapport je Tag, auch alle Tage auf eigenen Seiten) | ✔ | ✔ | ✔ |
 | Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
@@ -153,7 +153,7 @@ Die Oberfläche ist durchgängig deutsch.
   Materialpositionen der Projekte (Suche, Projekt- und Art-Filter), unter **„Lagermaterial“** das Firmenlager
   (Bezeichnung, **Bestand**, Einheit, Notiz) mit eigener Suche. Pflege durch Admin/Bauleiter (Mitarbeiter: lesend).
 - Jede Materialposition hat eine **Art**: **Vom Lager** (Material kommt aus dem eigenen Lager), **Zum Lager** (Material
-  geht ins Lager, z. B. zur Entsorgung) oder **Lieferant (vor Ort)** (vom Lieferanten direkt auf der Baustelle
+  geht ins Lager, z. B. zur Entsorgung) oder **Lieferant** (vom Lieferanten direkt auf der Baustelle
   angeliefert). Bei „Lieferant“ kann im Formular ein **Lieferschein** als Bild hinterlegt werden (Bild auswählen oder
   mit dem Smartphone fotografieren, JPG/PNG/WebP, max. 15 MB). Er wird als Lieferschein des Projekts gespeichert und
   erscheint zusätzlich in der Lieferscheinliste der Projektseite; in der Materialliste (Seite „Material“ und
@@ -374,26 +374,35 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   schreibgeschützt. Die Kartenüberschrift zeigt zusätzlich „· davon … Rapport“; die Kennzeichnung wird in der
   Datenbank gespeichert (`materials.rapport`, `project_devices.rapport`) und bleibt beim Bearbeiten der übrigen Felder
   erhalten. Neue Materialien/Gerätezuordnungen starten mit „kein Rapport“.
-- **Export „Rapport-PDF exportieren“:** Schaltfläche im Kopf des Bautagebuchs (für alle Rollen). Sie lädt
-  `Rapportarbeiten_<Projektnummer>.pdf` herunter (`GET /api/projects/:id/rapport-pdf`). Das PDF enthält:
-  1. **Kopf & Zusammenfassung:** Bauvorhaben/Projektnummer, Auftraggeber, Baustellenadresse, Stand/Uhrzeit und
-     Ersteller:in sowie drei Kennzahlen – Rapportstunden (Summe), Materialpositionen mit Rapport, Geräte mit Rapport
-     (inkl. Summe Einsatzzeit).
-  2. **Rapportstunden (Bautagebuch):** alle als Rapportstunden gekennzeichneten Zuordnungen mit Datum, Art
-     (LV-Position / Nicht vertraglich), Position bzw. Beschreibung, Mitarbeiter:in und Stunden, sortiert nach Datum,
-     mit **Summe Rapportstunden**.
-  3. **Material (Rapport):** alle Materialpositionen mit Rapport-Kennzeichnung mit Pos., Bezeichnung (Notiz als
-     Unterzeile), Menge, Einheit, Art (Vom Lager / Zum Lager / Lieferant (vor Ort)) und Verbucht am.
-  4. **Geräte (Rapport):** alle Gerätezuordnungen mit Rapport-Kennzeichnung mit Pos., Gerät, Art
-     (Gerät/Kleingerät), Verbucht am, Einsatzzeit und Notiz, mit **Summe Einsatzzeit**.
-  Preise und Geräte-Zeitwerte enthält das PDF nicht. Sind keine Rapportdaten vorhanden, steht in dem jeweiligen
-  Abschnitt ein Hinweis (z. B. „Keine Rapportstunden im Bautagebuch eingetragen.“). Tabellen laufen über mehrere Seiten
-  mit wiederholter Kopfzeile und Seitenzahlen („Seite X von Y“).
-- **Einklappbare Bereiche:** Wetter, Zeitenliste, Bautagebuch, Materialliste, Geräteliste, Lieferscheine und
-  Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf ein- und ausklappen; die Zusammenfassung
-  (z. B. „3 Materialpositionen · davon 2 Rapport“) und die Aktionsschaltflächen bleiben sichtbar. Der Zustand wird je
-  Bereich im Browser gespeichert (`localStorage`, z. B. `gm-pd-section-material`) und gilt daher auch nach dem
-  Neuladen oder beim Wechsel zwischen Projekten.
+- **Export „Rapport-PDF“ – ein Tagesrapport je Tag:** Jeder Tag im Bautagebuch hat die Schaltfläche **„Rapport-PDF“**
+  und exportiert **nur diesen Tag** (`GET /api/projects/:id/rapport-pdf?date=YYYY-MM-DD`). Die Schaltfläche
+  **„Rapport-PDF (alle Tage)“** im Kopf des Bautagebuchs lädt alle Tage herunter – dabei steht **jeder Tag auf einer
+  eigenen Seite** (ein Tagesrapport pro Tag, keine gemeinsame Liste und keine tagesübergreifende Summe). Dateiname:
+  `Rapportarbeiten_<Projektnummer>.pdf`. Jede Tages-Seite enthält:
+  1. **Tageskopf & Tageskennzahlen:** Projektnummer/-name, Auftraggeber, Baustellenadresse, Stand/Uhrzeit, Ersteller:in,
+     groß das Tagesdatum (z. B. „Sonntag, 20. Dezember 2026“) sowie drei Kennzahlen für diesen Tag – Rapportstunden,
+     Rapport-Material, Rapport-Geräte (inkl. Einsatzzeit).
+  2. **Rapportstunden (Bautagebuch):** die als Rapportstunden gekennzeichneten Zuordnungen **dieses Tages** mit Datum,
+     Art (LV-Position / Nicht vertraglich), Position bzw. Beschreibung, Mitarbeiter:in und Stunden, mit
+     **Summe Rapportstunden** des Tages.
+  3. **Material (Rapport):** die mit „Verbucht am“ an diesem Tag verbuchten Materialpositionen mit
+     Rapport-Kennzeichnung – Pos., Bezeichnung (Notiz als Unterzeile), Menge, Einheit, Art (Vom Lager / Zum Lager /
+     Lieferant) und Verbucht am.
+  4. **Geräte (Rapport):** die mit „Verbucht am“ an diesem Tag verbuchten Gerätezuordnungen mit Rapport-Kennzeichnung –
+     Pos., Gerät, Art (Gerät/Kleingerät), Verbucht am, Einsatzzeit und Notiz, mit **Summe Einsatzzeit** des Tages.
+  Die Tage werden chronologisch (aufsteigend) ausgegeben; auch ein Tag, der nur Rapport-Material oder Rapport-Geräte
+  enthält (weil das „Verbucht am“ auf diesen Tag fällt), bekommt eine eigene Seite. Für ein `?date=` ohne Daten
+  entsteht ein Tagesblatt mit Datum und Hinweisen (z. B. „Keine Rapportstunden an diesem Tag.“); gibt es im ganzen
+  Projekt keine Rapportdaten, entsteht eine Übersichtsseite mit allgemeinen Hinweisen. Preise und Geräte-Zeitwerte
+  enthält das PDF nicht. Tabellen laufen bei vielen Einträgen eines Tages über mehrere Seiten mit wiederholter
+  Kopfzeile; die Fußzeile zeigt „Seite X von Y“.
+- **Einklappbare Bereiche & Bautagebuch-Tage:** Wetter, Zeitenliste, Bautagebuch, Materialliste, Geräteliste,
+  Lieferscheine und Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf ein- und ausklappen; die
+  Zusammenfassung (z. B. „3 Materialpositionen · davon 2 Rapport“) und die Aktionsschaltflächen bleiben sichtbar.
+  Innerhalb des Bautagebuchs ist außerdem **jeder Tag** über den Pfeil links neben dem Datum ein- und ausklappbar; im
+  eingeklappten Zustand bleiben Datum, Status-Badge sowie die Schaltflächen „Rapport-PDF“ und „Zeit zuordnen“ sichtbar.
+  Der Zustand wird je Bereich im Browser gespeichert (`localStorage`, z. B. `gm-pd-section-material` bzw. je Tag
+  `gm-bt-day-<Projekt-ID>-<Datum>`) und gilt daher auch nach dem Neuladen oder beim Wechsel zwischen Projekten.
 
 ---
 
@@ -616,7 +625,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /projects/:id/weather` | Tageswetter für den Projektstandort (Open-Meteo; `{ weather: { date, location, weather_code, weather_label, temperature, temperature_min, temperature_max, precipitation, precipitation_probability, source, fetched_at, cached, … } }`) | angemeldet |
-| `GET /projects/:id/rapport-pdf` | Rapportarbeiten des Projekts als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): Rapportstunden aus dem Bautagebuch (`is_rapport`), Material mit `rapport`, Gerätezuordnungen mit `rapport`; ohne Preise/Zeitwerte | angemeldet |
+| `GET /projects/:id/rapport-pdf` | Rapportarbeiten als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): **je Tag eine eigene Seite** (Tagesrapport) mit den Rapportstunden des Tages (`is_rapport`), dem an diesem Tag verbuchten Rapport-Material (`rapport`, Tag von `created_at` in `Europe/Berlin`) und den an diesem Tag verbuchten Rapport-Geräten (`rapport`, `booked_on`); ohne Preise/Zeitwerte. Optional `?date=YYYY-MM-DD` für genau einen Tag (auch ohne Daten als Tagesblatt, ungültiges Datum → `400`) | angemeldet |
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |

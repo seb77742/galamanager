@@ -24,7 +24,7 @@ const UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette',
 const ORIGINS = [
   ['vom_lager', 'Vom Lager', 'blue'],
   ['zum_lager', 'Zum Lager', 'amber'],
-  ['lieferant', 'Lieferant (vor Ort)', 'green'],
+  ['lieferant', 'Lieferant', 'green'],
 ];
 const ORIGIN_MAP = Object.fromEntries(ORIGINS.map(([value, label, tone]) => [value, { label, tone }]));
 
@@ -177,7 +177,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
                 ? 'Material kommt aus dem eigenen Lager.'
                 : form.origin === 'zum_lager'
                   ? 'Material geht ins Lager, z. B. zur Entsorgung – wird beim Speichern dem Lagermaterial hinzugefügt.'
-                  : 'Material wurde von einem Lieferanten direkt vor Ort angeliefert – Lieferschein unten hinterlegen.'
+                  : 'Material wurde von einem Lieferanten angeliefert - Lieferschein unten hinterlegen.'
             }
           >
             <select value={form.origin} onChange={set('origin')}>

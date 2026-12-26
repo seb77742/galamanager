@@ -141,7 +141,7 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const ORIGIN_META = {
   vom_lager: { label: 'Vom Lager', tone: 'blue' },
   zum_lager: { label: 'Zum Lager', tone: 'amber' },
-  lieferant: { label: 'Lieferant (vor Ort)', tone: 'green' },
+  lieferant: { label: 'Lieferant', tone: 'green' },
 };
 
 function fmtSize(bytes) {
@@ -243,6 +243,208 @@ function RapportSwitch({ checked, busy, onChange, label }) {
       </span>
       <span className="rapport-switch-text">{checked ? 'Rapport' : '–'}</span>
     </label>
+  );
+}
+
+// Ein Tag im Bautagebuch – einklappbar; der Zustand bleibt je Projekt und Tag im Browser gespeichert.
+function readBtDayOpen(projectId, date) {
+  try {
+    const value = localStorage.getItem(`gm-bt-day-${projectId}-${date}`);
+    return value === null ? true : value === '1';
+  } catch {
+    return true;
+  }
+}
+
+function BautagebuchDay({ projectId, day, onAssign, onEdit, onDelete }) {
+  const [open, setOpen] = useState(() => readBtDayOpen(projectId, day.date));
+
+  function toggle() {
+    setOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(`gm-bt-day-${projectId}-${day.date}`, next ? '1' : '0');
+      } catch {
+        // localStorage nicht verfügbar – Zustand gilt dann nur für die aktuelle Ansicht
+      }
+      return next;
+    });
+  }
+
+  const stateClass = day.complete ? 'is-complete' : day.over_hours > 0 ? 'is-over' : 'is-open';
+
+  return (
+    <section className={`bt-day ${stateClass} ${open ? '' : 'is-collapsed'}`}>
+      <div className="bt-day-head">
+        <button
+          type="button"
+          className="bt-day-toggle"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={`bt-day-${day.date}`}
+          title={open ? 'Tag einklappen' : 'Tag ausklappen'}
+        >
+          <span className="bt-day-chevron" aria-hidden="true">
+            <ChevronDown size={16} />
+          </span>
+          <span className="bt-day-title">
+            <strong>{fmtDateLong(day.date)}</strong>
+            {day.complete ? (
+              <span className="badge badge-green">
+                <span className="badge-dot" />
+                Vollständig verteilt
+              </span>
+            ) : day.over_hours > 0 ? (
+              <span className="badge badge-red">
+                <span className="badge-dot" />
+                {fmtNum(day.over_hours, 2)} h überverteilt
+              </span>
+            ) : day.recorded_hours > 0 ? (
+              <span className="badge badge-amber">
+                <span className="badge-dot" />
+                {fmtNum(day.open_hours, 2)} h offen
+              </span>
+            ) : (
+              <span className="badge badge-gray">
+                <span className="badge-dot" />
+                Keine erfassten Stunden
+              </span>
+            )}
+          </span>
+        </button>
+        <div className="bt-day-actions">
+          <a
+            className="btn btn-sm btn-ghost"
+            href={`/api/projects/${projectId}/rapport-pdf?date=${day.date}`}
+            title="Rapport dieses Tages als PDF exportieren (Rapportstunden, Material und Geräte mit „Verbucht am“ an diesem Tag)"
+          >
+            <Download size={14} /> Rapport-PDF
+          </a>
+          {day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={onAssign}>
+              <Plus size={14} /> Zeit zuordnen
+            </button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <div id={`bt-day-${day.date}`} className="bt-day-body">
+          <div className="bt-day-meta">
+            <span>
+              <strong>{fmtNum(day.recorded_hours, 2)} h</strong> erfasst (alle Mitarbeiter)
+            </span>
+            <span>
+              <strong>{fmtNum(day.allocated_hours, 2)} h</strong> verteilt
+            </span>
+            {day.rapport_hours > 0 && (
+              <span>
+                <strong>{fmtNum(day.rapport_hours, 2)} h</strong> Rapportstunden
+              </span>
+            )}
+            {day.open_hours > 0 && (
+              <span className="bt-open">
+                <strong>{fmtNum(day.open_hours, 2)} h</strong> noch offen
+              </span>
+            )}
+            {day.over_hours > 0 && (
+              <span className="bt-over">
+                <strong>{fmtNum(day.over_hours, 2)} h</strong> überverteilt
+              </span>
+            )}
+          </div>
+
+          {day.entries.length > 0 && (
+            <div className="bt-entries">
+              {day.entries.map((entry) => (
+                <span
+                  key={entry.id}
+                  className="bt-entry-chip"
+                  title={`${entry.activity || 'Zeit'}${entry.start_time ? ` · ${entry.start_time}–${entry.end_time}` : ''} · ${entry.user_name}`}
+                >
+                  <span className="bt-dot" style={{ background: entry.user_color || '#2f855a' }} />
+                  {entry.user_name}: <strong>{fmtNum(entry.hours, 2)} h</strong>
+                  {entry.start_time && ` (${entry.start_time}–${entry.end_time})`}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {day.allocations.length === 0 ? (
+            <p className="muted bt-empty">
+              Noch keine Zuordnungen – es sind {fmtNum(day.recorded_hours, 2)} h zu verteilen.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table bt-table">
+                <thead>
+                  <tr>
+                    <th>Art</th>
+                    <th>Position / Beschreibung</th>
+                    <th className="num">Stunden</th>
+                    <th>Rapport</th>
+                    <th className="actions-col">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {day.allocations.map((a) => (
+                    <tr key={a.id}>
+                      <td className="nowrap">
+                        <span className={`badge badge-${a.kind === 'lv' ? 'blue' : 'amber'}`}>
+                          <span className="badge-dot" />
+                          {a.kind === 'lv' ? 'LV-Position' : 'Nicht vertraglich'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="cell-activity">
+                          {a.kind === 'lv'
+                            ? [a.position_no, a.position_title].filter(Boolean).join(' · ') || 'LV-Position'
+                            : a.description}
+                        </span>
+                        {a.created_by_name && <span className="cell-sub cell-block">von {a.created_by_name}</span>}
+                      </td>
+                      <td className="num nowrap">
+                        <strong>{fmtNum(a.hours, 2)} h</strong>
+                      </td>
+                      <td className="nowrap">
+                        {a.is_rapport ? (
+                          <span className="badge badge-amber">
+                            <span className="badge-dot" />
+                            Rapport
+                          </span>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Zuordnung bearbeiten"
+                            onClick={() => onEdit(a)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Zuordnung löschen"
+                            onClick={() => onDelete(a)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1977,9 +2179,9 @@ export default function ProjectDetail() {
           <a
             className="btn btn-sm btn-ghost"
             href={`/api/projects/${project.id}/rapport-pdf`}
-            title="Rapportarbeiten als PDF exportieren (Rapportstunden, Material und Geräte mit Rapport-Kennzeichnung)"
+            title="Rapportarbeiten als PDF exportieren – jeder Tag steht auf einer eigenen Seite (Rapportstunden, Material und Geräte mit „Verbucht am“ am jeweiligen Tag)"
           >
-            <Download size={15} /> Rapport-PDF exportieren
+            <Download size={15} /> Rapport-PDF (alle Tage)
           </a>
         }
       >
@@ -1992,162 +2194,17 @@ export default function ProjectDetail() {
         ) : (
           <div className="bt-days">
             {btDays.map((day) => (
-              <section
+              <BautagebuchDay
                 key={day.date}
-                className={`bt-day ${day.complete ? 'is-complete' : day.over_hours > 0 ? 'is-over' : 'is-open'}`}
-              >
-                <div className="bt-day-head">
-                  <div className="bt-day-title">
-                    <strong>{fmtDateLong(day.date)}</strong>
-                    {day.complete ? (
-                      <span className="badge badge-green">
-                        <span className="badge-dot" />
-                        Vollständig verteilt
-                      </span>
-                    ) : day.over_hours > 0 ? (
-                      <span className="badge badge-red">
-                        <span className="badge-dot" />
-                        {fmtNum(day.over_hours, 2)} h überverteilt
-                      </span>
-                    ) : day.recorded_hours > 0 ? (
-                      <span className="badge badge-amber">
-                        <span className="badge-dot" />
-                        {fmtNum(day.open_hours, 2)} h offen
-                      </span>
-                    ) : (
-                      <span className="badge badge-gray">
-                        <span className="badge-dot" />
-                        Keine erfassten Stunden
-                      </span>
-                    )}
-                  </div>
-                  {day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      onClick={() => setBtModal({ day, allocation: null })}
-                    >
-                      <Plus size={14} /> Zeit zuordnen
-                    </button>
-                  )}
-                </div>
-
-                <div className="bt-day-meta">
-                  <span>
-                    <strong>{fmtNum(day.recorded_hours, 2)} h</strong> erfasst (alle Mitarbeiter)
-                  </span>
-                  <span>
-                    <strong>{fmtNum(day.allocated_hours, 2)} h</strong> verteilt
-                  </span>
-                  {day.rapport_hours > 0 && (
-                    <span>
-                      <strong>{fmtNum(day.rapport_hours, 2)} h</strong> Rapportstunden
-                    </span>
-                  )}
-                  {day.open_hours > 0 && (
-                    <span className="bt-open">
-                      <strong>{fmtNum(day.open_hours, 2)} h</strong> noch offen
-                    </span>
-                  )}
-                  {day.over_hours > 0 && (
-                    <span className="bt-over">
-                      <strong>{fmtNum(day.over_hours, 2)} h</strong> überverteilt
-                    </span>
-                  )}
-                </div>
-
-                {day.entries.length > 0 && (
-                  <div className="bt-entries">
-                    {day.entries.map((entry) => (
-                      <span
-                        key={entry.id}
-                        className="bt-entry-chip"
-                        title={`${entry.activity || 'Zeit'}${entry.start_time ? ` · ${entry.start_time}–${entry.end_time}` : ''} · ${entry.user_name}`}
-                      >
-                        <span className="bt-dot" style={{ background: entry.user_color || '#2f855a' }} />
-                        {entry.user_name}: <strong>{fmtNum(entry.hours, 2)} h</strong>
-                        {entry.start_time && ` (${entry.start_time}–${entry.end_time})`}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {day.allocations.length === 0 ? (
-                  <p className="muted bt-empty">
-                    Noch keine Zuordnungen – es sind {fmtNum(day.recorded_hours, 2)} h zu verteilen.
-                  </p>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="table bt-table">
-                      <thead>
-                        <tr>
-                          <th>Art</th>
-                          <th>Position / Beschreibung</th>
-                          <th className="num">Stunden</th>
-                          <th>Rapport</th>
-                          <th className="actions-col">Aktionen</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {day.allocations.map((a) => (
-                          <tr key={a.id}>
-                            <td className="nowrap">
-                              <span className={`badge badge-${a.kind === 'lv' ? 'blue' : 'amber'}`}>
-                                <span className="badge-dot" />
-                                {a.kind === 'lv' ? 'LV-Position' : 'Nicht vertraglich'}
-                              </span>
-                            </td>
-                            <td>
-                              <span className="cell-activity">
-                                {a.kind === 'lv'
-                                  ? [a.position_no, a.position_title].filter(Boolean).join(' · ') || 'LV-Position'
-                                  : a.description}
-                              </span>
-                              {a.created_by_name && <span className="cell-sub cell-block">von {a.created_by_name}</span>}
-                            </td>
-                            <td className="num nowrap">
-                              <strong>{fmtNum(a.hours, 2)} h</strong>
-                            </td>
-                            <td className="nowrap">
-                              {a.is_rapport ? (
-                                <span className="badge badge-amber">
-                                  <span className="badge-dot" />
-                                  Rapport
-                                </span>
-                              ) : (
-                                <span className="muted">–</span>
-                              )}
-                            </td>
-                            <td className="actions-col">
-                              <div className="row-actions">
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  title="Zuordnung bearbeiten"
-                                  onClick={() => setBtModal({ day, allocation: a })}
-                                >
-                                  <Pencil size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn icon-btn-danger"
-                                  title="Zuordnung löschen"
-                                  onClick={() => {
-                                    setBtDeleteError('');
-                                    setBtDeleting({ day, allocation: a });
-                                  }}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+                projectId={project.id}
+                day={day}
+                onAssign={() => setBtModal({ day, allocation: null })}
+                onEdit={(allocation) => setBtModal({ day, allocation })}
+                onDelete={(allocation) => {
+                  setBtDeleteError('');
+                  setBtDeleting({ day, allocation });
+                }}
+              />
             ))}
           </div>
         )}

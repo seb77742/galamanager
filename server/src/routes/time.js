@@ -110,7 +110,9 @@ router.get('/', async (req, res) => {
   };
 
   if (req.user.role === 'mitarbeiter') {
-    add('t.user_id = ?', req.user.id);
+    // In der Projekt-Zeitenliste (Projektseite/Bautagebuch) sehen Mitarbeiter die Zeiten aller Kollegen;
+    // in der eigenen Zeiterfassung (ohne Projektfilter) weiterhin nur die eigenen Einträge.
+    if (!req.query.project_id) add('t.user_id = ?', req.user.id);
   } else if (req.query.user_id) {
     add('t.user_id = ?', Number(req.query.user_id));
   }

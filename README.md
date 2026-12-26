@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen), **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -30,7 +30,9 @@ Die Oberfläche ist durchgängig deutsch.
 | Dashboard | ✔ | ✔ | ✔ (eigene Zahlen) |
 | Projekte ansehen | ✔ | ✔ | ✔ |
 | Projekte anlegen / bearbeiten / löschen | ✔ | ✔ | – |
-| Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (nur eigene Zeiten) |
+| Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (alle Zeiten im Projekt, auch die der Kollegen) |
+| Bautagebuch: erfasste Stunden LV-Positionen / nicht vertraglichen Arbeiten zuordnen, Rapportstunden kennzeichnen | ✔ | ✔ | ✔ |
+| Bautagebuch-Zuordnungen aller Mitarbeiter bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
@@ -330,6 +332,38 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   keinen, meldet die Karte „Wetterdaten konnten nicht geladen werden“ mit „Erneut versuchen“. Das Projekt selbst
   bleibt unabhängig davon nutzbar.
 
+**Bautagebuch**
+
+- Auf der Projektseite steht unter der Zeitenliste der Bereich **Bautagebuch**. Er gruppiert die **erfassten Zeiten
+  aller Mitarbeiter** des Projekts tageweise (neueste zuerst; abgelehnte Zeiteinträge zählen nicht). Jeder Tag zeigt die
+  erfassten Stunden, die bereits verteilten Stunden, offene bzw. überverteilte Stunden, Rapportstunden und die
+  einzelnen Zeiteinträge der Mitarbeiter (Name, Stunden, Von–Bis).
+- **Zeiten zuordnen:** Über **„Zeit zuordnen“** ordnet der Mitarbeiter die erfassten Stunden eines Tages zu:
+  - **LV-Position (Vertragsarbeit):** Auswahl einer Position aus dem Leistungsverzeichnis des Projekts (OZ, Kurztext
+    und Titel werden angezeigt). Beim Zuordnen werden OZ und Kurztext als Momentaufnahme gespeichert; das Löschen
+    einer LV-Position entfernt die Zuordnung nicht (`lv_item_id` wird `NULL`, OZ/Text bleiben erhalten).
+  - **Nicht vertragliche Arbeit:** eigene Beschreibung der Arbeit (Pflicht, max. 2.000 Zeichen) und Zuordnung der
+    Stunden – z. B. zusätzliche Arbeiten außerhalb des Vertrags.
+  - **Rapportstunden:** Jede Zuordnung kann als Rapportstunde gekennzeichnet werden; die Rapportstunden werden je Tag
+    und in der Gesamtübersicht ausgewiesen.
+- **Verteilung auf den Tag:** Die Summe aller Zuordnungen eines Tages (projektweit, über alle Mitarbeiter) darf die
+  erfassten Stunden des Tages nicht überschreiten. Das Modal zeigt an, wie viele Stunden noch verfügbar sind; das
+  Backend lehnt zu große Werte mit `409` und einer deutschen Meldung ab („An diesem Tag sind nur noch … h offen“ bzw.
+  „Alle erfassten Stunden dieses Tages sind bereits verteilt“). Beim Bearbeiten steht die eigene bisherige Zuordnung
+  wieder zur Verfügung. Werden später Zeiteinträge gelöscht, kann ein Tag auch **überverteilt** sein – das wird rot
+  angezeigt; die Zuordnung muss dann gekürzt oder gelöscht werden.
+- **Status je Tag:** „Vollständig verteilt“ (grün, Summe = erfasste Stunden), „… h offen“ (gelb, Sammelbutton
+  „Zeit zuordnen“), „… h überverteilt“ (rot, kein neuer Eintrag möglich) oder „Keine erfassten Stunden“ (grau, z. B.
+  wenn nur noch Zuordnungen vorhanden sind). Zuordnungen lassen sich jederzeit über das Stift-/Papierkorb-Symbol
+  bearbeiten oder löschen; das Löschen gibt die Stunden wieder frei.
+- **Rechte:** Alle angemeldeten Rollen (auch Mitarbeiter) können Zuordnungen erfassen, bearbeiten und löschen; die
+  Preise des Leistungsverzeichnisses sind dafür nicht nötig und bleiben für Mitarbeiter ausgeblendet. Die
+  Projekt-Zeitenliste (`GET /api/time-entries?project_id=…`) ist für Mitarbeiter ebenfalls für alle Kollegen sichtbar;
+  in der eigenen Zeiterfassung ohne Projektfilter (`from`/`to`) sehen Mitarbeiter weiterhin nur die eigenen Einträge.
+- **Kennzahlen:** Die Karte fasst zusammen: Tage, erfasste Stunden, verteilte Stunden, offene/überverteilte Stunden und
+  Rapportstunden. Die LV-Zuordnungen werden aus dem Leistungsverzeichnis (Baumstruktur) vorgeschlagen, solange
+  mindestens eine Position existiert; sonst startet das Modal mit „Nicht vertragliche Arbeit“.
+
 ---
 
 ## Technik
@@ -359,7 +393,7 @@ Galamanager/
 │  │  ├─ utils.js            Validierung & Stundenberechnung
 │  │  ├─ weather.js          Tageswetter (Open-Meteo) inkl. Tages-Cache
 │  │  ├─ gaeb.js             GAEB-Parser (DA XML, GAEB 90, GAEB 2000): Kopf, Hierarchie, Positionen, Arten, Preise
-│  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, dashboard
+│  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, bautagebuch, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
 │  └─ .env.example           Vorlage
@@ -550,9 +584,12 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /projects/:id/weather` | Tageswetter für den Projektstandort (Open-Meteo; `{ weather: { date, location, weather_code, weather_label, temperature, temperature_min, temperature_max, precipitation, precipitation_probability, source, fetched_at, cached, … } }`) | angemeldet |
-| `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: nur eigene) | angemeldet |
+| `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
+| `GET /bautagebuch?project_id=…` | Bautagebuch eines Projekts: `{ days: [{ date, recorded_hours, allocated_hours, rapport_hours, open_hours, over_hours, complete, entries: [{ id, user_id, user_name, user_color, start_time, end_time, break_minutes, hours, activity, note, status … }], allocations: [{ id, kind, lv_item_id, position_no, position_title, description, hours, is_rapport, created_by_name, … }] }] }` – Tage mit erfassten Zeiten (alle Mitarbeiter, abgelehnte Einträge zählen nicht) bzw. Zuordnungen, neueste zuerst | angemeldet |
+| `POST /bautagebuch` | Zeit zuordnen `{ project_id, date, kind: 'lv' \| 'nicht_vertraglich', lv_item_id?, description?, hours, is_rapport? }` (`lv_item_id` muss zum Projekt gehören; bei `nicht_vertraglich` ist `description` Pflicht; Summe der Zuordnungen ≤ erfasste Stunden des Tages, sonst `409`) | angemeldet |
+| `PUT/DELETE /bautagebuch/:id` | Zuordnung bearbeiten (gleiche Felder/Regeln; eigene Stunden stehen wieder zur Verfügung) / löschen (Stunden werden wieder offen) | angemeldet |
 | `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`) | angemeldet |
 | `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen `{ project_id, user_id, date, start_time, end_time, note, device_ids?: [...] }`; Geräte werden dem Projekt zugeordnet; Kolonnen-Einsätze einzeln gesperrt (`409`) | Admin, Bauleiter |
 | `POST /planning/crews` | Kolonne planen `{ name, project_id, date, start_time, end_time, note, user_ids: [...], device_ids?: [...] }` (legt je Mitglied einen Einsatz an, ordnet Geräte der Kolonne + dem Projekt zu) | Admin, Bauleiter |
@@ -596,7 +633,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql
@@ -610,7 +647,7 @@ Danach das Backend neu starten – Schema und Seed werden frisch angelegt.
 
 ## Nächste Ausbauschritte (über den Kern-MVP hinaus)
 
-- Bautagebuch mit Fotos und Dokumentation
+- Bautagebuch um Fotos, Baustellenberichte (PDF-Export) und Wetterdokumentation erweitern
 - Abwesenheiten / Urlaub und Krankmeldungen
 - Material- und Fuhrparkplanung (Verbrauchsmaterial, Fahrzeuge)
 - Controlling / Auswertungen (Stunden je Projekt, Nachkalkulation)

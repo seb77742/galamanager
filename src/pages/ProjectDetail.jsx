@@ -19,11 +19,12 @@ import {
   Download,
   Wrench,
   ListTree,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
-import { fmtDate, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
+import { fmtDate, fmtDateLong, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import {
@@ -674,6 +675,186 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
   );
 }
 
+function lvPositionsForSelect(titles) {
+  const out = [];
+  for (const node of flattenLvTree(titles || [])) {
+    for (const item of node.items || []) {
+      out.push({
+        id: item.id,
+        position_no: item.position_no || '',
+        label: item.short_text || (item.description || '').split('\n')[0] || 'Position',
+        section: `${node.title_no ? `${node.title_no} ` : ''}${node.name}`,
+        description: item.description || '',
+      });
+    }
+  }
+  return out;
+}
+
+function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSaved }) {
+  const toast = useToast();
+  const isEdit = Boolean(allocation);
+  const options = useMemo(() => lvPositionsForSelect(lvTitles), [lvTitles]);
+  const ownHours = allocation ? Number(allocation.hours) || 0 : 0;
+  const available = Math.round((Number(day.open_hours || 0) + ownHours) * 100) / 100;
+  const [form, setForm] = useState(() => ({
+    kind: allocation?.kind || (options.length > 0 ? 'lv' : 'nicht_vertraglich'),
+    lv_item_id: allocation?.lv_item_id ? String(allocation.lv_item_id) : options[0] ? String(options[0].id) : '',
+    description: allocation?.kind === 'nicht_vertraglich' ? allocation.description || '' : '',
+    hours: allocation ? String(allocation.hours) : day.open_hours > 0 ? String(day.open_hours) : '',
+    is_rapport: Boolean(allocation?.is_rapport),
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const selected = options.find((o) => String(o.id) === String(form.lv_item_id)) || null;
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (form.kind === 'lv' && !form.lv_item_id) return setError('Bitte eine LV-Position auswählen.');
+    if (form.kind === 'nicht_vertraglich' && !form.description.trim()) {
+      return setError('Bitte die nicht vertragliche Arbeit beschreiben.');
+    }
+    const h = Number(form.hours);
+    if (!Number.isFinite(h) || h <= 0) return setError('Bitte eine Stundenzahl größer als 0 angeben.');
+    if (h > 24) return setError('Bitte höchstens 24 Stunden pro Zuordnung angeben.');
+    if (Math.round(h * 100) > Math.round(available * 100)) {
+      return setError(
+        `An diesem Tag sind nur noch ${fmtNum(available, 2)} h verfügbar (erfasst: ${fmtNum(day.recorded_hours, 2)} h).`
+      );
+    }
+    setBusy(true);
+    try {
+      const body = {
+        project_id: projectId,
+        date: day.date,
+        kind: form.kind,
+        lv_item_id: form.kind === 'lv' ? Number(form.lv_item_id) : null,
+        description: form.kind === 'nicht_vertraglich' ? form.description : '',
+        hours: h,
+        is_rapport: form.is_rapport,
+      };
+      if (isEdit) {
+        await api(`/bautagebuch/${allocation.id}`, { method: 'PUT', body });
+        toast('Zuordnung wurde aktualisiert.');
+      } else {
+        await api('/bautagebuch', { method: 'POST', body });
+        toast('Zeit wurde zugeordnet.');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isEdit ? 'Zuordnung bearbeiten' : 'Zeit zuordnen'}
+      subtitle={`${fmtDateLong(day.date)} · ${fmtNum(day.recorded_hours, 2)} h erfasst (alle Mitarbeiter) · ${fmtNum(available, 2)} h verfügbar`}
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <Field
+          label="Art"
+          hint={
+            form.kind === 'lv'
+              ? 'Ausgeführte Vertragsarbeit – Zuordnung zu einer Position des Leistungsverzeichnisses.'
+              : 'Nicht vertragliche Arbeit – Position selbst beschreiben und die erfasste Zeit zuordnen.'
+          }
+        >
+          <select value={form.kind} onChange={set('kind')}>
+            <option value="lv">LV-Position (Vertragsarbeit)</option>
+            <option value="nicht_vertraglich">Nicht vertragliche Arbeit</option>
+          </select>
+        </Field>
+
+        {form.kind === 'lv' ? (
+          options.length === 0 ? (
+            <div className="alert alert-info">
+              Es sind keine Positionen im Leistungsverzeichnis vorhanden. Bitte zuerst das LV befüllen oder „Nicht
+              vertragliche Arbeit“ wählen.
+            </div>
+          ) : (
+            <>
+              <Field label="LV-Position" required>
+                <select value={form.lv_item_id} onChange={set('lv_item_id')} required>
+                  <option value="">Position wählen …</option>
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.position_no ? `${o.position_no} · ` : ''}
+                      {o.label} – {o.section}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {selected && (
+                <div className="dn-existing">
+                  <FileText size={15} />
+                  <span>
+                    {selected.position_no ? `${selected.position_no} · ` : ''}
+                    {selected.label}
+                  </span>
+                </div>
+              )}
+            </>
+          )
+        ) : (
+          <Field label="Beschreibung der Arbeit" required hint="Eigene Position für die nicht vertragliche Arbeit">
+            <textarea
+              rows={3}
+              value={form.description}
+              onChange={set('description')}
+              placeholder="z. B. Zusätzliche Pflasterarbeiten am Eingang"
+              required
+            />
+          </Field>
+        )}
+
+        <div className="form-grid form-grid-2">
+          <Field label="Stunden" required hint={`Noch offen: ${fmtNum(day.open_hours, 2)} h`}>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={form.hours}
+              onChange={set('hours')}
+              placeholder="z. B. 4"
+              required
+            />
+          </Field>
+          <div className="field">
+            <span className="field-label">Rapportstunden</span>
+            <label className="checkline checkline-box">
+              <input
+                type="checkbox"
+                checked={form.is_rapport}
+                onChange={(e) => setForm((f) => ({ ...f, is_rapport: e.target.checked }))}
+              />
+              <span>Als Rapportstunden kennzeichnen</span>
+            </label>
+          </div>
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Zeit zuordnen'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
 const GAEB_EXTENSIONS = [
   'x81', 'x82', 'x83', 'x84', 'x85', 'x86', 'x87', 'x88', 'x89', 'xml',
@@ -1318,6 +1499,7 @@ export default function ProjectDetail() {
 
   const [project, setProject] = useState(null);
   const [entries, setEntries] = useState([]);
+  const [btDays, setBtDays] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [devices, setDevices] = useState([]);
   const [projectDevices, setProjectDevices] = useState([]);
@@ -1333,6 +1515,10 @@ export default function ProjectDetail() {
   const [itemModal, setItemModal] = useState(null);
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
+  const [btModal, setBtModal] = useState(null);
+  const [btDeleting, setBtDeleting] = useState(null);
+  const [btDeleteBusy, setBtDeleteBusy] = useState(false);
+  const [btDeleteError, setBtDeleteError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [deviceModal, setDeviceModal] = useState(null);
@@ -1355,11 +1541,13 @@ export default function ProjectDetail() {
       api('/stock-items'),
       api('/devices'),
       api(`/project-devices${qs({ project_id: id })}`),
+      api(`/bautagebuch${qs({ project_id: id })}`),
     ])
-      .then(([p, t, m, l, dn, s, dev, pd]) => {
+      .then(([p, t, m, l, dn, s, dev, pd, bt]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
+        setBtDays(bt.days || []);
         setMaterials(m.materials);
         setLvTitles(l.titles || []);
         setLvHeader(l.header || emptyLvHeader());
@@ -1405,8 +1593,37 @@ export default function ProjectDetail() {
   const lvHasPrices = useMemo(() => lvTreeHasPrices(lvTitles), [lvTitles]);
   const lvTotal = useMemo(() => lvTreeTotal(lvTitles), [lvTitles]);
 
+  const btTotals = useMemo(() => {
+    const t = { recorded: 0, allocated: 0, open: 0, over: 0, rapport: 0 };
+    for (const day of btDays) {
+      t.recorded += Number(day.recorded_hours) || 0;
+      t.allocated += Number(day.allocated_hours) || 0;
+      t.open += Number(day.open_hours) || 0;
+      t.over += Number(day.over_hours) || 0;
+      t.rapport += Number(day.rapport_hours) || 0;
+    }
+    const r = (n) => Math.round(n * 100) / 100;
+    return { recorded: r(t.recorded), allocated: r(t.allocated), open: r(t.open), over: r(t.over), rapport: r(t.rapport) };
+  }, [btDays]);
+
   function canDeleteNote(n) {
     return canPlan || (user && n.created_by === user.id);
+  }
+
+  async function confirmDeleteBt() {
+    if (!btDeleting) return;
+    setBtDeleteBusy(true);
+    setBtDeleteError('');
+    try {
+      await api(`/bautagebuch/${btDeleting.allocation.id}`, { method: 'DELETE' });
+      toast('Zuordnung wurde gelöscht.');
+      setBtDeleting(null);
+      reload();
+    } catch (err) {
+      setBtDeleteError(err.message);
+    } finally {
+      setBtDeleteBusy(false);
+    }
   }
 
   async function confirmDeleteDevice() {
@@ -1565,7 +1782,7 @@ export default function ProjectDetail() {
               <thead>
                 <tr>
                   <th>Datum</th>
-                  {canPlan && <th>Mitarbeiter</th>}
+                  <th>Mitarbeiter</th>
                   <th>Zeit</th>
                   <th className="num">Stunden</th>
                   <th>Tätigkeit</th>
@@ -1578,14 +1795,12 @@ export default function ProjectDetail() {
                     <td className="nowrap">
                       <span className="cell-date">{fmtDateShort(e.date)}</span>
                     </td>
-                    {canPlan && (
-                      <td>
-                        <span className="cell-user">
-                          <Avatar name={e.user_name} color={e.user_color} size={28} />
-                          {e.user_name}
-                        </span>
-                      </td>
-                    )}
+                    <td>
+                      <span className="cell-user">
+                        <Avatar name={e.user_name} color={e.user_color} size={28} />
+                        {e.user_name}
+                      </span>
+                    </td>
                     <td className="nowrap">
                       {e.start_time && e.end_time ? (
                         <>
@@ -1612,6 +1827,191 @@ export default function ProjectDetail() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3 className="with-icon">
+              <BookOpen size={18} /> Bautagebuch
+            </h3>
+            <p>
+              {btDays.length} {btDays.length === 1 ? 'Tag' : 'Tage'} · {fmtNum(btTotals.recorded, 2)} h erfasst ·{' '}
+              {fmtNum(btTotals.allocated, 2)} h verteilt
+              {btTotals.open > 0 ? ` · ${fmtNum(btTotals.open, 2)} h offen` : ''}
+              {btTotals.over > 0 ? ` · ${fmtNum(btTotals.over, 2)} h überverteilt` : ''}
+              {btTotals.rapport > 0 ? ` · ${fmtNum(btTotals.rapport, 2)} h Rapportstunden` : ''}
+            </p>
+          </div>
+        </div>
+        {btDays.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="Noch keine Zeiten für das Bautagebuch"
+            text="Sobald Mitarbeiter Zeiten auf dieses Projekt erfassen, können die Stunden hier den Positionen des Leistungsverzeichnisses, nicht vertraglichen Arbeiten oder Rapportstunden zugeordnet werden."
+          />
+        ) : (
+          <div className="bt-days">
+            {btDays.map((day) => (
+              <section
+                key={day.date}
+                className={`bt-day ${day.complete ? 'is-complete' : day.over_hours > 0 ? 'is-over' : 'is-open'}`}
+              >
+                <div className="bt-day-head">
+                  <div className="bt-day-title">
+                    <strong>{fmtDateLong(day.date)}</strong>
+                    {day.complete ? (
+                      <span className="badge badge-green">
+                        <span className="badge-dot" />
+                        Vollständig verteilt
+                      </span>
+                    ) : day.over_hours > 0 ? (
+                      <span className="badge badge-red">
+                        <span className="badge-dot" />
+                        {fmtNum(day.over_hours, 2)} h überverteilt
+                      </span>
+                    ) : day.recorded_hours > 0 ? (
+                      <span className="badge badge-amber">
+                        <span className="badge-dot" />
+                        {fmtNum(day.open_hours, 2)} h offen
+                      </span>
+                    ) : (
+                      <span className="badge badge-gray">
+                        <span className="badge-dot" />
+                        Keine erfassten Stunden
+                      </span>
+                    )}
+                  </div>
+                  {day.recorded_hours > 0 && day.open_hours > 0 && day.over_hours === 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => setBtModal({ day, allocation: null })}
+                    >
+                      <Plus size={14} /> Zeit zuordnen
+                    </button>
+                  )}
+                </div>
+
+                <div className="bt-day-meta">
+                  <span>
+                    <strong>{fmtNum(day.recorded_hours, 2)} h</strong> erfasst (alle Mitarbeiter)
+                  </span>
+                  <span>
+                    <strong>{fmtNum(day.allocated_hours, 2)} h</strong> verteilt
+                  </span>
+                  {day.rapport_hours > 0 && (
+                    <span>
+                      <strong>{fmtNum(day.rapport_hours, 2)} h</strong> Rapportstunden
+                    </span>
+                  )}
+                  {day.open_hours > 0 && (
+                    <span className="bt-open">
+                      <strong>{fmtNum(day.open_hours, 2)} h</strong> noch offen
+                    </span>
+                  )}
+                  {day.over_hours > 0 && (
+                    <span className="bt-over">
+                      <strong>{fmtNum(day.over_hours, 2)} h</strong> überverteilt
+                    </span>
+                  )}
+                </div>
+
+                {day.entries.length > 0 && (
+                  <div className="bt-entries">
+                    {day.entries.map((entry) => (
+                      <span
+                        key={entry.id}
+                        className="bt-entry-chip"
+                        title={`${entry.activity || 'Zeit'}${entry.start_time ? ` · ${entry.start_time}–${entry.end_time}` : ''} · ${entry.user_name}`}
+                      >
+                        <span className="bt-dot" style={{ background: entry.user_color || '#2f855a' }} />
+                        {entry.user_name}: <strong>{fmtNum(entry.hours, 2)} h</strong>
+                        {entry.start_time && ` (${entry.start_time}–${entry.end_time})`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {day.allocations.length === 0 ? (
+                  <p className="muted bt-empty">
+                    Noch keine Zuordnungen – es sind {fmtNum(day.recorded_hours, 2)} h zu verteilen.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="table bt-table">
+                      <thead>
+                        <tr>
+                          <th>Art</th>
+                          <th>Position / Beschreibung</th>
+                          <th className="num">Stunden</th>
+                          <th>Rapport</th>
+                          <th className="actions-col">Aktionen</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {day.allocations.map((a) => (
+                          <tr key={a.id}>
+                            <td className="nowrap">
+                              <span className={`badge badge-${a.kind === 'lv' ? 'blue' : 'amber'}`}>
+                                <span className="badge-dot" />
+                                {a.kind === 'lv' ? 'LV-Position' : 'Nicht vertraglich'}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="cell-activity">
+                                {a.kind === 'lv'
+                                  ? [a.position_no, a.position_title].filter(Boolean).join(' · ') || 'LV-Position'
+                                  : a.description}
+                              </span>
+                              {a.created_by_name && <span className="cell-sub cell-block">von {a.created_by_name}</span>}
+                            </td>
+                            <td className="num nowrap">
+                              <strong>{fmtNum(a.hours, 2)} h</strong>
+                            </td>
+                            <td className="nowrap">
+                              {a.is_rapport ? (
+                                <span className="badge badge-amber">
+                                  <span className="badge-dot" />
+                                  Rapport
+                                </span>
+                              ) : (
+                                <span className="muted">–</span>
+                              )}
+                            </td>
+                            <td className="actions-col">
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="Zuordnung bearbeiten"
+                                  onClick={() => setBtModal({ day, allocation: a })}
+                                >
+                                  <Pencil size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn icon-btn-danger"
+                                  title="Zuordnung löschen"
+                                  onClick={() => {
+                                    setBtDeleteError('');
+                                    setBtDeleting({ day, allocation: a });
+                                  }}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            ))}
           </div>
         )}
       </div>
@@ -2035,6 +2435,41 @@ export default function ProjectDetail() {
           onClose={() => setGaebOpen(false)}
           onSaved={reload}
         />
+      )}
+
+      {btModal && (
+        <BautagebuchModal
+          projectId={project.id}
+          day={btModal.day}
+          allocation={btModal.allocation}
+          lvTitles={lvTitles}
+          onClose={() => setBtModal(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {btDeleting && (
+        <ConfirmDialog
+          title="Zuordnung löschen?"
+          confirmLabel="Zuordnung löschen"
+          busy={btDeleteBusy}
+          error={btDeleteError}
+          onCancel={() => setBtDeleting(null)}
+          onConfirm={confirmDeleteBt}
+        >
+          <p>
+            Soll die Zuordnung{' '}
+            <strong>
+              {btDeleting.allocation.kind === 'lv'
+                ? [btDeleting.allocation.position_no, btDeleting.allocation.position_title].filter(Boolean).join(' · ') ||
+                  'LV-Position'
+                : btDeleting.allocation.description}
+            </strong>{' '}
+            über <strong>{fmtNum(btDeleting.allocation.hours, 2)} h</strong> am {fmtDateShort(btDeleting.day.date)} wirklich
+            gelöscht werden?
+          </p>
+          <p className="muted">Die Stunden stehen danach wieder als „offen“ zur Verteilung zur Verfügung.</p>
+        </ConfirmDialog>
       )}
 
       {uploadOpen && (

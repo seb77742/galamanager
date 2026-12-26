@@ -338,6 +338,24 @@ CREATE TABLE IF NOT EXISTS weather_cache (
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (location_key, date)
 );
+
+-- Bautagebuch: Zuordnung der erfassten Tagesstunden zu LV-Positionen oder nicht vertraglichen Arbeiten,
+-- optional als Rapportstunden gekennzeichnet.
+CREATE TABLE IF NOT EXISTS bautagebuch (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('lv','nicht_vertraglich')),
+  lv_item_id INTEGER REFERENCES lv_items(id) ON DELETE SET NULL,
+  position_no TEXT,
+  position_title TEXT,
+  description TEXT,
+  hours NUMERIC(6,2) NOT NULL CHECK (hours > 0),
+  is_rapport BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_bautagebuch_project_date ON bautagebuch(project_id, date);
 `;
 
 const COLORS = {

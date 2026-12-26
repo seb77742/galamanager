@@ -3842,3 +3842,115 @@ button.plan-item:hover {
     padding-left: 10px;
   }
 }
+
+/* ---------- Bautagebuch ---------- */
+
+.bt-days {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bt-day {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.bt-day.is-complete {
+  border-left: 4px solid var(--brand-600);
+}
+
+.bt-day.is-open {
+  border-left: 4px solid var(--amber-600);
+}
+
+.bt-day.is-over {
+  border-left: 4px solid var(--red-600);
+}
+
+.bt-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.bt-day-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.bt-day-title strong {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.bt-day-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 14px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.bt-day-meta strong {
+  color: var(--ink);
+}
+
+.bt-open strong {
+  color: #b45309;
+}
+
+.bt-over strong {
+  color: var(--red-600);
+}
+
+.bt-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 2px;
+}
+
+.bt-entry-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bt-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.bt-day .table-wrap {
+  margin: 8px 0 0;
+  padding: 0 14px 10px;
+}
+
+.bt-table {
+  border-top: 1px solid var(--line);
+}
+
+.bt-empty {
+  padding: 12px 14px 14px;
+  font-size: 13px;
+}

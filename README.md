@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Bilder** (Bilder der Baustelle hochladen oder mit dem Smartphone direkt fotografieren, ansehen, löschen) und **Aufmaße** (Aufmaße als Bild hochladen bzw. fotografieren oder zusätzlich als PDF hochladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -48,6 +48,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
 | Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | – |
 | Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
+| Bilder & Aufmaße hochladen / ansehen (Bilder fotografieren, Aufmaße auch als PDF) | ✔ | ✔ | ✔ |
+| Bilder & Aufmaße löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsätze planen / ändern / löschen | ✔ | ✔ | – |
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
@@ -149,6 +151,25 @@ Die Oberfläche ist durchgängig deutsch.
   alle Lieferscheine, Mitarbeiter nur ihre eigenen.
 - Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
   seine Lieferscheine mit entfernt.
+
+**Bilder & Aufmaße**
+
+- Die Projektseite hat zwei weitere einklappbare Bereiche: **Bilder** und **Aufmaße** (Kachel-Übersicht wie bei den
+  Lieferscheinen, Zustand wird in `localStorage` gespeichert: `gm-pd-section-bilder` / `gm-pd-section-aufmasse`).
+- **Bilder:** Über **„Bild hinzufügen“** kann man ein Bild **auswählen** (Datei-Upload) oder **„Foto aufnehmen“** –
+  auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Erlaubt sind **JPG, PNG und WebP bis
+  15 MB** (Dateisignatur wird geprüft); PDFs sind hier nicht erlaubt.
+- **Aufmaße:** Über **„Aufmaß hinzufügen“** ebenfalls per Datei-Upload oder Kamera-Foto; **zusätzlich sind
+  PDF-Dateien erlaubt** (JPG/PNG/WebP/PDF, max. 15 MB, Signaturprüfung). PDF-Aufmaße erscheinen als Kachel mit
+  Dokument-Symbol und „PDF“-Badge und werden in einer eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“
+  dargestellt; Bilder groß als Bild.
+- Bezeichnung und Notiz sind beim Hochladen optional. Klick auf eine Kachel öffnet die große Ansicht mit Metadaten
+  (Dateiname, Größe, Person, Datum) und Notiz; dort kann man die Datei auch löschen.
+- **Speicherung & Rechte:** Die Dateien liegen als `BYTEA` in der Tabelle `project_files` (`kind` = `bild` |
+  `aufmass`, `title`, `note`, `filename`, `mime_type`, `size_bytes`, `data`, `created_by`, `created_at`; kein
+  Upload-Volume nötig) und werden über `GET /api/project-files/:id/file` ausgeliefert (nur angemeldet). Hochladen,
+  ansehen und löschen dürfen alle Rollen (Mitarbeiter nur eigene Dateien löschen); Admin/Bauleiter löschen alle. Beim
+  Löschen eines Projekts werden seine Bilder/Aufmaße mit entfernt.
 
 **Lagermaterial & eigene Lieferscheine (PDF)**
 
@@ -468,7 +489,7 @@ Galamanager/
 │  │  ├─ gaeb.js             GAEB-Parser (DA XML, GAEB 90, GAEB 2000): Kopf, Hierarchie, Positionen, Arten, Preise
 │  │  ├─ rapportPdf.js       Rapportarbeiten-PDF (Tagesrapport: Rapportstunden, Rapport-Material, Rapport-Geräte)
 │  │  ├─ bautagebuchPdf.js   Bautagebuch-PDF je Tag (Wetter, Mitarbeiter mit Zeiten & Arbeiten, Material, Geräte)
-│  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, bautagebuch, dashboard
+│  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, bautagebuch, projectFiles, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
 │  └─ .env.example           Vorlage
@@ -689,6 +710,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
+| `GET /project-files?project_id&kind` | Bilder (`kind=bild`) bzw. Aufmaße (`kind=aufmass`) eines Projekts als Metadaten (ohne Dateiinhalt); ohne `kind` alle Dateien des Projekts | angemeldet |
+| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64 }` – bei `bild` nur JPG/PNG/WebP, bei `aufmass` zusätzlich PDF, max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
+| `GET /project-files/:id/file` | Datei eines Bilds/Aufmaßes ausliefern (Bild mit seinem MIME-Typ, PDF mit `application/pdf` und `Content-Disposition: inline`) | angemeldet |
+| `DELETE /project-files/:id` | Bild/Aufmaß löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene) |
 | `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |
 | `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, note }` | Admin, Bauleiter |
 | `GET /addresses?type` | Adressen (Kunden & Lieferanten), optional gefiltert nach `type=kunde\|lieferant` | angemeldet |
@@ -713,7 +738,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `project_files`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

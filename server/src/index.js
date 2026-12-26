@@ -19,6 +19,7 @@ import projectDeviceRoutes from './routes/projectDevices.js';
 import lvRoutes from './routes/lv.js';
 import deliveryNoteRoutes from './routes/deliveryNotes.js';
 import battleLogRoutes from './routes/bautagebuch.js';
+import projectFileRoutes from './routes/projectFiles.js';
 import dashboardRoutes from './routes/dashboard.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -48,6 +49,7 @@ app.use('/api/project-devices', projectDeviceRoutes);
 app.use('/api/lv', lvRoutes);
 app.use('/api/delivery-notes', deliveryNoteRoutes);
 app.use('/api/bautagebuch', battleLogRoutes);
+app.use('/api/project-files', projectFileRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' }));

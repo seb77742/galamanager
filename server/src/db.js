@@ -362,6 +362,22 @@ CREATE TABLE IF NOT EXISTS bautagebuch (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_bautagebuch_project_date ON bautagebuch(project_id, date);
+
+-- Projektdateien: Bilder („Bilder“) und Aufmaße („Aufmaße“, Bilder oder PDFs) je Projekt
+CREATE TABLE IF NOT EXISTS project_files (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('bild', 'aufmass')),
+  title TEXT,
+  note TEXT,
+  filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  data BYTEA NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_project_files_project_kind ON project_files(project_id, kind);
 `;
 
 const COLORS = {

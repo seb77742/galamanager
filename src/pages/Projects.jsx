@@ -57,6 +57,12 @@ function emptyForm(projects) {
   };
 }
 
+// Anschrift eines Kunden aus den Adressen als Projektadresse („Straße, PLZ Ort“)
+function customerAddress(a) {
+  const line2 = [a.zip, a.city].filter(Boolean).join(' ');
+  return [a.street, line2].filter(Boolean).join(', ');
+}
+
 function ProjectFormModal({ project, projects, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(project);
@@ -76,10 +82,47 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
         }
       : emptyForm(projects)
   );
+  const [customers, setCustomers] = useState([]);
+  const [customerId, setCustomerId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Kunden aus dem Adressverzeichnis laden (nur Art „Kunde“) – zur Auswahl beim Anlegen/Bearbeiten
+  useEffect(() => {
+    let alive = true;
+    api('/addresses?type=kunde')
+      .then((d) => {
+        if (!alive) return;
+        setCustomers(d.addresses);
+        if (isEdit && project.client) {
+          const match = d.addresses.find(
+            (a) => a.name.toLowerCase() === String(project.client).trim().toLowerCase()
+          );
+          if (match) setCustomerId(String(match.id));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isEdit, project]);
+
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function onClientChange(e) {
+    const value = e.target.value;
+    setCustomerId('');
+    setForm((f) => ({ ...f, client: value }));
+  }
+
+  function onPickCustomer(e) {
+    const value = e.target.value;
+    setCustomerId(value);
+    if (!value) return;
+    const c = customers.find((x) => String(x.id) === value);
+    if (!c) return;
+    setForm((f) => ({ ...f, client: c.name, address: customerAddress(c) }));
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -129,8 +172,36 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
           <Field label="Projektname" required className="span-2">
             <input value={form.name} onChange={set('name')} placeholder="z. B. Neugestaltung Stadtgarten" required />
           </Field>
+          <div className="field span-2">
+            <span className="field-label">Kunde aus Adressen</span>
+            {customers.length > 0 ? (
+              <>
+                <select value={customerId} onChange={onPickCustomer} aria-label="Kunde aus Adressen wählen">
+                  <option value="">Kunde aus Adressen wählen …</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                      {c.city ? ` · ${c.city}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <span className="field-hint">
+                  Übernimmt Name und Anschrift des Kunden in „Kunde / Auftraggeber“ und „Adresse / Baustelle“ – danach frei
+                  editierbar.
+                </span>
+              </>
+            ) : (
+              <span className="field-hint">
+                Noch keine Kunden in den Adressen angelegt –{' '}
+                <Link to="/adressen" className="inline-link">
+                  Adressen
+                </Link>{' '}
+                pflegen oder den Kunden unten frei eingeben.
+              </span>
+            )}
+          </div>
           <Field label="Kunde / Auftraggeber">
-            <input value={form.client} onChange={set('client')} placeholder="z. B. Stadtwerke Aerzen" />
+            <input value={form.client} onChange={onClientChange} placeholder="z. B. Stadtwerke Aerzen" />
           </Field>
           <Field label="Adresse / Baustelle">
             <input value={form.address} onChange={set('address')} placeholder="Straße, PLZ Ort" />

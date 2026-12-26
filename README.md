@@ -14,7 +14,7 @@ Die Oberfläche ist durchgängig deutsch.
 | --- | --- |
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
-| **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
+| **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); beim Anlegen/Bearbeiten kann ein **Kunde aus den Adressen** gewählt werden (übernimmt Name und Anschrift); Klick auf ein Projekt öffnet die Projektseite |
 | **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **Zeitwert** nur für Admin/Bauleiter sichtbar; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
@@ -184,6 +184,12 @@ Die Oberfläche ist durchgängig deutsch.
 - Erfassen/Bearbeiten/Löschen dürfen Admin und Bauleiter; Mitarbeiter sehen die Liste schreibgeschützt.
   Pflichtfelder sind Art und Name; E-Mail wird – falls angegeben – auf ein gültiges Format geprüft.
   Die Demo-Daten enthalten Kunden und Lieferanten (nur bei frischer Datenbank, nicht rückwirkend in bestehenden).
+- **Kunden im Projekt verwenden:** Im Formular „Neues Projekt“ / „Projekt bearbeiten“ gibt es oben das Auswahlfeld
+  **„Kunde aus Adressen“**. Es listet alle Adressen mit Art **Kunde** (Name · Ort). Beim Auswählen werden
+  **Kunde / Auftraggeber** (Name) und **Adresse / Baustelle** („Straße, PLZ Ort“, soweit hinterlegt) automatisch
+  übernommen – beide Felder bleiben danach frei editierbar. Beim Bearbeiten eines Projekts ist der passende Kunde
+  (Namensvergleich) vorausgewählt. Gibt es noch keine Kunden in den Adressen, verweist ein Hinweis auf die Seite
+  „Adressen“; der Kunde kann weiterhin frei eingetragen werden.
 
 **Geräte (Firmen-Geräteliste)**
 

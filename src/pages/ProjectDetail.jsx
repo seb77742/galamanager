@@ -17,14 +17,17 @@ import {
   Camera,
   FileText,
   Download,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
 import { fmtDate, fmtDateShort, fmtNum, projectProgress } from '../lib/format.js';
+import { deviceSubtitle, fmtDeviceValue } from '../lib/devices.js';
 import {
   Avatar,
   ConfirmDialog,
+  DeviceKindBadge,
   EmptyState,
   Field,
   Loading,
@@ -587,6 +590,119 @@ function StockDeliveryModal({ project, stockItems, onClose, onSaved }) {
   );
 }
 
+function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose, onSaved }) {
+  const toast = useToast();
+  const isEdit = Boolean(assignment);
+  const available = devices.filter((d) => !assignedIds.includes(d.id) || (assignment && d.id === assignment.device_id));
+  const [form, setForm] = useState(() => ({
+    device_id: assignment ? String(assignment.device_id) : available[0] ? String(available[0].id) : '',
+    note: assignment?.note || '',
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!isEdit && !form.device_id) return setError('Bitte ein Gerät auswählen.');
+    setBusy(true);
+    try {
+      if (isEdit) {
+        await api(`/project-devices/${assignment.id}`, { method: 'PUT', body: { note: form.note } });
+        toast('Gerät wurde aktualisiert.');
+      } else {
+        await api('/project-devices', {
+          method: 'POST',
+          body: { project_id: project.id, device_id: Number(form.device_id), note: form.note },
+        });
+        toast('Gerät wurde dem Projekt zugeordnet.');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isEdit ? 'Gerät bearbeiten' : 'Gerät zuordnen'}
+      subtitle={`${project.project_number} · ${project.name}`}
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      {devices.length === 0 ? (
+        <div className="form">
+          <div className="alert alert-info">
+            Es sind noch keine Geräte in der Geräteliste angelegt. Lege zuerst auf der Seite „Geräte“ Geräte oder Kleingeräte an.
+          </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Schließen
+            </button>
+            <Link to="/geraete" className="btn btn-primary">
+              Zur Geräteliste
+            </Link>
+          </div>
+        </div>
+      ) : !isEdit && available.length === 0 ? (
+        <div className="form">
+          <div className="alert alert-info">Alle Geräte aus der Geräteliste sind diesem Projekt bereits zugeordnet.</div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Schließen
+            </button>
+            <Link to="/geraete" className="btn btn-primary">
+              Zur Geräteliste
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="form">
+          {isEdit ? (
+            <Field label="Gerät">
+              <input
+                value={`${assignment.device_name} (${deviceSubtitle(assignment)})`}
+                disabled
+                aria-label="Gerät"
+              />
+            </Field>
+          ) : (
+            <Field label="Gerät" required hint="Aus der Geräteliste des Betriebs">
+              <select value={form.device_id} onChange={(e) => setForm((f) => ({ ...f, device_id: e.target.value }))} required autoFocus>
+                <option value="">Gerät wählen …</option>
+                {available.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} · {deviceSubtitle(d)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Notiz" hint="optional">
+            <input
+              value={form.note}
+              onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+              placeholder="z. B. für Pflasterarbeiten, Abholung Hof"
+            />
+          </Field>
+          {error && <div className="alert alert-error">{error}</div>}
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+              Abbrechen
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Gerät zuordnen'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export default function ProjectDetail() {
   const { id } = useParams();
   const { user, canPlan } = useAuth();
@@ -595,6 +711,8 @@ export default function ProjectDetail() {
   const [project, setProject] = useState(null);
   const [entries, setEntries] = useState([]);
   const [materials, setMaterials] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [projectDevices, setProjectDevices] = useState([]);
   const [notes, setNotes] = useState([]);
   const [stockItems, setStockItems] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
@@ -606,10 +724,14 @@ export default function ProjectDetail() {
   const [itemModal, setItemModal] = useState(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [deviceModal, setDeviceModal] = useState(null);
   const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deletingDevice, setDeletingDevice] = useState(null);
+  const [deviceDeleteBusy, setDeviceDeleteBusy] = useState(false);
+  const [deviceDeleteError, setDeviceDeleteError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -620,8 +742,10 @@ export default function ProjectDetail() {
       api(`/lv${qs({ project_id: id })}`),
       api(`/delivery-notes${qs({ project_id: id })}`),
       api('/stock-items'),
+      api('/devices'),
+      api(`/project-devices${qs({ project_id: id })}`),
     ])
-      .then(([p, t, m, l, dn, s]) => {
+      .then(([p, t, m, l, dn, s, dev, pd]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
@@ -629,6 +753,8 @@ export default function ProjectDetail() {
         setLvTitles(l.titles);
         setNotes(dn.notes);
         setStockItems(s.items);
+        setDevices(dev.devices);
+        setProjectDevices(pd.items);
         setError('');
       })
       .catch((err) => {
@@ -665,6 +791,22 @@ export default function ProjectDetail() {
 
   function canDeleteNote(n) {
     return canPlan || (user && n.created_by === user.id);
+  }
+
+  async function confirmDeleteDevice() {
+    if (!deletingDevice) return;
+    setDeviceDeleteBusy(true);
+    setDeviceDeleteError('');
+    try {
+      await api(`/project-devices/${deletingDevice.id}`, { method: 'DELETE' });
+      toast(`Gerät „${deletingDevice.device_name}“ wurde aus dem Projekt entfernt.`);
+      setDeletingDevice(null);
+      reload();
+    } catch (err) {
+      setDeviceDeleteError(err.message);
+    } finally {
+      setDeviceDeleteBusy(false);
+    }
   }
 
   async function confirmDelete() {
@@ -713,6 +855,7 @@ export default function ProjectDetail() {
 
   const pct = projectProgress(project);
   const over = pct !== null && pct > 100;
+  const smallDeviceCount = projectDevices.filter((d) => d.kind === 'kleingeraet').length;
 
   return (
     <div className="page project-detail">
@@ -933,6 +1076,102 @@ export default function ProjectDetail() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3 className="with-icon">
+              <Wrench size={18} /> Geräteliste
+            </h3>
+            <p>
+              {projectDevices.length} {projectDevices.length === 1 ? 'Gerät' : 'Geräte'} für dieses Projekt
+              {smallDeviceCount > 0
+                ? ` · davon ${smallDeviceCount} ${smallDeviceCount === 1 ? 'Kleingerät' : 'Kleingeräte'} (pauschal)`
+                : ''}
+            </p>
+          </div>
+          {canPlan && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDeviceModal({ assignment: null })}>
+              <Plus size={15} /> Gerät zuordnen
+            </button>
+          )}
+        </div>
+        {projectDevices.length === 0 ? (
+          <EmptyState
+            icon={Wrench}
+            title="Noch keine Geräte"
+            text="Ordne dem Projekt Geräte aus der Geräteliste zu – hier auf der Projektseite oder über die Einsatzplanung."
+            action={
+              canPlan ? (
+                <button type="button" className="btn btn-primary" onClick={() => setDeviceModal({ assignment: null })}>
+                  <Plus size={16} /> Gerät zuordnen
+                </button>
+              ) : null
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Gerät</th>
+                  <th>Art</th>
+                  <th className="num">Zeitwert</th>
+                  <th>Notiz</th>
+                  {canPlan && <th className="actions-col">Aktionen</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {projectDevices.map((d) => (
+                  <tr key={d.id}>
+                    <td>
+                      <span className="cell-activity">{d.device_name}</span>
+                    </td>
+                    <td>
+                      <DeviceKindBadge kind={d.kind} />
+                    </td>
+                    <td className="num nowrap">
+                      {d.kind === 'kleingeraet' ? (
+                        <span className="muted">pauschal</span>
+                      ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
+                        <strong>{fmtDeviceValue(d)}</strong>
+                      ) : (
+                        <span className="muted">–</span>
+                      )}
+                    </td>
+                    <td>{d.note ? d.note : <span className="muted">–</span>}</td>
+                    {canPlan && (
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Gerät bearbeiten"
+                            onClick={() => setDeviceModal({ assignment: d })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Gerät entfernen"
+                            onClick={() => {
+                              setDeviceDeleteError('');
+                              setDeletingDevice(d);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1171,6 +1410,36 @@ export default function ProjectDetail() {
           onClose={() => setStockModalOpen(false)}
           onSaved={reload}
         />
+      )}
+
+      {deviceModal && (
+        <ProjectDeviceModal
+          project={project}
+          devices={devices}
+          assignment={deviceModal.assignment}
+          assignedIds={projectDevices.map((d) => d.device_id)}
+          onClose={() => setDeviceModal(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {deletingDevice && (
+        <ConfirmDialog
+          title="Gerät entfernen?"
+          confirmLabel="Gerät entfernen"
+          busy={deviceDeleteBusy}
+          error={deviceDeleteError}
+          onCancel={() => setDeletingDevice(null)}
+          onConfirm={confirmDeleteDevice}
+        >
+          <p>
+            Soll <strong>„{deletingDevice.device_name}“</strong> aus der Geräteliste von <strong>{project.name}</strong> entfernt
+            werden?
+          </p>
+          <p className="muted">
+            Einsätze in der Einsatzplanung bleiben bestehen; das Gerät bleibt in der Firmen-Geräteliste.
+          </p>
+        </ConfirmDialog>
       )}
 
       {viewer &&

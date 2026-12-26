@@ -13,6 +13,8 @@ import {
   Leaf,
   Calendar,
   Package,
+  BookUser,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -24,6 +26,8 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/projekte', label: 'Projekte', icon: FolderKanban },
   { to: '/material', label: 'Material', icon: Package },
+  { to: '/adressen', label: 'Adressen', icon: BookUser },
+  { to: '/geraete', label: 'Geräte', icon: Wrench },
   { to: '/zeiterfassung', label: 'Zeiterfassung', icon: Clock },
   { to: '/planung', label: 'Einsatzplanung', icon: CalendarDays },
   { to: '/mitarbeiter', label: 'Mitarbeiter', icon: Users, adminOnly: true },
@@ -31,11 +35,13 @@ const NAV_ITEMS = [
 
 const PAGE_META = [
   { match: /^\/$/, title: 'Dashboard', subtitle: 'Überblick über deinen Betrieb' },
-  { match: /^\/projekte\/[^/]+/, title: 'Projektdetails', subtitle: 'Zeiten, Material und Leistungsverzeichnis' },
+  { match: /^\/projekte\/[^/]+/, title: 'Projektdetails', subtitle: 'Zeiten, Material, Geräte und Leistungsverzeichnis' },
   { match: /^\/projekte/, title: 'Projekte', subtitle: 'Baustellen & Aufträge verwalten' },
   { match: /^\/material/, title: 'Material', subtitle: 'Materiallisten für die Baustellen' },
+  { match: /^\/adressen/, title: 'Adressen', subtitle: 'Kunden & Lieferanten verwalten' },
+  { match: /^\/geraete/, title: 'Geräte', subtitle: 'Geräteliste des Betriebs' },
   { match: /^\/zeiterfassung/, title: 'Zeiterfassung', subtitle: 'Arbeitszeiten erfassen, prüfen & freigeben' },
-  { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter & Baustellen der Woche' },
+  { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter, Geräte & Baustellen der Woche' },
   { match: /^\/mitarbeiter/, title: 'Mitarbeiter', subtitle: 'Team & Zugänge verwalten' },
 ];
 

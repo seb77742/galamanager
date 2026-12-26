@@ -6,16 +6,28 @@ import { HttpError, clean, isValidDate, isValidTime, toMinutes } from '../utils.
 const router = Router();
 router.use(requireAuth);
 
+const DEVICE_JSON = `json_build_object('id', d.id, 'name', d.name, 'kind', d.kind, 'hourly_rate', d.hourly_rate)`;
+
 const PLAN_SELECT = `
   SELECT pl.id, pl.project_id, p.name AS project_name, p.project_number, p.color AS project_color, p.status AS project_status,
          pl.user_id, u.name AS user_name, u.color AS user_color,
          to_char(pl.date, 'YYYY-MM-DD') AS date,
          to_char(pl.start_time, 'HH24:MI') AS start_time,
          to_char(pl.end_time, 'HH24:MI') AS end_time,
-         pl.note
+         pl.note, pl.crew_id, c.name AS crew_name,
+         COALESCE(
+           (SELECT json_agg(${DEVICE_JSON} ORDER BY d.name, d.id)
+              FROM crew_devices cd JOIN devices d ON d.id = cd.device_id
+             WHERE cd.crew_id = pl.crew_id),
+           (SELECT json_agg(${DEVICE_JSON} ORDER BY d.name, d.id)
+              FROM planning_devices pdev JOIN devices d ON d.id = pdev.device_id
+             WHERE pdev.planning_id = pl.id),
+           '[]'::json
+         ) AS devices
     FROM planning pl
     JOIN projects p ON p.id = pl.project_id
     JOIN users u ON u.id = pl.user_id
+    LEFT JOIN crews c ON c.id = pl.crew_id
 `;
 
 async function fetchPlan(id) {
@@ -23,16 +35,19 @@ async function fetchPlan(id) {
   return rows[0] || null;
 }
 
-function parsePlanBody(body) {
-  const project_id = Number(body.project_id);
-  const user_id = Number(body.user_id);
-  const date = clean(body.date);
-  const start_time = clean(body.start_time);
-  const end_time = clean(body.end_time);
-  const note = clean(body.note);
+function parseIntList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const v of value) {
+    const n = Number(v);
+    if (Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
 
-  if (!project_id) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
-  if (!user_id) throw new HttpError(400, 'Bitte einen Mitarbeiter auswählen.');
+function parseTimes(date, rawStart, rawEnd) {
+  const start_time = clean(rawStart);
+  const end_time = clean(rawEnd);
   if (!isValidDate(date)) throw new HttpError(400, 'Bitte ein gültiges Datum angeben.');
   if (start_time && !isValidTime(start_time)) throw new HttpError(400, 'Startzeit ist ungültig.');
   if (end_time && !isValidTime(end_time)) throw new HttpError(400, 'Endzeit ist ungültig.');
@@ -40,26 +55,82 @@ function parsePlanBody(body) {
   if (start_time && toMinutes(end_time) <= toMinutes(start_time)) {
     throw new HttpError(400, 'Die Endzeit muss nach der Startzeit liegen.');
   }
+  return { start_time, end_time };
+}
+
+function parsePlanBody(body) {
+  const project_id = Number(body.project_id);
+  const user_id = Number(body.user_id);
+  const date = clean(body.date);
+  const note = clean(body.note);
+
+  if (!project_id) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (!user_id) throw new HttpError(400, 'Bitte einen Mitarbeiter auswählen.');
+  const { start_time, end_time } = parseTimes(date, body.start_time, body.end_time);
   return { project_id, user_id, date, start_time, end_time, note };
+}
+
+function parseCrewBody(body) {
+  const name = clean(body.name);
+  const project_id = Number(body.project_id);
+  const date = clean(body.date);
+  const note = clean(body.note);
+  const user_ids = parseIntList(body.user_ids);
+  const device_ids = parseIntList(body.device_ids);
+
+  if (!name) throw new HttpError(400, 'Bitte einen Namen für die Kolonne angeben.');
+  if (name.length > 100) throw new HttpError(400, 'Der Name der Kolonne ist zu lang.');
+  if (!project_id) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  const { start_time, end_time } = parseTimes(date, body.start_time, body.end_time);
+  if (user_ids.length === 0) throw new HttpError(400, 'Bitte mindestens einen Mitarbeiter für die Kolonne auswählen.');
+  return { name, project_id, date, start_time, end_time, note, user_ids, device_ids };
+}
+
+async function assertProjectAndUsers(client, projectId, userIds) {
+  const proj = await client.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  if (userIds.length === 0) return;
+  const users = await client.query('SELECT id, active FROM users WHERE id = ANY($1::int[])', [userIds]);
+  if (users.rowCount !== userIds.length) throw new HttpError(400, 'Mindestens ein ausgewählter Mitarbeiter existiert nicht mehr.');
+  if (users.rows.some((u) => !u.active)) throw new HttpError(400, 'Mindestens ein ausgewählter Mitarbeiter ist deaktiviert.');
+}
+
+async function assertDevicesExist(client, deviceIds) {
+  if (deviceIds.length === 0) return;
+  const { rowCount } = await client.query('SELECT 1 FROM devices WHERE id = ANY($1::int[])', [deviceIds]);
+  if (rowCount !== deviceIds.length) throw new HttpError(400, 'Mindestens ein ausgewähltes Gerät existiert nicht mehr.');
+}
+
+// Zugeordnete Geräte erscheinen automatisch auch in der Geräteliste des Projekts.
+async function linkProjectDevices(client, projectId, deviceIds, userId) {
+  if (deviceIds.length === 0) return;
+  await client.query(
+    `INSERT INTO project_devices (project_id, device_id, created_by)
+     SELECT $1, d, $3 FROM unnest($2::int[]) AS d
+     ON CONFLICT (project_id, device_id) DO NOTHING`,
+    [projectId, deviceIds, userId]
+  );
 }
 
 // Mehrere Einsätze (Projekte) pro Mitarbeiter und Tag sind erlaubt.
 // Nur wenn beide Einsätze mit Von/Bis-Zeiten geplant sind, dürfen sich die Zeiten nicht überschneiden.
-async function assertNoOverlap(userId, date, startTime, endTime, excludeId = 0) {
+async function assertNoOverlap(client, userId, date, startTime, endTime, { excludeId = 0, excludeCrewId = 0 } = {}) {
   if (!startTime || !endTime) return;
-  const { rows } = await pool.query(
+  const { rows } = await client.query(
     `SELECT p.name AS project_name, u.name AS user_name,
             to_char(pl.start_time, 'HH24:MI') AS start_time,
             to_char(pl.end_time, 'HH24:MI') AS end_time
        FROM planning pl
        JOIN projects p ON p.id = pl.project_id
        JOIN users u ON u.id = pl.user_id
-      WHERE pl.user_id = $1 AND pl.date = $2 AND pl.id <> $5
+      WHERE pl.user_id = $1 AND pl.date = $2
+        AND pl.id <> $5
+        AND ($6::int = 0 OR pl.crew_id IS DISTINCT FROM $6)
         AND pl.start_time IS NOT NULL AND pl.end_time IS NOT NULL
         AND pl.start_time < $4::time AND pl.end_time > $3::time
       ORDER BY pl.start_time
       LIMIT 1`,
-    [userId, date, startTime, endTime, excludeId]
+    [userId, date, startTime, endTime, excludeId, excludeCrewId]
   );
   if (rows[0]) {
     const o = rows[0];
@@ -94,49 +165,180 @@ router.get('/', async (req, res) => {
   res.json({ planning: rows });
 });
 
+// ---------- Einsätze (einzelne Mitarbeiter, optional mit Geräten) ----------
+
 router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
-  const data = parsePlanBody(req.body || {});
-  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
-  if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
-  const user = await pool.query('SELECT id, active FROM users WHERE id = $1', [data.user_id]);
-  if (!user.rows[0]) throw new HttpError(400, 'Mitarbeiter nicht gefunden.');
-  if (!user.rows[0].active) throw new HttpError(400, 'Mitarbeiter ist deaktiviert.');
+  const body = req.body || {};
+  const data = parsePlanBody(body);
+  const device_ids = parseIntList(body.device_ids);
 
-  await assertNoOverlap(data.user_id, data.date, data.start_time, data.end_time);
+  const client = await pool.connect();
+  let planId;
+  try {
+    await client.query('BEGIN');
+    await assertProjectAndUsers(client, data.project_id, [data.user_id]);
+    await assertDevicesExist(client, device_ids);
+    await assertNoOverlap(client, data.user_id, data.date, data.start_time, data.end_time);
 
-  const { rows } = await pool.query(
-    `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [data.project_id, data.user_id, data.date, data.start_time, data.end_time, data.note, req.user.id]
-  );
-  res.status(201).json({ plan: await fetchPlan(rows[0].id) });
+    const { rows } = await client.query(
+      `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [data.project_id, data.user_id, data.date, data.start_time, data.end_time, data.note, req.user.id]
+    );
+    planId = rows[0].id;
+    for (const deviceId of device_ids) {
+      await client.query('INSERT INTO planning_devices (planning_id, device_id) VALUES ($1,$2)', [planId, deviceId]);
+    }
+    await linkProjectDevices(client, data.project_id, device_ids, req.user.id);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ plan: await fetchPlan(planId) });
 });
 
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
-  const existing = await pool.query('SELECT id FROM planning WHERE id = $1', [id]);
-  if (!existing.rows[0]) throw new HttpError(404, 'Einsatz nicht gefunden.');
+  const existing = (await pool.query('SELECT id, crew_id FROM planning WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Einsatz nicht gefunden.');
+  if (existing.crew_id) throw new HttpError(409, 'Dieser Einsatz gehört zu einer Kolonne. Bitte bearbeite die Kolonne.');
 
-  const data = parsePlanBody(req.body || {});
-  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
-  if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
-  const user = await pool.query('SELECT id, active FROM users WHERE id = $1', [data.user_id]);
-  if (!user.rows[0]) throw new HttpError(400, 'Mitarbeiter nicht gefunden.');
-  if (!user.rows[0].active) throw new HttpError(400, 'Mitarbeiter ist deaktiviert.');
+  const body = req.body || {};
+  const data = parsePlanBody(body);
+  const device_ids = parseIntList(body.device_ids);
 
-  await assertNoOverlap(data.user_id, data.date, data.start_time, data.end_time, id);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await assertProjectAndUsers(client, data.project_id, [data.user_id]);
+    await assertDevicesExist(client, device_ids);
+    await assertNoOverlap(client, data.user_id, data.date, data.start_time, data.end_time, { excludeId: id });
 
-  await pool.query(
-    `UPDATE planning SET project_id=$1, user_id=$2, date=$3, start_time=$4, end_time=$5, note=$6 WHERE id=$7`,
-    [data.project_id, data.user_id, data.date, data.start_time, data.end_time, data.note, id]
-  );
+    await client.query(
+      `UPDATE planning SET project_id=$1, user_id=$2, date=$3, start_time=$4, end_time=$5, note=$6 WHERE id=$7`,
+      [data.project_id, data.user_id, data.date, data.start_time, data.end_time, data.note, id]
+    );
+    await client.query('DELETE FROM planning_devices WHERE planning_id = $1', [id]);
+    for (const deviceId of device_ids) {
+      await client.query('INSERT INTO planning_devices (planning_id, device_id) VALUES ($1,$2)', [id, deviceId]);
+    }
+    await linkProjectDevices(client, data.project_id, device_ids, req.user.id);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   res.json({ plan: await fetchPlan(id) });
 });
 
 router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('DELETE FROM planning WHERE id = $1 RETURNING id', [id]);
-  if (!rows[0]) throw new HttpError(404, 'Einsatz nicht gefunden.');
+  const existing = (await pool.query('SELECT id, crew_id FROM planning WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Einsatz nicht gefunden.');
+  if (existing.crew_id) throw new HttpError(409, 'Dieser Einsatz gehört zu einer Kolonne. Bitte entferne die Kolonne.');
+  await pool.query('DELETE FROM planning WHERE id = $1', [id]);
+  res.json({ ok: true });
+});
+
+// ---------- Kolonnen (mehrere Mitarbeiter und Geräte gemeinsam) ----------
+
+router.post('/crews', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const data = parseCrewBody(req.body || {});
+  const client = await pool.connect();
+  let crewId;
+  try {
+    await client.query('BEGIN');
+    await assertProjectAndUsers(client, data.project_id, data.user_ids);
+    await assertDevicesExist(client, data.device_ids);
+
+    const crewRes = await client.query(
+      `INSERT INTO crews (name, project_id, date, start_time, end_time, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [data.name, data.project_id, data.date, data.start_time, data.end_time, data.note, req.user.id]
+    );
+    crewId = crewRes.rows[0].id;
+
+    for (const userId of data.user_ids) {
+      await assertNoOverlap(client, userId, data.date, data.start_time, data.end_time, { excludeCrewId: crewId });
+      await client.query('INSERT INTO crew_members (crew_id, user_id) VALUES ($1,$2)', [crewId, userId]);
+      await client.query(
+        `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, crew_id, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [data.project_id, userId, data.date, data.start_time, data.end_time, data.note, crewId, req.user.id]
+      );
+    }
+    for (const deviceId of data.device_ids) {
+      await client.query('INSERT INTO crew_devices (crew_id, device_id) VALUES ($1,$2)', [crewId, deviceId]);
+    }
+    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ crew_id: crewId });
+});
+
+router.put('/crews/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await pool.query('SELECT id FROM crews WHERE id = $1', [id]);
+  if (!existing.rows[0]) throw new HttpError(404, 'Kolonne nicht gefunden.');
+
+  const data = parseCrewBody(req.body || {});
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await assertProjectAndUsers(client, data.project_id, data.user_ids);
+    await assertDevicesExist(client, data.device_ids);
+    for (const userId of data.user_ids) {
+      await assertNoOverlap(client, userId, data.date, data.start_time, data.end_time, { excludeCrewId: id });
+    }
+
+    await client.query(
+      `UPDATE crews SET name=$1, project_id=$2, date=$3, start_time=$4, end_time=$5, note=$6 WHERE id=$7`,
+      [data.name, data.project_id, data.date, data.start_time, data.end_time, data.note, id]
+    );
+
+    await client.query('DELETE FROM crew_members WHERE crew_id = $1', [id]);
+    for (const userId of data.user_ids) {
+      await client.query('INSERT INTO crew_members (crew_id, user_id) VALUES ($1,$2)', [id, userId]);
+    }
+    await client.query('DELETE FROM crew_devices WHERE crew_id = $1', [id]);
+    for (const deviceId of data.device_ids) {
+      await client.query('INSERT INTO crew_devices (crew_id, device_id) VALUES ($1,$2)', [id, deviceId]);
+    }
+
+    // Einsätze der Kolonne neu aufbauen (Mitglieder können hinzukommen/entfallen)
+    await client.query('DELETE FROM planning WHERE crew_id = $1', [id]);
+    for (const userId of data.user_ids) {
+      await client.query(
+        `INSERT INTO planning (project_id, user_id, date, start_time, end_time, note, crew_id, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [data.project_id, userId, data.date, data.start_time, data.end_time, data.note, id, req.user.id]
+      );
+    }
+    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json({ crew_id: id });
+});
+
+router.delete('/crews/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query('DELETE FROM crews WHERE id = $1 RETURNING id', [id]);
+  if (!rows[0]) throw new HttpError(404, 'Kolonne nicht gefunden.');
   res.json({ ok: true });
 });
 

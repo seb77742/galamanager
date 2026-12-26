@@ -214,6 +214,82 @@ CREATE TABLE IF NOT EXISTS delivery_note_items (
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_note_items_note ON delivery_note_items(delivery_note_id);
+
+-- Adressen: Kunden und Lieferanten
+CREATE TABLE IF NOT EXISTS addresses (
+  id SERIAL PRIMARY KEY,
+  type TEXT NOT NULL DEFAULT 'kunde' CHECK (type IN ('kunde','lieferant')),
+  name TEXT NOT NULL,
+  contact_name TEXT,
+  street TEXT,
+  zip TEXT,
+  city TEXT,
+  phone TEXT,
+  email TEXT,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Geräte der Firma: Geräte mit Zeitwert (Stundensatz) und Kleingeräte (pauschal, ohne Zeitwert)
+CREATE TABLE IF NOT EXISTS devices (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'geraet' CHECK (kind IN ('geraet','kleingeraet')),
+  hourly_rate NUMERIC(8,2) CHECK (hourly_rate IS NULL OR hourly_rate >= 0),
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Gerätezuordnung je Projekt (Geräteliste auf der Projektseite)
+CREATE TABLE IF NOT EXISTS project_devices (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (project_id, device_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_devices_project ON project_devices(project_id);
+
+-- Kolonnen: mehrere Mitarbeiter und Geräte gemeinsam in der Einsatzplanung
+CREATE TABLE IF NOT EXISTS crews (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  date DATE NOT NULL,
+  start_time TIME,
+  end_time TIME,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_crews_date ON crews(date);
+
+CREATE TABLE IF NOT EXISTS crew_members (
+  crew_id INTEGER NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (crew_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS crew_devices (
+  crew_id INTEGER NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  PRIMARY KEY (crew_id, device_id)
+);
+
+-- Geräte an einzelnen Einsatz (ohne Kolonne)
+CREATE TABLE IF NOT EXISTS planning_devices (
+  planning_id INTEGER NOT NULL REFERENCES planning(id) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  PRIMARY KEY (planning_id, device_id)
+);
+
+-- Nachrüstung: Einsatz gehört ggf. zu einer Kolonne (wird beim Löschen der Kolonne mit entfernt)
+ALTER TABLE planning ADD COLUMN IF NOT EXISTS crew_id INTEGER REFERENCES crews(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_planning_crew ON planning(crew_id);
 `;
 
 const COLORS = {
@@ -461,6 +537,54 @@ async function seedDemoData(client) {
   ];
   for (const s of stockDemo) {
     await client.query('INSERT INTO stock_items (name, unit, stock, note) VALUES ($1,$2,$3,$4)', s);
+  }
+
+  // Adressen (Demo): Kunden und Lieferanten
+  const addressDemo = [
+    ['kunde', 'Stadtwerke Aerzen', 'Herr Timo Brandt', 'Schlosspark 1', '31855', 'Aerzen', '05154 9001-0', 'kontakt@stadtwerke-aerzen.de', 'Auftraggeber Stadtgarten'],
+    ['kunde', 'Familie Müller', 'Frau Sabine Müller', 'Lindenweg 12', '31785', 'Hameln', '05151 23456', 'familie.mueller@example.de', null],
+    ['lieferant', 'Baustoffhandel Weser GmbH', 'Herr Markus Engel', 'Hafenstraße 14', '31785', 'Hameln', '05151 7788-0', 'verkauf@baustoff-weser.de', 'Pflaster, Randsteine, Splitt – Lieferung frei Baustelle'],
+    ['lieferant', 'Staudengärtnerei Grüner Winkel', 'Frau Eva Sommer', 'Am Mühlenbach 3', '31840', 'Hessisch Oldendorf', '05152 3344', 'info@gruener-winkel.de', 'Stauden, Gräser, Gehölze'],
+    ['lieferant', 'Containerdienst Nord', 'Herr Jan Peters', 'Industriering 9', '31855', 'Aerzen', '05154 6677', 'disposition@container-nord.de', 'Absetzcontainer für Entsorgung'],
+  ];
+  for (const a of addressDemo) {
+    await client.query(
+      `INSERT INTO addresses (type, name, contact_name, street, zip, city, phone, email, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [...a, bauleiterId]
+    );
+  }
+
+  // Geräte (Demo): Geräte mit Zeitwert und Kleingeräte (pauschal)
+  const deviceDemo = [
+    ['Minibagger 1,8 t', 'geraet', 45, 'mit Tieflöffel und Grabenräumlöffel'],
+    ['Rasenmäher Großfläche', 'geraet', 28, 'Aufsitzmäher, 120 cm Schnittbreite'],
+    ['Rüttelplatte', 'geraet', 12, '90 kg, für Pflasterarbeiten'],
+    ['Motorheckenschere', 'kleingeraet', null, 'Akku, 60 cm Schwert'],
+    ['Hochentaster', 'kleingeraet', null, 'Akku, für Baumpflege'],
+    ['Kettensäge', 'kleingeraet', null, null],
+    ['Rasenkantenstecher', 'kleingeraet', null, 'pauschal'],
+  ];
+  const deviceIds = {};
+  for (const d of deviceDemo) {
+    const r = await client.query(
+      `INSERT INTO devices (name, kind, hourly_rate, note, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [...d, bauleiterId]
+    );
+    deviceIds[d[0]] = r.rows[0].id;
+  }
+  const projectDeviceDemo = [
+    [projectIds[0], 'Minibagger 1,8 t', 'Aushub Pflasterfläche'],
+    [projectIds[0], 'Rüttelplatte', null],
+    [projectIds[1], 'Rasenmäher Großfläche', null],
+    [projectIds[1], 'Motorheckenschere', null],
+  ];
+  for (const [projectId, name, note] of projectDeviceDemo) {
+    await client.query(
+      `INSERT INTO project_devices (project_id, device_id, note, created_by) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (project_id, device_id) DO NOTHING`,
+      [projectId, deviceIds[name], note, bauleiterId]
+    );
   }
 
   // Bundesweite Feiertage für Vorjahr, aktuelles Jahr und Folgejahr

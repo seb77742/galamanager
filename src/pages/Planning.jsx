@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Plus,
   ChevronLeft,
@@ -7,6 +8,9 @@ import {
   CalendarDays,
   RefreshCw,
   Info,
+  UsersRound,
+  Wrench,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -19,6 +23,7 @@ import {
   startOfWeek,
   weekDays,
 } from '../lib/format.js';
+import { deviceSubtitle } from '../lib/devices.js';
 import {
   Avatar,
   ConfirmDialog,
@@ -32,7 +37,32 @@ function toMinutes(t) {
   return h * 60 + m;
 }
 
-function PlanFormModal({ plan, preselected, planning, users, projects, onClose, onSaved, onDeleteRequest }) {
+function DevicePicker({ devices, selected, onToggle }) {
+  return (
+    <div className="pick-grid">
+      {devices.map((d) => {
+        const on = selected.includes(d.id);
+        return (
+          <button
+            key={d.id}
+            type="button"
+            className={`pick-chip ${on ? 'is-selected' : ''}`}
+            aria-pressed={on}
+            onClick={() => onToggle(d.id)}
+          >
+            <span className="pick-chip-icon">{on ? <Check size={15} /> : <Wrench size={15} />}</span>
+            <span className="pick-chip-text">
+              <strong>{d.name}</strong>
+              <span>{deviceSubtitle(d)}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function PlanFormModal({ plan, preselected, planning, users, projects, devices, onClose, onSaved, onDeleteRequest }) {
   const toast = useToast();
   const isEdit = Boolean(plan);
   const [form, setForm] = useState(() => ({
@@ -44,10 +74,15 @@ function PlanFormModal({ plan, preselected, planning, users, projects, onClose, 
     end_time: plan ? plan.end_time || '' : preselected?.hasExisting ? '' : '16:00',
     note: plan?.note || '',
   }));
+  const [deviceIds, setDeviceIds] = useState(() => (plan?.devices || []).map((d) => d.id));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function toggleDevice(id) {
+    setDeviceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
 
   // Live-Warnung, wenn sich die Zeiten mit einem anderen Einsatz desselben Mitarbeiters am selben Tag überschneiden
   const overlap =
@@ -86,6 +121,7 @@ function PlanFormModal({ plan, preselected, planning, users, projects, onClose, 
         start_time: form.start_time || null,
         end_time: form.end_time || null,
         note: form.note,
+        device_ids: deviceIds,
       };
       if (isEdit) {
         await api(`/planning/${plan.id}`, { method: 'PUT', body });
@@ -151,6 +187,25 @@ function PlanFormModal({ plan, preselected, planning, users, projects, onClose, 
               <input type="time" value={form.end_time} onChange={set('end_time')} />
             </Field>
           </div>
+          <div className="field">
+            <span className="field-label">Geräte</span>
+            {devices.length === 0 ? (
+              <span className="field-hint">
+                Noch keine Geräte angelegt – auf der Seite{' '}
+                <Link to="/geraete" className="inline-link">
+                  Geräte
+                </Link>{' '}
+                erfassen.
+              </span>
+            ) : (
+              <>
+                <DevicePicker devices={devices} selected={deviceIds} onToggle={toggleDevice} />
+                <span className="field-hint">
+                  Optional, mehrere Geräte wählbar – zugeordnete Geräte erscheinen auch in der Geräteliste des Projekts.
+                </span>
+              </>
+            )}
+          </div>
           <Field label="Notiz">
             <input value={form.note} onChange={set('note')} placeholder="optional, z. B. Treffpunkt 7:00 am Hof" />
           </Field>
@@ -185,6 +240,241 @@ function PlanFormModal({ plan, preselected, planning, users, projects, onClose, 
   );
 }
 
+function CrewFormModal({ crewPlan, preselected, planning, users, projects, devices, onClose, onSaved, onDeleteRequest }) {
+  const toast = useToast();
+  const crewId = crewPlan?.crew_id || null;
+  const isEdit = Boolean(crewId);
+  const [form, setForm] = useState(() => ({
+    name: crewPlan?.crew_name || '',
+    project_id: String(
+      crewPlan?.project_id ?? projects.find((p) => p.status === 'laufend')?.id ?? projects[0]?.id ?? ''
+    ),
+    date: crewPlan?.date ?? preselected?.date ?? '',
+    start_time: crewPlan ? crewPlan.start_time || '' : '07:00',
+    end_time: crewPlan ? crewPlan.end_time || '' : '16:00',
+    note: crewPlan?.note || '',
+  }));
+  const [memberIds, setMemberIds] = useState(() =>
+    isEdit ? [...new Set(planning.filter((p) => p.crew_id === crewId).map((p) => p.user_id))] : []
+  );
+  const [deviceIds, setDeviceIds] = useState(() => (crewPlan?.devices || []).map((d) => d.id));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function toggleMember(id) {
+    setMemberIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  function toggleDevice(id) {
+    setDeviceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  // Live-Warnung: Überschneidung eines gewählten Mitglieds mit einer anderen Planung am selben Tag
+  const conflicts = useMemo(() => {
+    if (!form.date || !form.start_time || !form.end_time) return [];
+    if (toMinutes(form.end_time) <= toMinutes(form.start_time)) return [];
+    const list = [];
+    for (const uid of memberIds) {
+      const other = planning.find(
+        (p) =>
+          p.user_id === uid &&
+          p.date === form.date &&
+          !(crewId && p.crew_id === crewId) &&
+          p.start_time &&
+          p.end_time &&
+          toMinutes(p.start_time) < toMinutes(form.end_time) &&
+          toMinutes(p.end_time) > toMinutes(form.start_time)
+      );
+      if (other) list.push(other);
+    }
+    return list;
+  }, [form.date, form.start_time, form.end_time, memberIds, planning, crewId]);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!form.name.trim()) return setError('Bitte einen Namen für die Kolonne angeben.');
+    if (!form.project_id) return setError('Bitte ein Projekt auswählen.');
+    if (!form.date) return setError('Bitte ein Datum angeben.');
+    if (memberIds.length === 0) return setError('Bitte mindestens einen Mitarbeiter für die Kolonne auswählen.');
+    if (Boolean(form.start_time) !== Boolean(form.end_time)) {
+      return setError('Bitte Start- und Endzeit gemeinsam angeben oder beide leer lassen.');
+    }
+    if (form.start_time && toMinutes(form.end_time) <= toMinutes(form.start_time)) {
+      return setError('Die Endzeit muss nach der Startzeit liegen.');
+    }
+    if (conflicts.length > 0) {
+      return setError('Bitte die markierten Zeitüberschneidungen auflösen.');
+    }
+    setBusy(true);
+    try {
+      const body = {
+        name: form.name,
+        project_id: Number(form.project_id),
+        date: form.date,
+        start_time: form.start_time || null,
+        end_time: form.end_time || null,
+        note: form.note,
+        user_ids: memberIds,
+        device_ids: deviceIds,
+      };
+      if (isEdit) {
+        await api(`/planning/crews/${crewId}`, { method: 'PUT', body });
+        toast('Kolonne wurde aktualisiert.');
+      } else {
+        await api('/planning/crews', { method: 'POST', body });
+        toast('Kolonne wurde eingeplant.');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isEdit ? 'Kolonne bearbeiten' : 'Kolonne planen'}
+      subtitle={
+        isEdit
+          ? `${crewPlan.crew_name} · ${fmtDateShort(crewPlan.date)}`
+          : 'Mehrere Mitarbeiter und Geräte gemeinsam auf eine Baustelle'
+      }
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      {projects.length === 0 ? (
+        <div className="alert alert-info">Es gibt noch keine Projekte. Lege zuerst ein Projekt an.</div>
+      ) : (
+        <form onSubmit={submit} className="form">
+          <Field label="Bezeichnung" required hint="Name der Kolonne – erscheint in der Einsatzplanung auf den Einsätzen">
+            <input
+              value={form.name}
+              onChange={set('name')}
+              placeholder="z. B. Kolonne Grün"
+              required
+              autoFocus
+            />
+          </Field>
+          <div className="form-grid form-grid-2">
+            <Field label="Projekt" required>
+              <select value={form.project_id} onChange={set('project_id')} required>
+                <option value="">Projekt wählen …</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.project_number} · {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Datum" required>
+              <input type="date" value={form.date} onChange={set('date')} required />
+            </Field>
+            <Field label="Beginn" hint="Leer lassen für ganztägig">
+              <input type="time" value={form.start_time} onChange={set('start_time')} />
+            </Field>
+            <Field label="Ende">
+              <input type="time" value={form.end_time} onChange={set('end_time')} />
+            </Field>
+          </div>
+
+          <div className="field">
+            <span className="field-label">
+              Mitarbeiter <span className="field-count">{memberIds.length} ausgewählt</span>
+            </span>
+            {users.length === 0 ? (
+              <span className="field-hint">Es sind keine aktiven Mitarbeiter vorhanden.</span>
+            ) : (
+              <>
+                <div className="pick-grid">
+                  {users.map((u) => {
+                    const on = memberIds.includes(u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        className={`pick-chip pick-chip-user ${on ? 'is-selected' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => toggleMember(u.id)}
+                      >
+                        <Avatar name={u.name} color={u.color} size={26} />
+                        <span className="pick-chip-text">
+                          <strong>{u.name}</strong>
+                          <span>{u.role === 'admin' ? 'Admin' : u.role === 'bauleiter' ? 'Bauleitung' : 'Mitarbeiter'}</span>
+                        </span>
+                        <span className="pick-chip-check">{on && <Check size={15} />}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="field-hint">Mehrere Mitarbeiter wählbar – für jede Person wird ein eigener Einsatz angelegt.</span>
+              </>
+            )}
+          </div>
+
+          <div className="field">
+            <span className="field-label">
+              Geräte {deviceIds.length > 0 && <span className="field-count">{deviceIds.length} ausgewählt</span>}
+            </span>
+            {devices.length === 0 ? (
+              <span className="field-hint">
+                Noch keine Geräte angelegt – auf der Seite{' '}
+                <Link to="/geraete" className="inline-link">
+                  Geräte
+                </Link>{' '}
+                erfassen.
+              </span>
+            ) : (
+              <>
+                <DevicePicker devices={devices} selected={deviceIds} onToggle={toggleDevice} />
+                <span className="field-hint">
+                  Optional, mehrere Geräte wählbar – die Geräte werden der Kolonne und der Geräteliste des Projekts zugeordnet.
+                </span>
+              </>
+            )}
+          </div>
+
+          <Field label="Notiz">
+            <input value={form.note} onChange={set('note')} placeholder="optional, z. B. Treffpunkt 7:00 am Hof" />
+          </Field>
+
+          {conflicts.length > 0 && (
+            <div className="alert alert-error" role="alert">
+              <strong>Zeitüberschneidung:</strong>{' '}
+              {conflicts.length === 1
+                ? `${conflicts[0].user_name} ist an diesem Tag bereits von ${conflicts[0].start_time} bis ${conflicts[0].end_time} Uhr für „${conflicts[0].project_name}“ eingeplant. Bitte die Zeiten oder die Auswahl anpassen.`
+                : `${conflicts.map((c) => `${c.user_name} („${c.project_name}“)`).join(', ')} sind an diesem Tag bereits überschneidend eingeplant. Bitte die Zeiten oder die Auswahl anpassen.`}
+            </div>
+          )}
+          {error && <div className="alert alert-error">{error}</div>}
+          <div className="form-actions">
+            {isEdit && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-danger-text push-left"
+                onClick={() => onDeleteRequest(crewPlan)}
+                disabled={busy}
+              >
+                <Trash2 size={16} /> Kolonne entfernen
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+              Abbrechen
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || conflicts.length > 0}>
+              {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Kolonne planen'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export default function Planning() {
   const { user, canPlan } = useAuth();
   const toast = useToast();
@@ -192,13 +482,18 @@ export default function Planning() {
   const [planning, setPlanning] = useState([]);
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
+  const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [modal, setModal] = useState(null);
+  const [crewModal, setCrewModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [deletingCrew, setDeletingCrew] = useState(null);
+  const [crewDeleteBusy, setCrewDeleteBusy] = useState(false);
+  const [crewDeleteError, setCrewDeleteError] = useState('');
 
   const from = isoDate(anchor);
   const to = isoDate(addDays(anchor, 6));
@@ -246,6 +541,9 @@ export default function Planning() {
       api('/users')
         .then((d) => setUsers(d.users))
         .catch(() => {});
+      api('/devices')
+        .then((d) => setDevices(d.devices))
+        .catch(() => {});
     }
   }, [canPlan]);
 
@@ -280,6 +578,8 @@ export default function Planning() {
     return Math.round(sum * 100) / 100;
   }, [planning]);
 
+  const crewCount = useMemo(() => new Set(planning.map((p) => p.crew_id).filter(Boolean)).size, [planning]);
+
   async function confirmDelete() {
     if (!deleting) return;
     setDeleteBusy(true);
@@ -296,11 +596,32 @@ export default function Planning() {
     }
   }
 
+  async function confirmDeleteCrew() {
+    if (!deletingCrew) return;
+    setCrewDeleteBusy(true);
+    setCrewDeleteError('');
+    try {
+      await api(`/planning/crews/${deletingCrew.id}`, { method: 'DELETE' });
+      toast('Kolonne wurde entfernt.');
+      setDeletingCrew(null);
+      reload();
+    } catch (err) {
+      setCrewDeleteError(err.message);
+    } finally {
+      setCrewDeleteBusy(false);
+    }
+  }
+
   function openCreate() {
     const userId = rows[0]?.id;
     const date = days.find((d) => d.isToday)?.iso || from;
     const hasExisting = (planMap.get(`${userId}|${date}`) || []).length > 0;
     setModal({ plan: null, preselected: { user_id: userId, date, hasExisting } });
+  }
+
+  function openCrewCreate() {
+    const date = days.find((d) => d.isToday)?.iso || from;
+    setCrewModal({ crewPlan: null, preselected: { date } });
   }
 
   return (
@@ -326,12 +647,22 @@ export default function Planning() {
         <span className="pill pill-green">
           <CalendarDays size={14} /> {planning.length} {planning.length === 1 ? 'Einsatz' : 'Einsätze'}
         </span>
+        {crewCount > 0 && (
+          <span className="pill pill-gray">
+            <UsersRound size={14} /> {crewCount} {crewCount === 1 ? 'Kolonne' : 'Kolonnen'}
+          </span>
+        )}
         {plannedHours > 0 && <span className="pill pill-gray">{plannedHours.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std. geplant</span>}
         <div className="spacer" />
         {canPlan && (
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
-            <Plus size={17} /> Einsatz planen
-          </button>
+          <>
+            <button type="button" className="btn btn-ghost" onClick={openCrewCreate}>
+              <UsersRound size={17} /> Kolonne planen
+            </button>
+            <button type="button" className="btn btn-primary" onClick={openCreate}>
+              <Plus size={17} /> Einsatz planen
+            </button>
+          </>
         )}
       </div>
 
@@ -374,8 +705,53 @@ export default function Planning() {
                         key={d.iso}
                         className={`plan-cell ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''} ${items.length > 1 ? 'has-multi' : ''}`}
                       >
-                        {items.map((item) =>
-                          canPlan ? (
+                        {items.map((item) => {
+                          const content = (
+                            <>
+                              {item.crew_id && (
+                                <span className="plan-item-crew">
+                                  <UsersRound size={11} /> {item.crew_name}
+                                </span>
+                              )}
+                              <span className="plan-item-title">{item.project_name}</span>
+                              {item.start_time && (
+                                <span className="plan-item-time">
+                                  {item.start_time}–{item.end_time}
+                                </span>
+                              )}
+                              {item.devices?.length > 0 && (
+                                <span
+                                  className="plan-item-devices"
+                                  title={item.devices.map((dev) => dev.name).join(', ')}
+                                >
+                                  <Wrench size={11} /> {item.devices.map((dev) => dev.name).join(', ')}
+                                </span>
+                              )}
+                              {item.note && <span className="plan-item-note">{item.note}</span>}
+                            </>
+                          );
+                          if (!canPlan) {
+                            return (
+                              <div key={item.id} className="plan-item is-static" style={{ '--c': item.project_color }}>
+                                {content}
+                              </div>
+                            );
+                          }
+                          if (item.crew_id) {
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className="plan-item plan-item-crewplan"
+                                style={{ '--c': item.project_color }}
+                                onClick={() => setCrewModal({ crewPlan: item, preselected: null })}
+                                title="Kolonne bearbeiten"
+                              >
+                                {content}
+                              </button>
+                            );
+                          }
+                          return (
                             <button
                               key={item.id}
                               type="button"
@@ -384,26 +760,10 @@ export default function Planning() {
                               onClick={() => setModal({ plan: item, preselected: null })}
                               title="Einsatz bearbeiten"
                             >
-                              <span className="plan-item-title">{item.project_name}</span>
-                              {item.start_time && (
-                                <span className="plan-item-time">
-                                  {item.start_time}–{item.end_time}
-                                </span>
-                              )}
-                              {item.note && <span className="plan-item-note">{item.note}</span>}
+                              {content}
                             </button>
-                          ) : (
-                            <div key={item.id} className="plan-item is-static" style={{ '--c': item.project_color }}>
-                              <span className="plan-item-title">{item.project_name}</span>
-                              {item.start_time && (
-                                <span className="plan-item-time">
-                                  {item.start_time}–{item.end_time}
-                                </span>
-                              )}
-                              {item.note && <span className="plan-item-note">{item.note}</span>}
-                            </div>
-                          )
-                        )}
+                          );
+                        })}
                         {canPlan &&
                           (items.length > 0 ? (
                             <button
@@ -442,7 +802,7 @@ export default function Planning() {
           <div className="plan-footnote">
             <Info size={15} />
             {canPlan
-              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, auf einen bestehenden Einsatz, um ihn zu ändern, oder auf „Weiterer Einsatz“, um weitere Projekte am selben Tag einzuplanen.'
+              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, auf einen bestehenden Einsatz, um ihn zu ändern, auf „Weiterer Einsatz“, um weitere Projekte am selben Tag einzuplanen, oder auf „Kolonne planen“, um mehrere Mitarbeiter und Geräte gemeinsam einzuplanen.'
               : 'Deine Einsätze werden von der Bauleitung geplant. Bei Fragen wende dich an deinen Bauleiter.'}
           </div>
         </div>
@@ -455,12 +815,37 @@ export default function Planning() {
           planning={planning}
           users={rows}
           projects={projects}
+          devices={devices}
           onClose={() => setModal(null)}
           onSaved={reload}
           onDeleteRequest={(p) => {
             setDeleteError('');
             setDeleting(p);
             setModal(null);
+          }}
+        />
+      )}
+
+      {crewModal && (
+        <CrewFormModal
+          crewPlan={crewModal.crewPlan}
+          preselected={crewModal.preselected}
+          planning={planning}
+          users={rows}
+          projects={projects}
+          devices={devices}
+          onClose={() => setCrewModal(null)}
+          onSaved={reload}
+          onDeleteRequest={(p) => {
+            setCrewDeleteError('');
+            setDeletingCrew({
+              id: p.crew_id,
+              name: p.crew_name,
+              date: p.date,
+              project_name: p.project_name,
+              memberCount: planning.filter((x) => x.crew_id === p.crew_id).length,
+            });
+            setCrewModal(null);
           }}
         />
       )}
@@ -477,6 +862,27 @@ export default function Planning() {
           <p>
             Soll der Einsatz von <strong>{deleting.user_name}</strong> am {fmtDateShort(deleting.date)} im Projekt{' '}
             <strong>„{deleting.project_name}“</strong> wirklich entfernt werden?
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {deletingCrew && (
+        <ConfirmDialog
+          title="Kolonne entfernen?"
+          confirmLabel="Kolonne entfernen"
+          busy={crewDeleteBusy}
+          error={crewDeleteError}
+          onCancel={() => setDeletingCrew(null)}
+          onConfirm={confirmDeleteCrew}
+        >
+          <p>
+            Soll die Kolonne <strong>„{deletingCrew.name}“</strong> mit {deletingCrew.memberCount}{' '}
+            {deletingCrew.memberCount === 1 ? 'Mitarbeiter' : 'Mitarbeitern'} am {fmtDateShort(deletingCrew.date)} im Projekt{' '}
+            <strong>„{deletingCrew.project_name}“</strong> wirklich entfernt werden?
+          </p>
+          <p className="muted">
+            Die zugehörigen Einsätze aller Mitglieder werden aus der Planung entfernt; die Geräte bleiben in der Geräteliste des
+            Projekts.
           </p>
         </ConfirmDialog>
       )}

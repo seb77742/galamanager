@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { X, LoaderCircle, Inbox } from 'lucide-react';
 import { initials } from '../lib/format.js';
+import { DEVICE_KIND_MAP } from '../lib/devices.js';
 
 const STATUS_MAP = {
   geplant: ['Geplant', 'blue'],
@@ -25,6 +26,16 @@ export function StatusBadge({ status }) {
 export function RoleBadge({ role }) {
   const label = role === 'admin' ? 'Admin' : role === 'bauleiter' ? 'Bauleitung' : 'Mitarbeiter';
   return <span className={`role-pill role-${role}`}>{label}</span>;
+}
+
+export function DeviceKindBadge({ kind }) {
+  const k = DEVICE_KIND_MAP[kind] || { label: kind || '–', tone: 'gray' };
+  return (
+    <span className={`badge badge-${k.tone}`}>
+      <span className="badge-dot" />
+      {k.label}
+    </span>
+  );
 }
 
 export function Avatar({ name, color = '#2f855a', size = 36 }) {

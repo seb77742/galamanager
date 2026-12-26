@@ -298,6 +298,16 @@ CREATE TABLE IF NOT EXISTS planning_devices (
 -- Nachrüstung: Einsatz gehört ggf. zu einer Kolonne (wird beim Löschen der Kolonne mit entfernt)
 ALTER TABLE planning ADD COLUMN IF NOT EXISTS crew_id INTEGER REFERENCES crews(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_planning_crew ON planning(crew_id);
+
+-- Tageswetter je Standort (Open-Meteo), automatisch für den aktuellen Tag zwischengespeichert
+CREATE TABLE IF NOT EXISTS weather_cache (
+  id SERIAL PRIMARY KEY,
+  location_key TEXT NOT NULL,
+  date DATE NOT NULL,
+  payload JSONB NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (location_key, date)
+);
 `;
 
 const COLORS = {

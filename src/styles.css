@@ -3581,3 +3581,142 @@ button.plan-item:hover {
 .plan-item-crewplan {
   background: color-mix(in srgb, var(--c, #2f855a) 12%, #ffffff);
 }
+
+/* ---------- Projekt-Wetter ---------- */
+
+.weather-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-top: 3px solid #60a5fa;
+  background: linear-gradient(135deg, #f4faff 0%, #ffffff 58%);
+}
+
+.weather-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.weather-loc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.weather-loc-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.weather-loc strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.weather-loc > div > span {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.weather-stamp {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.weather-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.weather-metric {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.weather-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 12px;
+}
+
+.weather-icon.tone-sky {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.weather-icon.tone-amber {
+  background: var(--amber-50);
+  color: #b45309;
+}
+
+.weather-icon.tone-blue {
+  background: var(--blue-50);
+  color: #1d4ed8;
+}
+
+.weather-metric-label {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.weather-metric strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.weather-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.weather-card-state {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.weather-card-state .btn {
+  margin-left: auto;
+}
+
+@media (max-width: 860px) {
+  .weather-metrics {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, isValidDate, round2 } from '../utils.js';
+import { getProjectWeather } from '../weather.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -66,6 +67,14 @@ router.get('/:id', async (req, res) => {
   const { rows } = await pool.query(`${PROJECT_SELECT} WHERE p.id = $1`, [Number(req.params.id)]);
   if (!rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
   res.json({ project: rows[0] });
+});
+
+// Tageswetter für den Projektstandort (Open-Meteo, automatisch für heute geladen und zwischengespeichert)
+router.get('/:id/weather', async (req, res) => {
+  const { rows } = await pool.query('SELECT id, address FROM projects WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const weather = await getProjectWeather(rows[0]);
+  res.json({ weather });
 });
 
 router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {

@@ -24,6 +24,7 @@ import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
 import { fmtDate, fmtDateShort, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
 import { deviceSubtitle, fmtDeviceValue } from '../lib/devices.js';
+import ProjectWeather from '../components/ProjectWeather.jsx';
 import {
   Avatar,
   ConfirmDialog,
@@ -942,6 +943,8 @@ export default function ProjectDetail() {
           </div>
         </div>
       </div>
+
+      <ProjectWeather key={project.id} projectId={project.id} />
 
       <div className="card">
         <div className="card-head card-head-wrap">

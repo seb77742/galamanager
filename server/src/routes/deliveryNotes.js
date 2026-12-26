@@ -3,7 +3,7 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import { sendDeliveryNotePdf } from '../deliveryNotePdf.js';
-import { decodeImageBase64 } from '../imageUtils.js';
+import { decodeDeliveryNoteFileBase64 } from '../imageUtils.js';
 
 const router = Router();
 
@@ -34,6 +34,24 @@ router.get('/', async (req, res) => {
   res.json({ notes: rows });
 });
 
+// Datei eines hochgeladenen Lieferscheins: Bild (JPG/PNG/WebP) oder PDF
+async function sendUploadedNoteFile(req, res) {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query('SELECT filename, mime_type, data FROM delivery_notes WHERE id = $1', [id]);
+  const note = rows[0];
+  if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
+  if (!note.data) throw new HttpError(404, 'Dieser Lieferschein hat keine Datei (aus Lagermaterial erstellt).');
+  res.setHeader('Content-Type', note.mime_type);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (note.mime_type === 'application/pdf') {
+    const name = note.filename || 'lieferschein.pdf';
+    const ascii = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+    res.setHeader('Content-Disposition', `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  }
+  res.send(note.data);
+}
+
 // Bild eines hochgeladenen Lieferscheins
 router.get('/:id/image', async (req, res) => {
   const id = Number(req.params.id);
@@ -46,6 +64,9 @@ router.get('/:id/image', async (req, res) => {
   res.send(rows[0].data);
 });
 
+// Hochgeladene Lieferschein-Datei (Bild oder PDF) für die Anzeige
+router.get('/:id/file', sendUploadedNoteFile);
+
 // PDF eines aus Lagermaterial erstellten Lieferscheins
 router.get('/:id/pdf', async (req, res) => {
   const id = Number(req.params.id);
@@ -57,7 +78,7 @@ router.get('/:id/pdf', async (req, res) => {
   sendDeliveryNotePdf(res, note, proj.rows[0] || {});
 });
 
-// Lieferschein-Bild hochladen (Bild als Base64) – alle angemeldeten Rollen
+// Lieferschein-Datei hochladen (Bild oder PDF als Base64) – alle angemeldeten Rollen
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
@@ -65,11 +86,11 @@ router.post('/', async (req, res) => {
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
-  const { buf, mime } = decodeImageBase64(body.data_base64);
+  const { buf, mime } = decodeDeliveryNoteFileBase64(body.data_base64);
 
   const title = clean(body.title);
   const note = clean(body.note);
-  const filename = (clean(body.filename) || 'lieferschein').slice(0, 200);
+  const filename = (clean(body.filename) || (mime === 'application/pdf' ? 'lieferschein.pdf' : 'lieferschein')).slice(0, 200);
 
   const { rows } = await pool.query(
     `INSERT INTO delivery_notes (project_id, title, note, filename, mime_type, size_bytes, data, created_by)

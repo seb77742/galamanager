@@ -4247,3 +4247,68 @@ button.plan-item:hover {
     transition: none;
   }
 }
+
+/* ---------- Lieferscheine: PDF-Upload und PDF-Ansicht ---------- */
+
+.modal-xl {
+  max-width: 980px;
+}
+
+.dn-picked-doc {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #b45309;
+  color: #ffffff;
+}
+
+.dn-thumb-pdf {
+  position: relative;
+}
+
+.dn-thumb-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #b45309;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+}
+
+.dn-viewer-pdf-wrap {
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  background: #ffffff;
+}
+
+.dn-viewer-pdf {
+  display: block;
+  width: 100%;
+  height: 68vh;
+  min-height: 440px;
+  border: 0;
+  background: #ffffff;
+}
+
+.dn-viewer-pdf-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+@media (max-width: 640px) {
+  .dn-viewer-pdf {
+    height: 60vh;
+    min-height: 360px;
+  }
+}

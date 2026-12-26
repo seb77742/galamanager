@@ -10,7 +10,6 @@ const GREEN = '#14532d';
 const INK = '#152a1e';
 const MUTED = '#5b6f62';
 const LINE = '#cfd9d2';
-const RED = '#b91c1c';
 const HEAD_BG = '#edf5ef';
 const WEATHER_BORDER = '#cfe0ef';
 const WEATHER_BG = '#f8fbfe';
@@ -61,19 +60,6 @@ function fmtDateLong(value) {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(d);
-}
-
-function fmtDateTime(value) {
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   }).format(d);
 }
 
@@ -280,6 +266,24 @@ function drawWeatherBox(doc, y, weather, city) {
   return y + boxH;
 }
 
+// Unterschriftenfelder am Dokumentende: Ort/Datum sowie Auftraggeber und Auftragnehmer
+function drawSignatures(doc, y) {
+  const sigW = 220;
+  if (y + 112 > PAGE_BOTTOM) {
+    doc.addPage();
+    y = 60;
+  }
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
+  doc.moveTo(LEFT, y + 26).lineTo(LEFT + sigW, y + 26).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  const sy = y + 58;
+  doc.moveTo(LEFT, sy).lineTo(LEFT + sigW, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  doc.moveTo(RIGHT - sigW, sy).lineTo(RIGHT, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  doc.fillColor(INK).font('Helvetica').fontSize(9);
+  doc.text('Auftraggeber', LEFT, sy + 5, { width: sigW });
+  doc.text('Auftragnehmer', RIGHT - sigW, sy + 5, { width: sigW });
+  return sy + 24;
+}
+
 const EMP_COLS = [
   { label: 'MITARBEITER', x: LEFT + 6, w: 95 },
   { label: 'ZEIT', x: LEFT + 106, w: 82 },
@@ -313,7 +317,8 @@ const DEV_COLS = [
 
 /**
  * Erzeugt das Bautagebuch-PDF für einen Tag und schickt es als Download.
- * Inhalt: Wetter, Mitarbeiter mit Zeiten und zugeordneten Arbeiten, Material und eingesetzte Geräte des Tages.
+ * Inhalt: Wetter, Mitarbeiter mit Zeiten und ausgeführten Arbeiten, Material und Maschineneinsatz des Tages
+ * sowie Unterschriftenfelder (Ort/Datum, Auftraggeber, Auftragnehmer) am Ende.
  * @param {import('express').Response} res
  * @param {{ project: { project_number?: string, name?: string, client?: string, address?: string },
  *           date: string, city?: string, weather?: object|null, entries: object[], allocations: object[],
@@ -344,12 +349,9 @@ export function sendBautagebuchPdf(
   res.setHeader('Cache-Control', 'no-store');
   doc.pipe(res);
 
-  const now = new Date();
-
-  // Kopf: Logo links, Titel + Stand rechts
+  // Kopf: Logo links, Titel rechts
   if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
   doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text('BAUTAGEBUCH', 300, 44, { width: 245, align: 'right' });
-  doc.fillColor(INK).font('Helvetica').fontSize(9).text(`Stand: ${fmtDateTime(now)}`, 300, 73, { width: 245, align: 'right' });
   doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
 
   // Projekt (links)
@@ -398,18 +400,11 @@ export function sendBautagebuchPdf(
   const materialRapport = materials.filter((m) => m.rapport).length;
   const deviceHours = round2(devices.reduce((s, d) => s + (Number(d.hours) || 0), 0));
 
-  const verteiltSub = over > 0 ? `${fmtHours(over)} h überverteilt` : open > 0 ? `${fmtHours(open)} h offen` : recorded > 0 ? 'Vollständig verteilt' : 'Keine Zuordnungen';
   ty = drawBoxes(doc, ty, [
     {
       label: 'ERFASST',
       value: `${fmtHours(recorded)} h`,
       sub: `${entries.length} ${entries.length === 1 ? 'Eintrag' : 'Einträge'} · ${employees} Mitarbeiter`,
-    },
-    {
-      label: 'VERTEILT',
-      value: `${fmtHours(allocated)} h`,
-      sub: verteiltSub,
-      subColor: over > 0 ? RED : undefined,
     },
     {
       label: 'MATERIAL',
@@ -424,8 +419,8 @@ export function sendBautagebuchPdf(
   ]);
   ty += 18;
 
-  // 1) Mitarbeiter & Zeiten
-  ty = sectionHeading(doc, ty, 'Mitarbeiter & Zeiten', 'Erfasste Arbeitszeiten des Tages (ohne abgelehnte Einträge)');
+  // 1) Mitarbeiter
+  ty = sectionHeading(doc, ty, 'Mitarbeiter', 'Erfasste Arbeitszeiten des Tages (ohne abgelehnte Einträge)');
   const empRows = entries.map((e) => [
     e.user_name || '–',
     e.start_time && e.end_time ? `${e.start_time}–${e.end_time}` : '–',
@@ -437,8 +432,8 @@ export function sendBautagebuchPdf(
   if (entries.length) ty = totalLine(doc, ty, `Summe erfasste Stunden: ${fmtHours(recorded)} h`);
   ty += 18;
 
-  // 2) Zugeordnete Arbeiten (Bautagebuch)
-  ty = sectionHeading(doc, ty, 'Zugeordnete Arbeiten', 'Verteilung der erfassten Stunden auf LV-Positionen und nicht vertragliche Arbeiten');
+  // 2) Ausgeführte Arbeiten (Bautagebuch)
+  ty = sectionHeading(doc, ty, 'Ausgeführte Arbeiten', 'Verteilung der erfassten Stunden auf LV-Positionen und nicht vertragliche Arbeiten');
   const allocRows = allocations.map((a) => {
     const lv = a.kind === 'lv';
     return [
@@ -473,8 +468,8 @@ export function sendBautagebuchPdf(
   ty = drawTable(doc, ty, MAT_COLS, matRows, 'Kein Material an diesem Tag verbucht.');
   ty += 18;
 
-  // 4) Eingesetzte Geräte (alle Geräte mit „Verbucht am“ an diesem Tag)
-  ty = sectionHeading(doc, ty, 'Eingesetzte Geräte', `Am Tag verbucht · Verbucht am ${fmtDateParts(date)}`);
+  // 4) Maschineneinsatz (alle Geräte mit „Verbucht am“ an diesem Tag)
+  ty = sectionHeading(doc, ty, 'Maschineneinsatz', `Am Tag verbucht · Verbucht am ${fmtDateParts(date)}`);
   const devRows = devices.map((d, i) => [
     String(i + 1),
     d.device_name || '',
@@ -485,6 +480,9 @@ export function sendBautagebuchPdf(
   ]);
   ty = drawTable(doc, ty, DEV_COLS, devRows, 'Keine Geräte an diesem Tag verbucht.');
   if (devices.length) ty = totalLine(doc, ty, `Summe Einsatzzeit: ${fmtHours(deviceHours)} h`);
+
+  // Unterschriftenfelder am Ende des Dokuments
+  drawSignatures(doc, ty + 14);
 
   // Fußzeile mit Seitenzahlen auf jeder Seite
   const range = doc.bufferedPageRange();

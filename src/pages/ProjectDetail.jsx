@@ -137,6 +137,16 @@ function lvTreeTotal(nodes) {
 
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const DELIVERY_FILE_TYPES = [...PHOTO_TYPES, 'application/pdf'];
+const DELIVERY_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,.pdf';
+
+function isPdfFile(name, type) {
+  return type === 'application/pdf' || /\.pdf$/i.test(String(name || ''));
+}
+
+function isPdfNote(note) {
+  return note?.mime_type === 'application/pdf' || /\.pdf$/i.test(String(note?.filename || ''));
+}
 
 const ORIGIN_META = {
   vom_lager: { label: 'Vom Lager', tone: 'blue' },
@@ -1306,24 +1316,31 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (f.type && !PHOTO_TYPES.includes(f.type)) {
-      setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
+    const pdf = isPdfFile(f.name, f.type);
+    if (f.type && !DELIVERY_FILE_TYPES.includes(f.type)) {
+      setError('Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.');
       return;
     }
     if (f.size > MAX_PHOTO_BYTES) {
-      setError('Das Bild ist zu groß (max. 15 MB). Bitte ein kleineres Foto wählen.');
+      setError('Die Datei ist zu groß (max. 15 MB). Bitte eine kleinere Datei wählen.');
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => setFile({ name: f.name || 'lieferschein.jpg', size: f.size, dataUrl: String(reader.result) });
-    reader.onerror = () => setError('Das Bild konnte nicht gelesen werden.');
+    reader.onload = () =>
+      setFile({
+        name: f.name || (pdf ? 'lieferschein.pdf' : 'lieferschein.jpg'),
+        size: f.size,
+        dataUrl: String(reader.result),
+        isPdf: pdf,
+      });
+    reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
     reader.readAsDataURL(f);
   }
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!file) return setError('Bitte ein Bild des Lieferscheins auswählen oder aufnehmen.');
+    if (!file) return setError('Bitte ein Bild oder eine PDF-Datei des Lieferscheins auswählen.');
     setBusy(true);
     try {
       await api('/delivery-notes', {
@@ -1349,30 +1366,38 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
   return (
     <Modal
       title="Lieferschein hinzufügen"
-      subtitle="Bild vom Lieferschein hochladen oder mit dem Smartphone fotografieren"
+      subtitle="Bild oder PDF des Lieferscheins hochladen, mit dem Smartphone fotografieren oder PDF hinzufügen"
       onClose={busy ? undefined : onClose}
       size="md"
     >
       <form onSubmit={submit} className="form">
         <div className="dn-pick">
           <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
-            <Upload size={16} /> Bild auswählen
+            <Upload size={16} /> Datei auswählen
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
             <Camera size={16} /> Foto aufnehmen
           </button>
-          <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} />
+          <input ref={fileRef} hidden type="file" accept={DELIVERY_FILE_ACCEPT} onChange={onFile} />
           <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onFile} />
         </div>
         <p className="field-hint">
-          JPG, PNG oder WebP, max. 15 MB. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+          JPG, PNG, WebP oder PDF, max. 15 MB. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
         </p>
         {file && (
           <div className="dn-picked">
-            <img src={file.dataUrl} alt="Vorschau des Lieferscheins" />
+            {file.isPdf ? (
+              <span className="dn-picked-doc" aria-hidden="true">
+                <FileText size={36} />
+              </span>
+            ) : (
+              <img src={file.dataUrl} alt="Vorschau des Lieferscheins" />
+            )}
             <div className="dn-picked-info">
               <strong>{file.name}</strong>
-              <span className="cell-sub">{fmtSize(file.size)}</span>
+              <span className="cell-sub">
+                {file.isPdf ? 'PDF' : 'Bild'} · {fmtSize(file.size)}
+              </span>
               <button type="button" className="link-btn" onClick={() => setFile(null)} disabled={busy}>
                 Entfernen
               </button>
@@ -1408,16 +1433,31 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
 }
 
 function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
+  const pdf = isPdfNote(note);
+  const fileUrl = `/api/delivery-notes/${note.id}/file`;
   return (
     <Modal
       title={note.title || 'Lieferschein'}
       subtitle={`${note.filename} · ${fmtSize(note.size_bytes)} · ${note.created_by_name || '–'} · ${fmtDateTime(note.created_at)}`}
       onClose={onClose}
-      size="lg"
+      size={pdf ? 'xl' : 'lg'}
     >
-      <div className="dn-viewer">
-        <img src={`/api/delivery-notes/${note.id}/image`} alt={note.title || note.filename} />
-      </div>
+      {pdf ? (
+        <div className="dn-viewer dn-viewer-pdf-wrap">
+          <iframe className="dn-viewer-pdf" src={fileUrl} title={note.title || note.filename || 'Lieferschein (PDF)'} />
+        </div>
+      ) : (
+        <div className="dn-viewer">
+          <img src={fileUrl} alt={note.title || note.filename} />
+        </div>
+      )}
+      {pdf && (
+        <div className="dn-viewer-pdf-actions">
+          <a className="btn btn-sm btn-ghost" href={fileUrl} target="_blank" rel="noreferrer">
+            <FileText size={14} /> PDF in neuem Tab öffnen
+          </a>
+        </div>
+      )}
       {note.note && <p className="dn-viewer-note">{note.note}</p>}
       <div className="form-actions">
         {canDelete && (
@@ -2476,17 +2516,24 @@ export default function ProjectDetail() {
           />
         ) : (
           <div className="dn-grid">
-            {notes.map((n) => (
+            {notes.map((n) => {
+              const pdf = n.kind !== 'stock' && isPdfNote(n);
+              return (
               <button
                 key={n.id}
                 type="button"
                 className="dn-tile"
                 onClick={() => setViewer(n)}
-                title="Lieferschein ansehen"
+                title={pdf ? 'PDF-Lieferschein ansehen' : 'Lieferschein ansehen'}
               >
                 {n.kind === 'stock' ? (
                   <span className="dn-thumb dn-thumb-doc">
                     <FileText size={42} />
+                  </span>
+                ) : pdf ? (
+                  <span className="dn-thumb dn-thumb-doc dn-thumb-pdf">
+                    <FileText size={42} />
+                    <span className="dn-thumb-tag">PDF</span>
                   </span>
                 ) : (
                   <span className="dn-thumb">
@@ -2500,13 +2547,15 @@ export default function ProjectDetail() {
                       Nr. {noteNumber(n.id)} · {n.items.length} {n.items.length === 1 ? 'Position' : 'Positionen'} · aus Lager
                     </span>
                   )}
+                  {pdf && <span className="cell-sub">PDF · {fmtSize(n.size_bytes)}</span>}
                   <span className="cell-sub">
                     {fmtDateTime(n.created_at)}
                     {n.created_by_name ? ` · ${n.created_by_name}` : ''}
                   </span>
                 </span>
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </CollapsibleCard>

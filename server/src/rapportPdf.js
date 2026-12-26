@@ -74,19 +74,6 @@ function fmtDate(value) {
   }).format(d);
 }
 
-function fmtDateTime(value) {
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(d);
-}
-
 function cellParts(cell) {
   if (cell && typeof cell === 'object') return { text: cell.text ?? '', sub: cell.sub ?? '' };
   return { text: cell ?? '', sub: '' };
@@ -213,6 +200,24 @@ function drawSummary(doc, y, items) {
   return y + boxH;
 }
 
+// Unterschriftenfelder am Dokumentende: Ort/Datum sowie Auftraggeber und Auftragnehmer
+function drawSignatures(doc, y) {
+  const sigW = 220;
+  if (y + 112 > PAGE_BOTTOM) {
+    doc.addPage();
+    y = 60;
+  }
+  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
+  doc.moveTo(LEFT, y + 26).lineTo(LEFT + sigW, y + 26).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  const sy = y + 58;
+  doc.moveTo(LEFT, sy).lineTo(LEFT + sigW, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  doc.moveTo(RIGHT - sigW, sy).lineTo(RIGHT, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  doc.fillColor(INK).font('Helvetica').fontSize(9);
+  doc.text('Auftraggeber', LEFT, sy + 5, { width: sigW });
+  doc.text('Auftragnehmer', RIGHT - sigW, sy + 5, { width: sigW });
+  return sy + 24;
+}
+
 const HOUR_COLS = [
   { label: 'DATUM', x: LEFT + 6, w: 50 },
   { label: 'ART', x: LEFT + 58, w: 72 },
@@ -242,13 +247,12 @@ const DEV_COLS = [
  * Rapportstunden, Material und Geräte - jeweils nur für diesen Tag.
  * day.date === null zeichnet die leere Übersicht (wenn keine Rapportdaten vorhanden sind).
  */
-function renderDay(doc, { project, day, generatedBy, now }) {
+function renderDay(doc, { project, day, generatedBy }) {
   const isDay = Boolean(day.date);
 
-  // Kopf: Logo links, Titel + Stand rechts
+  // Kopf: Logo links, Titel rechts
   if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
   doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text('RAPPORTARBEITEN', 300, 44, { width: 245, align: 'right' });
-  doc.fillColor(INK).font('Helvetica').fontSize(9).text(`Stand: ${fmtDateTime(now)}`, 300, 73, { width: 245, align: 'right' });
   doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
 
   // Projekt (links)
@@ -402,6 +406,9 @@ function renderDay(doc, { project, day, generatedBy, now }) {
     isDay ? 'Keine Geräte mit Rapport an diesem Tag.' : 'Keine Geräte als Rapport gekennzeichnet.'
   );
   if (day.devices.length) ty = totalLine(doc, ty, `Summe Einsatzzeit (Geräte): ${fmtHours(deviceHours)} h`);
+
+  // Unterschriftenfelder am Ende des Dokuments
+  drawSignatures(doc, ty + 14);
 }
 
 /**
@@ -435,19 +442,16 @@ export function sendRapportPdf(res, { project, days = [], generatedBy = '' }) {
   res.setHeader('Cache-Control', 'no-store');
   doc.pipe(res);
 
-  const now = new Date();
-
   if (!days.length) {
     renderDay(doc, {
       project,
       day: { date: null, hours: [], materials: [], devices: [] },
       generatedBy,
-      now,
     });
   } else {
     days.forEach((day, idx) => {
       if (idx > 0) doc.addPage();
-      renderDay(doc, { project, day, generatedBy, now });
+      renderDay(doc, { project, day, generatedBy });
     });
   }
 

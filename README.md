@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -138,13 +138,15 @@ Die Oberfläche ist durchgängig deutsch.
 
 - Auf der Projektseite gibt es den Abschnitt **„Lieferscheine“** mit einer Kachel-Übersicht aller hochgeladenen
   Lieferschein-Bilder. Über **„Lieferschein hinzufügen“** kann man ein Bild **auswählen** (Datei-Upload) oder
-  **„Foto aufnehmen“** – auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Bezeichnung/
-  Lieferant und Notiz sind optional.
-- Erlaubt sind **JPG, PNG und WebP bis 15 MB** (das Backend prüft die Dateisignatur); Bilder werden als `BYTEA` in
-  der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung erfolgt über
-  `GET /api/delivery-notes/:id/image` (nur angemeldet).
-- Klick auf eine Kachel öffnet die große Ansicht mit Metadaten (Dateiname, Größe, Person, Datum) und Notiz. Löschen
-  können Admin/Bauleiter alle Lieferscheine, Mitarbeiter nur ihre eigenen.
+  **Bilder oder PDF-Dateien hochladen** oder **„Foto aufnehmen“** – auf dem Smartphone öffnet das direkt die Kamera
+  (`capture="environment"`). Bezeichnung/Lieferant und Notiz sind optional.
+- Erlaubt sind **Bilder (JPG, PNG, WebP) sowie PDF-Dateien bis 15 MB** (das Backend prüft die Dateisignatur); die
+  Datei wird als `BYTEA` in der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung
+  erfolgt über `GET /api/delivery-notes/:id/file` (nur angemeldet; `:id/image` bleibt für Bilder erhalten).
+- Klick auf eine Kachel öffnet die große Ansicht mit Metadaten (Dateiname, Größe, Person, Datum) und Notiz. Bilder
+  werden groß angezeigt, **PDF-Lieferscheine** in einer eingebetteten PDF-Ansicht (zusätzlich „PDF in neuem Tab
+  öffnen“); in der Kachel erscheinen PDFs mit Dokument-Symbol und „PDF“-Kennzeichnung. Löschen können Admin/Bauleiter
+  alle Lieferscheine, Mitarbeiter nur ihre eigenen.
 - Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
   seine Lieferscheine mit entfernt.
 
@@ -384,7 +386,7 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   verbuchtes Rapport-Material („Verbucht am“ = Tag) oder am Tag verbuchte Rapport-Geräte (`booked_on` = Tag). Sie
   exportiert **nur diesen Tag** (`GET /api/projects/:id/rapport-pdf?date=YYYY-MM-DD`); einen Sammel-Export über alle
   Tage gibt es in der Oberfläche nicht. Dateiname: `Rapportarbeiten_<Projektnummer>.pdf`. Jede Tages-Seite enthält:
-  1. **Tageskopf & Tageskennzahlen:** Projektnummer/-name, Auftraggeber, Baustellenadresse, Stand/Uhrzeit, Ersteller:in,
+  1. **Tageskopf & Tageskennzahlen:** Projektnummer/-name, Auftraggeber, Baustellenadresse und Ersteller:in,
      groß das Tagesdatum (z. B. „Sonntag, 20. Dezember 2026“) sowie drei Kennzahlen für diesen Tag – Rapportstunden,
      Rapport-Material, Rapport-Geräte (inkl. Einsatzzeit).
   2. **Rapportstunden:** die als Rapportstunden gekennzeichneten Zuordnungen **dieses Tages** mit Datum, Art
@@ -396,30 +398,34 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
      Gerät, Art (Gerät/Kleingerät), Verbucht am, Einsatzzeit und Notiz, mit **Summe Einsatzzeit** des Tages.
   Für ein `?date=` ohne Daten entsteht ein Tagesblatt mit Datum und Hinweisen (z. B. „Keine Rapportstunden an diesem
   Tag.“); die API liefert ohne `date` weiterhin alle Tage als je eigene Seite (Übersichtsseite mit allgemeinen
-  Hinweisen, wenn es gar keine Rapportdaten gibt). Preise und Geräte-Zeitwerte enthält das PDF nicht. Tabellen laufen
-  bei vielen Einträgen eines Tages über mehrere Seiten mit wiederholter Kopfzeile; die Fußzeile zeigt „Seite X von Y“.
+  Hinweisen, wenn es gar keine Rapportdaten gibt). Am Ende jedes Tagesblatts stehen die Unterschriftenfelder
+  **Ort, Datum**, **Auftraggeber** und **Auftragnehmer** (ohne „Stand“-Zeile oben rechts). Preise und Geräte-Zeitwerte
+  enthält das PDF nicht. Tabellen laufen bei vielen Einträgen eines Tages über mehrere Seiten mit wiederholter
+  Kopfzeile; die Fußzeile zeigt „Seite X von Y“.
 - **Export „Bautagebuch-PDF“ je Tag:** Jeder Tag im Bautagebuch hat außerdem die Schaltfläche **„Bautagebuch-PDF“**
   (`GET /api/projects/:id/bautagebuch-pdf?date=YYYY-MM-DD`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`). Das
   Tagesblatt enthält:
-  1. **Kopf & Tageskennzahlen:** Projekt, Auftraggeber, Baustellenadresse, Stand/Uhrzeit, Ersteller:in, Tagesdatum;
-     Kennzahlen zu erfassten Stunden (Einträge/Mitarbeiter), verteilten Stunden (offen/überverteilt/vollständig),
-     Material (Anzahl, davon Rapport) und Geräten (Anzahl, Einsatzzeit).
+  1. **Kopf & Tageskennzahlen:** Projekt, Auftraggeber, Baustellenadresse, Ersteller:in, Tagesdatum (ohne
+     „Stand“-Zeile oben rechts); Kennzahlen zu erfassten Stunden (Einträge/Mitarbeiter), Material (Anzahl, davon
+     Rapport) und Geräten (Anzahl, Einsatzzeit) – kein Feld „Verteilt“.
   2. **Wetter:** Wetterlage, Temperatur (Min/Max) und Niederschlag (mm, Regenwahrscheinlichkeit) für den Tag und den
      Projektstandort (Quelle Open-Meteo). Das Backend nutzt den Tages-Cache, sonst die Open-Meteo-Vorhersage für den
      Tag (bis ca. 92 Tage zurück / 16 Tage voraus) bzw. bei älteren vergangenen Tagen das Open-Meteo-Archiv; ist nichts
      verfügbar (z. B. weit in der Zukunft oder ohne Netz), steht dort „Keine Wetterdaten für diesen Tag verfügbar.“
      Das Projekt bleibt unabhängig davon exportierbar.
-  3. **Mitarbeiter & Zeiten:** alle erfassten Zeiteinträge des Tages (ohne abgelehnte) mit Mitarbeiter:in, Von–Bis,
+  3. **Mitarbeiter:** alle erfassten Zeiteinträge des Tages (ohne abgelehnte) mit Mitarbeiter:in, Von–Bis,
      Pause, Stunden, Tätigkeit und Notiz + **Summe erfasste Stunden**.
-  4. **Zugeordnete Arbeiten:** alle Bautagebuch-Zuordnungen des Tages (LV-Position mit OZ/Kurztext oder nicht
+  4. **Ausgeführte Arbeiten:** alle Bautagebuch-Zuordnungen des Tages (LV-Position mit OZ/Kurztext oder nicht
      vertragliche Arbeit), erfasst von, Stunden und Rapport-Kennzeichnung („Ja“/„–“) + **Summe verteilte Stunden**
      mit Status (vollständig verteilt / offen / überverteilt).
   5. **Material:** alle Materialpositionen, deren „Verbucht am“ auf diesen Tag fällt (auch ohne Rapport), mit Menge,
      Einheit, Art, Rapport-Kennzeichnung und Notiz.
-  6. **Eingesetzte Geräte:** alle Gerätezuordnungen, deren „Verbucht am“ (`booked_on`) auf diesen Tag fällt (auch ohne
+  6. **Maschineneinsatz:** alle Gerätezuordnungen, deren „Verbucht am“ (`booked_on`) auf diesen Tag fällt (auch ohne
      Rapport), mit Art (Gerät/Kleingerät), Einsatzzeit, Rapport-Kennzeichnung und Notiz + **Summe Einsatzzeit**.
-  Leere Bereiche zeigen einen Hinweis (z. B. „Keine erfassten Arbeitszeiten an diesem Tag.“). Auch hier: keine Preise
-  oder Geräte-Zeitwerte, mehrseitige Tabellen mit wiederholtem Kopf und Seitenzahlen „Seite X von Y“.
+  Leere Bereiche zeigen einen Hinweis (z. B. „Keine erfassten Arbeitszeiten an diesem Tag.“). Am Ende des Dokuments
+  stehen die Unterschriftenfelder **Ort, Datum**, **Auftraggeber** und **Auftragnehmer** (auf einer neuen Seite, wenn
+  der Platz nicht reicht). Auch hier: keine Preise oder Geräte-Zeitwerte, mehrseitige Tabellen mit wiederholtem Kopf
+  und Seitenzahlen „Seite X von Y“.
 - **Einklappbare Bereiche & Bautagebuch-Tage:** Wetter, Zeitenliste, Bautagebuch, Materialliste, Geräteliste,
   Lieferscheine und Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf ein- und ausklappen; die
   Zusammenfassung (z. B. „3 Materialpositionen · davon 2 Rapport“) und die Aktionsschaltflächen bleiben sichtbar.
@@ -652,7 +658,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /projects/:id/weather` | Tageswetter für den Projektstandort (Open-Meteo; `{ weather: { date, location, weather_code, weather_label, temperature, temperature_min, temperature_max, precipitation, precipitation_probability, source, fetched_at, cached, … } }`) | angemeldet |
 | `GET /projects/:id/rapport-pdf` | Rapportarbeiten als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): je Tag eine eigene Seite (Tagesrapport) mit den Rapportstunden des Tages (`is_rapport`), dem an diesem Tag verbuchten Rapport-Material (`rapport`, Tag von `created_at` in `Europe/Berlin`) und den an diesem Tag verbuchten Rapport-Geräten (`rapport`, `booked_on`); Abschnitte „Rapportstunden“, „Material“, „Geräte“; ohne Preise/Zeitwerte. In der Oberfläche je Tag über `?date=YYYY-MM-DD`; ohne `date` alle Tage (je Seite), ungültiges Datum → `400` | angemeldet |
-| `GET /projects/:id/bautagebuch-pdf?date=YYYY-MM-DD` | Bautagebuch eines Tages als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`): Wetter des Tages (Open-Meteo, Cache/Vorhersage/Archiv oder Hinweis), Mitarbeiter mit Zeiten (ohne abgelehnte Einträge) und zugeordneten Arbeiten (alle Bautagebuch-Zuordnungen mit Rapport-Kennzeichnung), alles an diesem Tag verbuchte Material und alle an diesem Tag verbuchten Geräte (jeweils mit Rapport-Kennzeichnung); ohne Preise/Zeitwerte; fehlendes/ungültiges Datum → `400` | angemeldet |
+| `GET /projects/:id/bautagebuch-pdf?date=YYYY-MM-DD` | Bautagebuch eines Tages als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`): Wetter des Tages (Open-Meteo, Cache/Vorhersage/Archiv oder Hinweis), Abschnitte „Mitarbeiter“ (Zeiten ohne abgelehnte Einträge), „Ausgeführte Arbeiten“ (alle Bautagebuch-Zuordnungen mit Rapport-Kennzeichnung), „Material“ und „Maschineneinsatz“ (alles an diesem Tag verbucht, jeweils mit Rapport-Kennzeichnung), am Ende Unterschriftenfelder Ort/Datum, Auftraggeber, Auftragnehmer; ohne Preise/Zeitwerte; fehlendes/ungültiges Datum → `400` | angemeldet |
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
@@ -675,9 +681,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /lv/titles[/:id]` | Gliederungsebene anlegen/ändern/löschen `{ project_id, parent_id?, kind?, title_no, name }` (`kind`: `los`\|`titel`\|`untertitel`; `parent_id` = übergeordneter Titel; Zyklusschutz; Löschen entfernt Untertitel + Positionen) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, short_text?, description?, quantity, unit, position_type?, unit_price? }` (mind. Kurz- oder Langtext; `position_type`: `normal`\|`bedarf`\|`wahl`\|`zulage`; `total_price` = `Menge × unit_price`) | Admin, Bauleiter |
 | `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) | angemeldet |
-| `POST /delivery-notes` | Lieferschein-Bild hochladen `{ project_id, title, note, filename, data_base64 }` | angemeldet (alle Rollen) |
+| `POST /delivery-notes` | Lieferschein-Datei hochladen `{ project_id, title, note, filename, data_base64 }` – Bild (JPG/PNG/WebP) oder PDF, max. 15 MB (Dateisignatur wird geprüft; MIME-Typ wird aus den Magic Bytes erkannt) | angemeldet (alle Rollen) |
 | `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab) | Admin, Bauleiter |
-| `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP) | angemeldet |
+| `GET /delivery-notes/:id/file` | Datei eines hochgeladenen Lieferscheins (Bild JPG/PNG/WebP oder PDF); PDFs mit `Content-Type: application/pdf` und `Content-Disposition: inline` | angemeldet |
+| `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
 | `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |

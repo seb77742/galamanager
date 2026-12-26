@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, isValidDate, round2 } from '../utils.js';
-import { getProjectWeather } from '../weather.js';
+import { getProjectWeather, getProjectWeatherForDate, cityFromAddress } from '../weather.js';
 import { sendRapportPdf } from '../rapportPdf.js';
+import { sendBautagebuchPdf } from '../bautagebuchPdf.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -146,6 +147,73 @@ router.get('/:id/rapport-pdf', async (req, res) => {
   sendRapportPdf(res, {
     project: proj,
     days,
+    generatedBy: userRes.rows[0]?.name || '',
+  });
+});
+
+// Bautagebuch eines Tages als PDF: Wetter, Mitarbeiter mit Zeiten und zugeordneten Arbeiten, Material und Geräte
+router.get('/:id/bautagebuch-pdf', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const proj = (
+    await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [id])
+  ).rows[0];
+  if (!proj) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const date = clean(req.query.date);
+  if (!date || !isValidDate(date)) {
+    throw new HttpError(400, 'Bitte ein gültiges Datum angeben (YYYY-MM-DD).');
+  }
+
+  const [entriesRes, allocRes, matRes, devRes, userRes, weather] = await Promise.all([
+    pool.query(
+      `SELECT t.id, u.name AS user_name,
+              to_char(t.start_time, 'HH24:MI') AS start_time,
+              to_char(t.end_time, 'HH24:MI') AS end_time,
+              t.break_minutes, t.hours, t.activity, t.note, t.status
+         FROM time_entries t
+         JOIN users u ON u.id = t.user_id
+        WHERE t.project_id = $1 AND t.date = $2 AND t.status <> 'abgelehnt'
+        ORDER BY t.start_time NULLS LAST, t.id`,
+      [id, date]
+    ),
+    pool.query(
+      `SELECT b.id, b.kind, b.position_no, b.position_title, b.description, b.hours, b.is_rapport,
+              u.name AS created_by_name
+         FROM bautagebuch b
+         LEFT JOIN users u ON u.id = b.created_by
+        WHERE b.project_id = $1 AND b.date = $2
+        ORDER BY b.id`,
+      [id, date]
+    ),
+    pool.query(
+      `SELECT m.name, m.quantity, m.unit, m.origin, m.note, m.rapport, m.created_at
+         FROM materials m
+        WHERE m.project_id = $1 AND (m.created_at AT TIME ZONE 'Europe/Berlin')::date = $2::date
+        ORDER BY m.name, m.id`,
+      [id, date]
+    ),
+    pool.query(
+      `SELECT d.name AS device_name, d.kind, pd.hours, pd.note, pd.rapport
+         FROM project_devices pd
+         JOIN devices d ON d.id = pd.device_id
+        WHERE pd.project_id = $1 AND pd.booked_on = $2::date
+        ORDER BY CASE d.kind WHEN 'geraet' THEN 0 ELSE 1 END, d.name, pd.id`,
+      [id, date]
+    ),
+    pool.query('SELECT name FROM users WHERE id = $1', [req.user.id]),
+    getProjectWeatherForDate(proj, date).catch(() => null),
+  ]);
+
+  sendBautagebuchPdf(res, {
+    project: proj,
+    date,
+    city: cityFromAddress(proj.address),
+    weather,
+    entries: entriesRes.rows,
+    allocations: allocRes.rows,
+    materials: matRes.rows,
+    devices: devRes.rows,
     generatedBy: userRes.rows[0]?.name || '',
   });
 });

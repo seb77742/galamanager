@@ -239,7 +239,7 @@ const DEV_COLS = [
 
 /**
  * Zeichnet einen Tagesrapport (eigene Seite je Tag): Kopf, Tageskennzahlen und die drei Bereiche
- * Rapportstunden (Bautagebuch), Material (Rapport) und Geräte (Rapport) – jeweils nur für diesen Tag.
+ * Rapportstunden, Material und Geräte - jeweils nur für diesen Tag.
  * day.date === null zeichnet die leere Übersicht (wenn keine Rapportdaten vorhanden sind).
  */
 function renderDay(doc, { project, day, generatedBy, now }) {
@@ -326,7 +326,7 @@ function renderDay(doc, { project, day, generatedBy, now }) {
   ty = sectionHeading(
     doc,
     ty,
-    'Rapportstunden (Bautagebuch)',
+    'Rapportstunden',
     isDay
       ? `Als Rapportstunden gekennzeichnete Zuordnungen · ${dayShort}`
       : 'Als Rapportstunden gekennzeichnete Zuordnungen aus dem Bautagebuch'
@@ -355,7 +355,7 @@ function renderDay(doc, { project, day, generatedBy, now }) {
   ty = sectionHeading(
     doc,
     ty,
-    'Material (Rapport)',
+    'Material',
     isDay
       ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
       : 'Als Rapportleistung gekennzeichnetes Material'
@@ -381,7 +381,7 @@ function renderDay(doc, { project, day, generatedBy, now }) {
   ty = sectionHeading(
     doc,
     ty,
-    'Geräte (Rapport)',
+    'Geräte',
     isDay
       ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
       : 'Als Rapportleistung gekennzeichnete Geräte'

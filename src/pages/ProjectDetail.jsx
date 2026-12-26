@@ -315,6 +315,13 @@ function BautagebuchDay({ projectId, day, onAssign, onEdit, onDelete }) {
         <div className="bt-day-actions">
           <a
             className="btn btn-sm btn-ghost"
+            href={`/api/projects/${projectId}/bautagebuch-pdf?date=${day.date}`}
+            title="Bautagebuch dieses Tages als PDF exportieren (Wetter, Mitarbeiter mit Zeiten und zugeordneten Arbeiten, Material und Geräte)"
+          >
+            <Download size={14} /> Bautagebuch-PDF
+          </a>
+          <a
+            className="btn btn-sm btn-ghost"
             href={`/api/projects/${projectId}/rapport-pdf?date=${day.date}`}
             title="Rapport dieses Tages als PDF exportieren (Rapportstunden, Material und Geräte mit „Verbucht am“ an diesem Tag)"
           >
@@ -2174,15 +2181,6 @@ export default function ProjectDetail() {
             {btTotals.over > 0 ? ` · ${fmtNum(btTotals.over, 2)} h überverteilt` : ''}
             {btTotals.rapport > 0 ? ` · ${fmtNum(btTotals.rapport, 2)} h Rapportstunden` : ''}
           </>
-        }
-        actions={
-          <a
-            className="btn btn-sm btn-ghost"
-            href={`/api/projects/${project.id}/rapport-pdf`}
-            title="Rapportarbeiten als PDF exportieren – jeder Tag steht auf einer eigenen Seite (Rapportstunden, Material und Geräte mit „Verbucht am“ am jeweiligen Tag)"
-          >
-            <Download size={15} /> Rapport-PDF (alle Tage)
-          </a>
         }
       >
         {btDays.length === 0 ? (

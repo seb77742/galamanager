@@ -5,6 +5,7 @@ import { HttpError } from './utils.js';
 // je Standort und Tag in der Datenbank zwischengespeichert.
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const DEFAULT_LOCATION = {
   name: process.env.WEATHER_DEFAULT_NAME || 'Hameln',
   latitude: Number(process.env.WEATHER_DEFAULT_LAT) || 52.067,
@@ -123,6 +124,119 @@ async function fetchForecast(geo) {
     precipitation: toNum(day.precipitation_sum?.[0]),
     precipitation_probability: toNum(day.precipitation_probability_max?.[0]),
   };
+}
+
+// Tagesdaten (ohne aktuellen Messwert) für einen bestimmten Tag aus der Vorhersage (bis ca. 92 Tage zurück / 16 Tage voraus)
+async function fetchDailyForecast(geo, date) {
+  const params = new URLSearchParams({
+    latitude: String(geo.latitude),
+    longitude: String(geo.longitude),
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
+    timezone: 'Europe/Berlin',
+    start_date: date,
+    end_date: date,
+  });
+  const data = await fetchJson(`${FORECAST_URL}?${params}`);
+  const day = data?.daily;
+  const code = toNum(day?.weather_code?.[0]);
+  if (!day || !Array.isArray(day.time) || day.time[0] !== date || code === null) {
+    throw new Error('Ungültige Wetterdaten erhalten.');
+  }
+  return {
+    date,
+    weather_code: code,
+    weather_label: weatherLabel(code),
+    temperature: null,
+    temperature_min: toNum(day.temperature_2m_min?.[0]),
+    temperature_max: toNum(day.temperature_2m_max?.[0]),
+    precipitation: toNum(day.precipitation_sum?.[0]),
+    precipitation_probability: toNum(day.precipitation_probability_max?.[0]),
+  };
+}
+
+// Historische Tagesdaten für vergangene Tage (Open-Meteo Archiv)
+async function fetchArchiveDay(geo, date) {
+  const params = new URLSearchParams({
+    latitude: String(geo.latitude),
+    longitude: String(geo.longitude),
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum',
+    timezone: 'Europe/Berlin',
+    start_date: date,
+    end_date: date,
+  });
+  const data = await fetchJson(`${ARCHIVE_URL}?${params}`);
+  const day = data?.daily;
+  const code = toNum(day?.weather_code?.[0]);
+  if (!day || !Array.isArray(day.time) || day.time[0] !== date || code === null) {
+    throw new Error('Ungültige Wetterdaten erhalten.');
+  }
+  return {
+    date,
+    weather_code: code,
+    weather_label: weatherLabel(code),
+    temperature: null,
+    temperature_min: toNum(day.temperature_2m_min?.[0]),
+    temperature_max: toNum(day.temperature_2m_max?.[0]),
+    precipitation: toNum(day.precipitation_sum?.[0]),
+    precipitation_probability: null,
+  };
+}
+
+/**
+ * Tageswetter für ein Projekt an einem bestimmten Tag (z. B. für das Bautagebuch-PDF).
+ * Nutzt den Tages-Cache; sonst Open-Meteo-Vorhersage (auch für einzelne vergangene/künftige Tage)
+ * bzw. für ältere vergangene Tage das Open-Meteo-Archiv. Gibt `null` zurück, wenn keine Daten verfügbar sind.
+ */
+export async function getProjectWeatherForDate(project, date) {
+  const city = cityFromAddress(project.address);
+  const locationKey = city ? city.toLowerCase() : 'standard';
+  const today = todayInBerlin();
+
+  const cached = (
+    await pool.query('SELECT payload, fetched_at FROM weather_cache WHERE location_key = $1 AND date = $2', [
+      locationKey,
+      date,
+    ])
+  ).rows[0];
+
+  if (cached) {
+    const age = Date.now() - new Date(cached.fetched_at).getTime();
+    // Heutigen Tag nur kurz cachen (wie die Wetterkarte), vergangene Tage dauerhaft aus dem Cache liefern
+    if (age >= 0 && (date !== today || age < CACHE_TTL_MS)) {
+      return { ...cached.payload, cached: true };
+    }
+  }
+
+  try {
+    const geo = (await geocode(city)) || { ...DEFAULT_LOCATION, fallback: true };
+    let day;
+    try {
+      day = await fetchDailyForecast(geo, date);
+    } catch (err) {
+      if (date < today) day = await fetchArchiveDay(geo, date);
+      else throw err;
+    }
+    const payload = {
+      ...day,
+      location: geo.name,
+      fallback_location: Boolean(geo.fallback),
+      latitude: geo.latitude,
+      longitude: geo.longitude,
+      source: 'Open-Meteo',
+      fetched_at: new Date().toISOString(),
+    };
+    await pool.query(
+      `INSERT INTO weather_cache (location_key, date, payload, fetched_at)
+       VALUES ($1, $2, $3::jsonb, now())
+       ON CONFLICT (location_key, date) DO UPDATE SET payload = EXCLUDED.payload, fetched_at = now()`,
+      [locationKey, date, JSON.stringify(payload)]
+    );
+    return { ...payload, cached: false };
+  } catch (err) {
+    if (cached) return { ...cached.payload, cached: true, stale: true };
+    console.error(`Wetterdaten für ${date} nicht verfügbar:`, err.message);
+    return null;
+  }
 }
 
 /**

@@ -238,30 +238,13 @@ function berlinISODate(value) {
   }).format(d);
 }
 
-// Einklappbare Bereiche auf der Projektseite – der Zustand bleibt je Bereich im Browser gespeichert.
-function readSectionOpen(section) {
-  try {
-    const value = localStorage.getItem(`gm-pd-section-${section}`);
-    return value === null ? true : value === '1';
-  } catch {
-    return true;
-  }
-}
-
+// Einklappbare Bereiche auf der Projektseite: beim Aufrufen der Projektseite sind alle Bereiche eingeklappt.
 function CollapsibleCard({ section, icon, title, summary, actions, children }) {
-  const [open, setOpen] = useState(() => readSectionOpen(section));
+  const [open, setOpen] = useState(false);
   const bodyId = `pd-section-${section}`;
 
   function toggle() {
-    setOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(`gm-pd-section-${section}`, next ? '1' : '0');
-      } catch {
-        // localStorage nicht verfügbar – Zustand gilt dann nur für die aktuelle Ansicht
-      }
-      return next;
-    });
+    setOpen((prev) => !prev);
   }
 
   return (

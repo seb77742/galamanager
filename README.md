@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Bilder** (Bilder der Baustelle hochladen oder mit dem Smartphone direkt fotografieren, ansehen, löschen) und **Aufmaße** (Aufmaße als Bild hochladen bzw. fotografieren oder zusätzlich als PDF hochladen, ansehen, löschen), **Pläne und Dateien** (Dokumentenupload für PDF, Bilder, Word, Excel, PowerPoint und DWG; je Datei einstellbar, ob Mitarbeiter sie einsehen dürfen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Bilder** (Bilder der Baustelle hochladen oder mit dem Smartphone direkt fotografieren, ansehen, löschen) und **Aufmaße** (Aufmaße als Bild hochladen bzw. fotografieren oder zusätzlich als PDF hochladen, ansehen, löschen), **Pläne und Dateien** (Dokumentenupload für PDF, Bilder, Word, Excel, PowerPoint und DWG; je Datei einstellbar, ob Mitarbeiter sie einsehen dürfen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche außer Wetter sind einklappbar** (Pfeil im Kartenkopf); beim Aufrufen der Projektseite sind sie eingeklappt. Der Bereich **Wetter** ist nicht einklappbar und immer vollständig sichtbar |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -159,7 +159,7 @@ Die Oberfläche ist durchgängig deutsch.
 **Bilder & Aufmaße**
 
 - Die Projektseite hat zwei weitere einklappbare Bereiche: **Bilder** und **Aufmaße** (Kachel-Übersicht wie bei den
-  Lieferscheinen, Zustand wird in `localStorage` gespeichert: `gm-pd-section-bilder` / `gm-pd-section-aufmasse`).
+  Lieferscheinen; beim Aufrufen der Projektseite eingeklappt).
 - **Bilder:** Über **„Bild hinzufügen“** kann man ein Bild **auswählen** (Datei-Upload) oder **„Foto aufnehmen“** –
   auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Erlaubt sind **JPG, PNG und WebP bis
   15 MB** (Dateisignatur wird geprüft); PDFs sind hier nicht erlaubt.
@@ -190,8 +190,8 @@ Die Oberfläche ist durchgängig deutsch.
 
 **Pläne und Dateien**
 
-- Die Projektseite hat den einklappbaren Bereich **„Pläne und Dateien“** (Zustand in `localStorage`:
-  `gm-pd-section-plaene`). Über **„Datei hinzufügen“** (nur Admin/Bauleiter) lassen sich Pläne und Dokumente hochladen:
+- Die Projektseite hat den einklappbaren Bereich **„Pläne und Dateien“** (beim Aufrufen der Projektseite eingeklappt).
+  Über **„Datei hinzufügen“** (nur Admin/Bauleiter) lassen sich Pläne und Dokumente hochladen:
   **PDF, Bilder (JPG, PNG, WebP), Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG**, max. 15 MB
   (Dateisignatur wird geprüft: Bilder/PDF/DWG am Dateikopf, Office-Dateien an ZIP- bzw. OLE-Signatur passend zur
   Endung). Bezeichnung und Notiz sind optional.
@@ -381,7 +381,8 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   **Wetter** mit drei Kennzahlen für **heute**: **Wetter** (Wetterlage mit Symbol und deutscher Bezeichnung, z. B.
   „Bedeckt“, „Leichter Regen“), **Temperatur** (aktuell, dazu Min/Max) und **Niederschlag** (Tagesmenge in mm und
   Regenwahrscheinlichkeit). Dazu: Standort (Ort aus der Baustellenadresse), Datum, Stand-Uhrzeit und Quelle
-  („Open-Meteo“). Für Mitarbeiter ist der Bereich ebenfalls sichtbar.
+  („Open-Meteo“). Für Mitarbeiter ist der Bereich ebenfalls sichtbar. **Der Bereich Wetter ist nicht einklappbar**
+  und zeigt die Kennzahlen immer vollständig an.
 - **Automatische Daten:** Das Backend holt die Daten über `GET /api/projects/:id/weather` vom kostenlosen Wetterdienst
   **Open-Meteo** (ohne API-Schlüssel): Der Ort wird aus dem letzten Teil der **Baustellenadresse** (ohne PLZ, z. B.
   „31855 Aerzen“ → „Aerzen“) per Open-Meteo-Geocoding ermittelt und die Tagesprognose (aktueller Ort, Wetterlage,
@@ -515,14 +516,15 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   stehen die Unterschriftenfelder **Ort, Datum**, **Auftraggeber** und **Auftragnehmer** (auf einer neuen Seite, wenn
   der Platz nicht reicht). Auch hier: keine Preise oder Geräte-Zeitwerte, mehrseitige Tabellen mit wiederholtem Kopf
   und Seitenzahlen „Seite X von Y“.
-- **Einklappbare Bereiche & Bautagebuch-Tage:** Wetter, Zeitenliste, Bautagebuch, Materialliste, Geräteliste,
-  Lieferscheine und Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf ein- und ausklappen; die
-  Zusammenfassung (z. B. „3 Materialpositionen · davon 2 Rapport“) und die Aktionsschaltflächen bleiben sichtbar.
-  Innerhalb des Bautagebuchs ist außerdem **jeder Tag** über den Pfeil links neben dem Datum ein- und ausklappbar; im
-  eingeklappten Zustand bleiben Datum, Status-Badge sowie die Schaltflächen „Bautagebuch-PDF“, „Rapport-PDF“ und
-  „Zeit zuordnen“ sichtbar. Der Zustand wird je Bereich im Browser gespeichert (`localStorage`, z. B.
-  `gm-pd-section-material` bzw. je Tag `gm-bt-day-<Projekt-ID>-<Datum>`) und gilt daher auch nach dem Neuladen oder
-  beim Wechsel zwischen Projekten.
+- **Einklappbare Bereiche & Bautagebuch-Tage:** Zeitenliste, Bautagebuch, Materialliste, Geräteliste, Lieferscheine,
+  Bilder, Aufmaße, Pläne und Dateien sowie das Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf
+  ein- und ausklappen; die Zusammenfassung (z. B. „3 Materialpositionen · davon 2 Rapport“) und die
+  Aktionsschaltflächen bleiben sichtbar. **Beim Aufrufen der Projektseite sind alle diese Bereiche eingeklappt**; der
+  aufgeklappte Zustand gilt nur für die aktuelle Ansicht und wird nicht im Browser gespeichert. Der Bereich **Wetter**
+  ist **nicht einklappbar** und immer vollständig sichtbar. Innerhalb des Bautagebuchs ist außerdem **jeder Tag** über
+  den Pfeil links neben dem Datum ein- und ausklappbar; im eingeklappten Zustand bleiben Datum, Status-Badge sowie die
+  Schaltflächen „Bautagebuch-PDF“, „Rapport-PDF“ und „Zeit zuordnen“ sichtbar. Der Zustand der Bautagebuch-Tage wird
+  je Projekt und Tag im Browser gespeichert (`localStorage`, `gm-bt-day-<Projekt-ID>-<Datum>`).
 
 ---
 

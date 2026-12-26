@@ -4127,7 +4127,7 @@ button.plan-item:hover {
   outline-offset: 2px;
 }
 
-/* Wetter einklappen */
+/* Wetter */
 
 .weather-head-right {
   display: inline-flex;
@@ -4137,40 +4137,11 @@ button.plan-item:hover {
   gap: 8px;
 }
 
-.weather-toggle {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #ffffff;
-  color: var(--muted);
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-
-.weather-toggle:hover {
-  color: var(--ink);
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-}
-
-.weather-toggle svg {
-  transition: transform 0.18s ease;
-}
-
-.weather-toggle svg.is-collapsed {
-  transform: rotate(-90deg);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .pd-section-body {
     animation: none;
   }
   .pd-section-chevron svg,
-  .weather-toggle svg,
   .pd-section-chevron {
     transition: none;
   }

@@ -324,17 +324,8 @@ function renderDay(doc, { project, day, generatedBy }) {
   ]);
   ty += 18;
 
-  const dayShort = isDay ? fmtDateParts(day.date) : '';
-
   // 1) Rapportstunden aus dem Bautagebuch
-  ty = sectionHeading(
-    doc,
-    ty,
-    'Rapportstunden',
-    isDay
-      ? `Als Rapportstunden gekennzeichnete Zuordnungen · ${dayShort}`
-      : 'Als Rapportstunden gekennzeichnete Zuordnungen aus dem Bautagebuch'
-  );
+  ty = sectionHeading(doc, ty, 'Rapportstunden');
   const hourRows = day.hours.map((h) => {
     const lv = h.kind === 'lv';
     return [
@@ -356,14 +347,7 @@ function renderDay(doc, { project, day, generatedBy }) {
   ty += 18;
 
   // 2) Material mit Rapport-Kennzeichnung (Verbucht am = Tag des Materialeintrags)
-  ty = sectionHeading(
-    doc,
-    ty,
-    'Material',
-    isDay
-      ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
-      : 'Als Rapportleistung gekennzeichnetes Material'
-  );
+  ty = sectionHeading(doc, ty, 'Material');
   const matRows = day.materials.map((m, i) => [
     String(i + 1),
     { text: m.name || '', sub: m.note || '' },
@@ -382,14 +366,7 @@ function renderDay(doc, { project, day, generatedBy }) {
   ty += 18;
 
   // 3) Geräte mit Rapport-Kennzeichnung (Verbucht am = booked_on)
-  ty = sectionHeading(
-    doc,
-    ty,
-    'Geräte',
-    isDay
-      ? `Als Rapport gekennzeichnet · Verbucht am ${dayShort}`
-      : 'Als Rapportleistung gekennzeichnete Geräte'
-  );
+  ty = sectionHeading(doc, ty, 'Geräte');
   const devRows = day.devices.map((d, i) => [
     String(i + 1),
     d.device_name || '',

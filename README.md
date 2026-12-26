@@ -396,6 +396,7 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
      Bezeichnung (Notiz als Unterzeile), Menge, Einheit, Art (Vom Lager / Zum Lager / Lieferant) und Verbucht am.
   4. **Geräte:** die mit „Verbucht am“ an diesem Tag verbuchten Gerätezuordnungen mit Rapport-Kennzeichnung – Pos.,
      Gerät, Art (Gerät/Kleingerät), Verbucht am, Einsatzzeit und Notiz, mit **Summe Einsatzzeit** des Tages.
+  Die Abschnitte „Rapportstunden“, „Material“ und „Geräte“ stehen ohne Unterüberschrift da.
   Für ein `?date=` ohne Daten entsteht ein Tagesblatt mit Datum und Hinweisen (z. B. „Keine Rapportstunden an diesem
   Tag.“); die API liefert ohne `date` weiterhin alle Tage als je eigene Seite (Übersichtsseite mit allgemeinen
   Hinweisen, wenn es gar keine Rapportdaten gibt). Am Ende jedes Tagesblatts stehen die Unterschriftenfelder

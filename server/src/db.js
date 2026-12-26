@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS materials (
   quantity NUMERIC(10,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
   unit TEXT NOT NULL DEFAULT 'Stück',
   origin TEXT NOT NULL DEFAULT 'vom_lager',
+  rapport BOOLEAN NOT NULL DEFAULT FALSE,
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -147,6 +148,8 @@ CREATE TABLE IF NOT EXISTS materials (
 CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
 -- Nachrüstung: Herkunft/Ziel des Materials (vom_lager | zum_lager | lieferant)
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'vom_lager';
+-- Nachrüstung: Rapportleistung (erscheint im Rapport-PDF)
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS rapport BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- LV-Kopfdaten (Projekt- & Vergabekopf gemäß GAEB): Bauvorhaben, Auftraggeber, Bieter, Vergabenummer, Phase, Währung, USt.
 CREATE TABLE IF NOT EXISTS lv_headers (
@@ -279,6 +282,7 @@ CREATE TABLE IF NOT EXISTS project_devices (
   device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
   booked_on DATE NOT NULL DEFAULT CURRENT_DATE,
   hours NUMERIC(8,2) CHECK (hours IS NULL OR hours >= 0),
+  rapport BOOLEAN NOT NULL DEFAULT FALSE,
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -288,6 +292,8 @@ CREATE INDEX IF NOT EXISTS idx_project_devices_project ON project_devices(projec
 -- Nachrüstung: Verbuchungsdatum und Einsatzzeit auf der Baustelle (z. B. 8 h)
 ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS booked_on DATE;
 ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS hours NUMERIC(8,2) CHECK (hours IS NULL OR hours >= 0);
+-- Nachrüstung: Rapportleistung (erscheint im Rapport-PDF)
+ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS rapport BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE project_devices SET booked_on = (created_at AT TIME ZONE 'Europe/Berlin')::date WHERE booked_on IS NULL;
 ALTER TABLE project_devices ALTER COLUMN booked_on SET DEFAULT CURRENT_DATE;
 ALTER TABLE project_devices ALTER COLUMN booked_on SET NOT NULL;

@@ -3954,3 +3954,224 @@ button.plan-item:hover {
   padding: 12px 14px 14px;
   font-size: 13px;
 }
+
+/* ---------- Einklappbare Bereiche (Projektseite) ---------- */
+
+.pd-section.is-collapsed .pd-section-head {
+  margin-bottom: 0;
+}
+
+.pd-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 300px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pd-section-toggle:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+
+.pd-section-chevron {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pd-section-chevron svg {
+  transition: transform 0.18s ease;
+}
+
+.pd-section.is-collapsed .pd-section-chevron svg {
+  transform: rotate(-90deg);
+}
+
+.pd-section-toggle:hover .pd-section-chevron {
+  background: var(--brand-100);
+}
+
+.pd-section-heading {
+  display: block;
+  min-width: 0;
+}
+
+.pd-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.pd-section-title svg {
+  flex-shrink: 0;
+  color: var(--brand-700);
+}
+
+.pd-section-summary {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.pd-section-summary strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.pd-section-body {
+  animation: pdFadeIn 0.18s ease;
+}
+
+@keyframes pdFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Rapport-Schalter in Material- und Geräteliste */
+
+.rapport-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rapport-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.rapport-switch-track {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.15s ease;
+}
+
+.rapport-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  transition: transform 0.15s ease;
+}
+
+.rapport-switch.is-on .rapport-switch-track {
+  background: var(--amber-600);
+}
+
+.rapport-switch.is-on .rapport-switch-thumb {
+  transform: translateX(15px);
+}
+
+.rapport-switch-text {
+  min-width: 52px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.rapport-switch.is-on .rapport-switch-text {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.rapport-switch.is-busy {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.rapport-switch input:focus-visible + .rapport-switch-track {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+/* Wetter einklappen */
+
+.weather-head-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.weather-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.weather-toggle:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.weather-toggle svg {
+  transition: transform 0.18s ease;
+}
+
+.weather-toggle svg.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-section-body {
+    animation: none;
+  }
+  .pd-section-chevron svg,
+  .weather-toggle svg,
+  .pd-section-chevron {
+    transition: none;
+  }
+}

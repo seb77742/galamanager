@@ -7,7 +7,7 @@ const router = Router();
 router.use(requireAuth);
 
 const PROJECT_DEVICE_SELECT = `
-  SELECT pd.id, pd.project_id, pd.device_id, pd.note, pd.created_at,
+  SELECT pd.id, pd.project_id, pd.device_id, pd.note, pd.rapport, pd.created_at,
          to_char(pd.booked_on, 'YYYY-MM-DD') AS booked_on, pd.hours,
          d.name AS device_name, d.kind, d.hourly_rate
     FROM project_devices pd
@@ -88,6 +88,20 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
     [project_id, device_id, booked_on, hours, note, req.user.id]
   );
   res.status(201).json({ item: await fetchProjectDevice(rows[0].id, req.user) });
+});
+
+// Rapport-Kennzeichnung der Zuordnung setzen/aufheben – alle angemeldeten Rollen (wie im Bautagebuch)
+router.put('/:id/rapport', async (req, res) => {
+  const id = Number(req.params.id);
+  const body = req.body || {};
+  const raw = body.rapport;
+  if (![true, false, 'true', 'false', 1, 0].includes(raw)) {
+    throw new HttpError(400, 'Bitte rapport (true/false) angeben.');
+  }
+  const rapport = raw === true || raw === 'true' || raw === 1;
+  const upd = await pool.query('UPDATE project_devices SET rapport = $1 WHERE id = $2 RETURNING id', [rapport, id]);
+  if (!upd.rows[0]) throw new HttpError(404, 'Zuordnung nicht gefunden.');
+  res.json({ item: await fetchProjectDevice(id, req.user) });
 });
 
 // Verbuchungsdatum, Einsatzzeit und Notiz der Zuordnung ändern

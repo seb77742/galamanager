@@ -12,6 +12,7 @@ import {
   Thermometer,
   LoaderCircle,
   RefreshCw,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fmtDateLong, fmtNum } from '../lib/format.js';
@@ -49,11 +50,33 @@ function fmtFetched(iso) {
  * Wetterbereich auf der Projektseite: Wetter, Temperatur und Niederschlag für heute.
  * Die Daten werden automatisch vom Wetterdienst (Open-Meteo) für den Projektstandort geladen.
  */
+function readWeatherOpen() {
+  try {
+    const value = localStorage.getItem('gm-pd-section-wetter');
+    return value === null ? true : value === '1';
+  } catch {
+    return true;
+  }
+}
+
 export default function ProjectWeather({ projectId }) {
   const [weather, setWeather] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [open, setOpen] = useState(() => readWeatherOpen());
+
+  function toggle() {
+    setOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('gm-pd-section-wetter', next ? '1' : '0');
+      } catch {
+        // localStorage nicht verfügbar – Zustand gilt dann nur für die aktuelle Ansicht
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     let alive = true;
@@ -120,13 +143,26 @@ export default function ProjectWeather({ projectId }) {
             </span>
           </div>
         </div>
-        <span className="weather-stamp">
-          {stamp ? `Stand ${stamp} · ` : ''}
-          {weather.source}
-        </span>
+        <div className="weather-head-right">
+          <span className="weather-stamp">
+            {stamp ? `Stand ${stamp} · ` : ''}
+            {weather.source}
+          </span>
+          <button
+            type="button"
+            className="weather-toggle"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls="pd-section-wetter"
+            title={open ? 'Wetter einklappen' : 'Wetter ausklappen'}
+          >
+            <ChevronDown size={16} className={open ? '' : 'is-collapsed'} />
+          </button>
+        </div>
       </div>
 
-      <div className="weather-metrics">
+      {open && (
+        <div id="pd-section-wetter" className="weather-metrics">
         <div className="weather-metric">
           <span className="weather-icon tone-sky">
             <WeatherSymbol code={weather.weather_code} size={25} />
@@ -162,7 +198,8 @@ export default function ProjectWeather({ projectId }) {
             </span>
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </section>
   );
 }

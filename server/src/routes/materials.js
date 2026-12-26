@@ -15,7 +15,7 @@ const MATERIAL_ORIGINS = ['vom_lager', 'zum_lager', 'lieferant'];
 
 const MATERIAL_SELECT = `
   SELECT m.id, m.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
-         m.name, m.quantity, m.unit, m.origin, m.note, m.created_at,
+         m.name, m.quantity, m.unit, m.origin, m.rapport, m.note, m.created_at,
          dn.id AS delivery_note_id, dn.filename AS delivery_note_filename, dn.created_at AS delivery_note_created_at
     FROM materials m
     JOIN projects p ON p.id = m.project_id
@@ -159,6 +159,21 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
 
   const created = await pool.query(`${MATERIAL_SELECT} WHERE m.id = $1`, [materialId]);
   res.status(201).json({ material: created.rows[0] });
+});
+
+// Rapport-Kennzeichnung setzen/aufheben – alle angemeldeten Rollen (wie im Bautagebuch)
+router.put('/:id/rapport', async (req, res) => {
+  const id = Number(req.params.id);
+  const body = req.body || {};
+  const raw = body.rapport;
+  if (![true, false, 'true', 'false', 1, 0].includes(raw)) {
+    throw new HttpError(400, 'Bitte rapport (true/false) angeben.');
+  }
+  const rapport = raw === true || raw === 'true' || raw === 1;
+  const upd = await pool.query('UPDATE materials SET rapport = $1 WHERE id = $2 RETURNING id', [rapport, id]);
+  if (!upd.rows[0]) throw new HttpError(404, 'Material nicht gefunden.');
+  const { rows } = await pool.query(`${MATERIAL_SELECT} WHERE m.id = $1`, [id]);
+  res.json({ material: rows[0] });
 });
 
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {

@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen), **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **Rapport-PDF-Export**), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -33,6 +33,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Projektdetails inkl. Zeitenliste ansehen | ✔ (alle Zeiten) | ✔ (alle Zeiten) | ✔ (alle Zeiten im Projekt, auch die der Kollegen) |
 | Bautagebuch: erfasste Stunden LV-Positionen / nicht vertraglichen Arbeiten zuordnen, Rapportstunden kennzeichnen | ✔ | ✔ | ✔ |
 | Bautagebuch-Zuordnungen aller Mitarbeiter bearbeiten / löschen | ✔ | ✔ | ✔ |
+| Rapport-Kennzeichnung für Material / Geräte (Spalte „Rapport“ in den Projektdetails) | ✔ | ✔ | ✔ |
+| Rapportarbeiten als PDF exportieren (Rapportstunden, Rapport-Material, Rapport-Geräte) | ✔ | ✔ | ✔ |
 | Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
@@ -364,6 +366,35 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   Rapportstunden. Die LV-Zuordnungen werden aus dem Leistungsverzeichnis (Baumstruktur) vorgeschlagen, solange
   mindestens eine Position existiert; sonst startet das Modal mit „Nicht vertragliche Arbeit“.
 
+**Rapport-Kennzeichnung & Rapport-PDF**
+
+- **Spalte „Rapport“ in der Materialliste und Geräteliste:** Jede Materialposition und jede Gerätezuordnung auf der
+  Projektseite hat einen Schalter **Rapport** (orange = Rapportleistung). Alle angemeldeten Rollen (auch Mitarbeiter)
+  können die Kennzeichnung setzen oder aufheben – die übrigen Felder bleiben unverändert und für Mitarbeiter weiterhin
+  schreibgeschützt. Die Kartenüberschrift zeigt zusätzlich „· davon … Rapport“; die Kennzeichnung wird in der
+  Datenbank gespeichert (`materials.rapport`, `project_devices.rapport`) und bleibt beim Bearbeiten der übrigen Felder
+  erhalten. Neue Materialien/Gerätezuordnungen starten mit „kein Rapport“.
+- **Export „Rapport-PDF exportieren“:** Schaltfläche im Kopf des Bautagebuchs (für alle Rollen). Sie lädt
+  `Rapportarbeiten_<Projektnummer>.pdf` herunter (`GET /api/projects/:id/rapport-pdf`). Das PDF enthält:
+  1. **Kopf & Zusammenfassung:** Bauvorhaben/Projektnummer, Auftraggeber, Baustellenadresse, Stand/Uhrzeit und
+     Ersteller:in sowie drei Kennzahlen – Rapportstunden (Summe), Materialpositionen mit Rapport, Geräte mit Rapport
+     (inkl. Summe Einsatzzeit).
+  2. **Rapportstunden (Bautagebuch):** alle als Rapportstunden gekennzeichneten Zuordnungen mit Datum, Art
+     (LV-Position / Nicht vertraglich), Position bzw. Beschreibung, Mitarbeiter:in und Stunden, sortiert nach Datum,
+     mit **Summe Rapportstunden**.
+  3. **Material (Rapport):** alle Materialpositionen mit Rapport-Kennzeichnung mit Pos., Bezeichnung (Notiz als
+     Unterzeile), Menge, Einheit, Art (Vom Lager / Zum Lager / Lieferant (vor Ort)) und Verbucht am.
+  4. **Geräte (Rapport):** alle Gerätezuordnungen mit Rapport-Kennzeichnung mit Pos., Gerät, Art
+     (Gerät/Kleingerät), Verbucht am, Einsatzzeit und Notiz, mit **Summe Einsatzzeit**.
+  Preise und Geräte-Zeitwerte enthält das PDF nicht. Sind keine Rapportdaten vorhanden, steht in dem jeweiligen
+  Abschnitt ein Hinweis (z. B. „Keine Rapportstunden im Bautagebuch eingetragen.“). Tabellen laufen über mehrere Seiten
+  mit wiederholter Kopfzeile und Seitenzahlen („Seite X von Y“).
+- **Einklappbare Bereiche:** Wetter, Zeitenliste, Bautagebuch, Materialliste, Geräteliste, Lieferscheine und
+  Leistungsverzeichnis lassen sich über den Pfeil links im Kartenkopf ein- und ausklappen; die Zusammenfassung
+  (z. B. „3 Materialpositionen · davon 2 Rapport“) und die Aktionsschaltflächen bleiben sichtbar. Der Zustand wird je
+  Bereich im Browser gespeichert (`localStorage`, z. B. `gm-pd-section-material`) und gilt daher auch nach dem
+  Neuladen oder beim Wechsel zwischen Projekten.
+
 ---
 
 ## Technik
@@ -393,6 +424,7 @@ Galamanager/
 │  │  ├─ utils.js            Validierung & Stundenberechnung
 │  │  ├─ weather.js          Tageswetter (Open-Meteo) inkl. Tages-Cache
 │  │  ├─ gaeb.js             GAEB-Parser (DA XML, GAEB 90, GAEB 2000): Kopf, Hierarchie, Positionen, Arten, Preise
+│  │  ├─ rapportPdf.js       Rapportarbeiten-PDF (Bautagebuch-Stunden, Rapport-Material, Rapport-Geräte)
 │  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, bautagebuch, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
@@ -584,6 +616,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /projects` | Projekte inkl. gebuchter Stunden | angemeldet |
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /projects/:id/weather` | Tageswetter für den Projektstandort (Open-Meteo; `{ weather: { date, location, weather_code, weather_label, temperature, temperature_min, temperature_max, precipitation, precipitation_probability, source, fetched_at, cached, … } }`) | angemeldet |
+| `GET /projects/:id/rapport-pdf` | Rapportarbeiten des Projekts als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): Rapportstunden aus dem Bautagebuch (`is_rapport`), Material mit `rapport`, Gerätezuordnungen mit `rapport`; ohne Preise/Zeitwerte | angemeldet |
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
@@ -597,8 +630,9 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum | angemeldet |
 | `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
-| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
-| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
+| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
+| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `rapport` bleibt beim Ändern unangetastet); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
+| `PUT /materials/:id/rapport` | Rapport-Kennzeichnung setzen/aufheben `{ rapport: true \| false }` → `{ material }` (übrige Felder unverändert) | angemeldet |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts: `{ header, titles }` – `header` = Projekt-/Vergabekopf (`project_name`, `client`, `bidder`, `tender_number`, `phase`, `currency`, `tax_rate`), `titles` = Baum aus Gliederungsebenen (`parent_id`, `kind` = `los`\|`titel`\|`untertitel`, `title_no`, `name`, `items`, `children`); Positionen mit `position_no`, `short_text`, `description` (Langtext), `quantity`, `unit`, `unit_price`, `total_price`, `position_type` (`normal`\|`bedarf`\|`wahl`\|`zulage`). Für Mitarbeiter sind `unit_price`/`total_price` immer `null`. | angemeldet |
 | `PUT /lv/header` | Projekt- & Vergabekopf speichern `{ project_id, project_name, client, bidder, tender_number, phase, currency, tax_rate }` | Admin, Bauleiter |
 | `POST /lv/import` | GAEB-Datei importieren (DA XML `.x83`…, GAEB 90 `.d83`…, GAEB 2000 `.p83`…) `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ header, titles, imported: { titles, items, mode, filename, format } }` (Standard `append`: Titel hinten anfügen, Kopfdaten nur fehlende ergänzen; `replace`: Gliederung/Positionen löschen und Kopfdaten ersetzen; Transaktion) | Admin, Bauleiter |
@@ -616,9 +650,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /addresses[/:id]` | Adresse erfassen/ändern/löschen `{ type, name, contact_name, street, zip, city, phone, email, note }` | Admin, Bauleiter |
 | `GET /devices?kind` | Geräteliste des Betriebs, optional gefiltert nach `kind=geraet\|kleingeraet`; für Mitarbeiter ist `hourly_rate` immer `null` | angemeldet |
 | `POST/PUT/DELETE /devices[/:id]` | Gerät erfassen/ändern/löschen `{ name, kind, hourly_rate, note }` (bei `kleingeraet` wird `hourly_rate` immer `NULL` – pauschal ohne Zeitwert) | Admin, Bauleiter |
-| `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten, `booked_on` (Verbucht am) und `hours` (Einsatzzeit); für Mitarbeiter `hourly_rate: null` | angemeldet |
-| `POST /project-devices` | Gerät einem Projekt zuordnen `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; doppelt → `409`) | Admin, Bauleiter |
-| `PUT/DELETE /project-devices/:id` | Zuordnung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit) / entfernen | Admin, Bauleiter |
+| `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten, `booked_on` (Verbucht am), `hours` (Einsatzzeit) und `rapport` (Rapportleistung); für Mitarbeiter `hourly_rate: null` | angemeldet |
+| `POST /project-devices` | Gerät einem Projekt zuordnen `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; `rapport` startet `false`; doppelt → `409`) | Admin, Bauleiter |
+| `PUT /project-devices/:id` | Zuordnung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | Admin, Bauleiter |
+| `PUT /project-devices/:id/rapport` | Rapport-Kennzeichnung der Zuordnung setzen/aufheben `{ rapport: true \| false }` → `{ item }` (übrige Felder unverändert; `hourly_rate` für Mitarbeiter `null`) | angemeldet |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -633,7 +668,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql
@@ -647,7 +682,7 @@ Danach das Backend neu starten – Schema und Seed werden frisch angelegt.
 
 ## Nächste Ausbauschritte (über den Kern-MVP hinaus)
 
-- Bautagebuch um Fotos, Baustellenberichte (PDF-Export) und Wetterdokumentation erweitern
+- Bautagebuch um Fotos, Baustellenberichte und Wetterdokumentation erweitern
 - Abwesenheiten / Urlaub und Krankmeldungen
 - Material- und Fuhrparkplanung (Verbrauchsmaterial, Fahrzeuge)
 - Controlling / Auswertungen (Stunden je Projekt, Nachkalkulation)

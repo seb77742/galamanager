@@ -3,6 +3,7 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, isValidDate, round2 } from '../utils.js';
 import { getProjectWeather } from '../weather.js';
+import { sendRapportPdf } from '../rapportPdf.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -75,6 +76,52 @@ router.get('/:id/weather', async (req, res) => {
   if (!rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
   const weather = await getProjectWeather(rows[0]);
   res.json({ weather });
+});
+
+// Rapportarbeiten als PDF: Rapportstunden aus dem Bautagebuch + als Rapport gekennzeichnetes Material und Geräte
+router.get('/:id/rapport-pdf', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const proj = (
+    await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [id])
+  ).rows[0];
+  if (!proj) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const [hoursRes, matRes, devRes, userRes] = await Promise.all([
+    pool.query(
+      `SELECT to_char(b.date, 'YYYY-MM-DD') AS date, b.kind, b.position_no, b.position_title, b.description,
+              b.hours, u.name AS created_by_name
+         FROM bautagebuch b
+         LEFT JOIN users u ON u.id = b.created_by
+        WHERE b.project_id = $1 AND b.is_rapport = TRUE
+        ORDER BY b.date, b.id`,
+      [id]
+    ),
+    pool.query(
+      `SELECT name, quantity, unit, origin, note, created_at
+         FROM materials
+        WHERE project_id = $1 AND rapport = TRUE
+        ORDER BY name, id`,
+      [id]
+    ),
+    pool.query(
+      `SELECT d.name AS device_name, d.kind, to_char(pd.booked_on, 'YYYY-MM-DD') AS booked_on, pd.hours, pd.note
+         FROM project_devices pd
+         JOIN devices d ON d.id = pd.device_id
+        WHERE pd.project_id = $1 AND pd.rapport = TRUE
+        ORDER BY CASE d.kind WHEN 'geraet' THEN 0 ELSE 1 END, d.name, pd.id`,
+      [id]
+    ),
+    pool.query('SELECT name FROM users WHERE id = $1', [req.user.id]),
+  ]);
+
+  sendRapportPdf(res, {
+    project: proj,
+    hours: hoursRes.rows,
+    materials: matRes.rows,
+    devices: devRes.rows,
+    generatedBy: userRes.rows[0]?.name || '',
+  });
 });
 
 router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {

@@ -20,6 +20,7 @@ import {
   Wrench,
   ListTree,
   BookOpen,
+  ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -163,6 +164,86 @@ function fmtDateTime(value) {
 
 function noteNumber(id) {
   return `LS-${String(id).padStart(4, '0')}`;
+}
+
+// Einklappbare Bereiche auf der Projektseite – der Zustand bleibt je Bereich im Browser gespeichert.
+function readSectionOpen(section) {
+  try {
+    const value = localStorage.getItem(`gm-pd-section-${section}`);
+    return value === null ? true : value === '1';
+  } catch {
+    return true;
+  }
+}
+
+function CollapsibleCard({ section, icon, title, summary, actions, children }) {
+  const [open, setOpen] = useState(() => readSectionOpen(section));
+  const bodyId = `pd-section-${section}`;
+
+  function toggle() {
+    setOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(`gm-pd-section-${section}`, next ? '1' : '0');
+      } catch {
+        // localStorage nicht verfügbar – Zustand gilt dann nur für die aktuelle Ansicht
+      }
+      return next;
+    });
+  }
+
+  return (
+    <section className={`card pd-section ${open ? '' : 'is-collapsed'}`} data-section={section}>
+      <div className="card-head card-head-wrap pd-section-head">
+        <button
+          type="button"
+          className="pd-section-toggle"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          title={open ? `${title} einklappen` : `${title} ausklappen`}
+        >
+          <span className="pd-section-chevron" aria-hidden="true">
+            <ChevronDown size={18} />
+          </span>
+          <span className="pd-section-heading">
+            <span className="pd-section-title with-icon">
+              {icon} {title}
+            </span>
+            {summary ? <span className="pd-section-summary">{summary}</span> : null}
+          </span>
+        </button>
+        {actions ? <div className="card-head-actions">{actions}</div> : null}
+      </div>
+      {open && (
+        <div id={bodyId} className="pd-section-body">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Schalter für die Rapport-Kennzeichnung (Materialliste / Geräteliste)
+function RapportSwitch({ checked, busy, onChange, label }) {
+  return (
+    <label
+      className={`rapport-switch ${checked ? 'is-on' : ''} ${busy ? 'is-busy' : ''}`}
+      title={checked ? 'Rapportleistung – zum Aufheben klicken' : 'Als Rapportleistung kennzeichnen'}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.checked)}
+        aria-label={label}
+      />
+      <span className="rapport-switch-track" aria-hidden="true">
+        <span className="rapport-switch-thumb" />
+      </span>
+      <span className="rapport-switch-text">{checked ? 'Rapport' : '–'}</span>
+    </label>
+  );
 }
 
 function LvTitleModal({ projectId, title, defaultParentId = '', titles, onClose, onSaved }) {
@@ -1529,6 +1610,7 @@ export default function ProjectDetail() {
   const [deletingDevice, setDeletingDevice] = useState(null);
   const [deviceDeleteBusy, setDeviceDeleteBusy] = useState(false);
   const [deviceDeleteError, setDeviceDeleteError] = useState('');
+  const [rapportBusy, setRapportBusy] = useState(() => new Set());
 
   useEffect(() => {
     let alive = true;
@@ -1626,6 +1708,52 @@ export default function ProjectDetail() {
     }
   }
 
+  function setRapportPending(key, pending) {
+    setRapportBusy((prev) => {
+      const next = new Set(prev);
+      if (pending) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  // Rapport-Kennzeichnung für Material / Geräte (alle Rollen, wie im Bautagebuch)
+  async function toggleMaterialRapport(material, value) {
+    const key = `material-${material.id}`;
+    setRapportPending(key, true);
+    try {
+      const res = await api(`/materials/${material.id}/rapport`, { method: 'PUT', body: { rapport: value } });
+      setMaterials((list) => list.map((m) => (m.id === material.id ? res.material : m)));
+      toast(
+        value
+          ? `„${material.name}“ ist als Rapportleistung gekennzeichnet.`
+          : `Rapport-Kennzeichnung für „${material.name}“ aufgehoben.`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setRapportPending(key, false);
+    }
+  }
+
+  async function toggleDeviceRapport(assignment, value) {
+    const key = `device-${assignment.id}`;
+    setRapportPending(key, true);
+    try {
+      const res = await api(`/project-devices/${assignment.id}/rapport`, { method: 'PUT', body: { rapport: value } });
+      setProjectDevices((list) => list.map((d) => (d.id === assignment.id ? res.item : d)));
+      toast(
+        value
+          ? `„${assignment.device_name}“ ist als Rapportleistung gekennzeichnet.`
+          : `Rapport-Kennzeichnung für „${assignment.device_name}“ aufgehoben.`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setRapportPending(key, false);
+    }
+  }
+
   async function confirmDeleteDevice() {
     if (!deletingDevice) return;
     setDeviceDeleteBusy(true);
@@ -1689,6 +1817,8 @@ export default function ProjectDetail() {
   const pct = projectProgress(project);
   const over = pct !== null && pct > 100;
   const smallDeviceCount = projectDevices.filter((d) => d.kind === 'kleingeraet').length;
+  const materialRapportCount = materials.filter((m) => m.rapport).length;
+  const deviceRapportCount = projectDevices.filter((d) => d.rapport).length;
 
   return (
     <div className="page project-detail">
@@ -1757,19 +1887,18 @@ export default function ProjectDetail() {
 
       <ProjectWeather key={project.id} projectId={project.id} />
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <Clock size={18} /> Zeitenliste
-            </h3>
-            <p>
-              {entrySummary.count} {entrySummary.count === 1 ? 'Eintrag' : 'Einträge'} aus der Zeiterfassung ·{' '}
-              {fmtNum(entrySummary.total, 2)} Std. erfasst
-              {entrySummary.open > 0 ? ` · davon ${fmtNum(entrySummary.open, 2)} Std. offen` : ''}
-            </p>
-          </div>
-        </div>
+      <CollapsibleCard
+        section="zeiten"
+        icon={<Clock size={18} />}
+        title="Zeitenliste"
+        summary={
+          <>
+            {entrySummary.count} {entrySummary.count === 1 ? 'Eintrag' : 'Einträge'} aus der Zeiterfassung ·{' '}
+            {fmtNum(entrySummary.total, 2)} Std. erfasst
+            {entrySummary.open > 0 ? ` · davon ${fmtNum(entrySummary.open, 2)} Std. offen` : ''}
+          </>
+        }
+      >
         {entries.length === 0 ? (
           <EmptyState
             icon={Clock}
@@ -1829,23 +1958,31 @@ export default function ProjectDetail() {
             </table>
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <BookOpen size={18} /> Bautagebuch
-            </h3>
-            <p>
-              {btDays.length} {btDays.length === 1 ? 'Tag' : 'Tage'} · {fmtNum(btTotals.recorded, 2)} h erfasst ·{' '}
-              {fmtNum(btTotals.allocated, 2)} h verteilt
-              {btTotals.open > 0 ? ` · ${fmtNum(btTotals.open, 2)} h offen` : ''}
-              {btTotals.over > 0 ? ` · ${fmtNum(btTotals.over, 2)} h überverteilt` : ''}
-              {btTotals.rapport > 0 ? ` · ${fmtNum(btTotals.rapport, 2)} h Rapportstunden` : ''}
-            </p>
-          </div>
-        </div>
+      <CollapsibleCard
+        section="bautagebuch"
+        icon={<BookOpen size={18} />}
+        title="Bautagebuch"
+        summary={
+          <>
+            {btDays.length} {btDays.length === 1 ? 'Tag' : 'Tage'} · {fmtNum(btTotals.recorded, 2)} h erfasst ·{' '}
+            {fmtNum(btTotals.allocated, 2)} h verteilt
+            {btTotals.open > 0 ? ` · ${fmtNum(btTotals.open, 2)} h offen` : ''}
+            {btTotals.over > 0 ? ` · ${fmtNum(btTotals.over, 2)} h überverteilt` : ''}
+            {btTotals.rapport > 0 ? ` · ${fmtNum(btTotals.rapport, 2)} h Rapportstunden` : ''}
+          </>
+        }
+        actions={
+          <a
+            className="btn btn-sm btn-ghost"
+            href={`/api/projects/${project.id}/rapport-pdf`}
+            title="Rapportarbeiten als PDF exportieren (Rapportstunden, Material und Geräte mit Rapport-Kennzeichnung)"
+          >
+            <Download size={15} /> Rapport-PDF exportieren
+          </a>
+        }
+      >
         {btDays.length === 0 ? (
           <EmptyState
             icon={BookOpen}
@@ -2014,24 +2151,26 @@ export default function ProjectDetail() {
             ))}
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <Package size={18} /> Materialliste
-            </h3>
-            <p>
-              {materials.length} {materials.length === 1 ? 'Materialposition' : 'Materialpositionen'} für dieses Projekt
-            </p>
-          </div>
-          {canPlan && (
+      <CollapsibleCard
+        section="material"
+        icon={<Package size={18} />}
+        title="Materialliste"
+        summary={
+          <>
+            {materials.length} {materials.length === 1 ? 'Materialposition' : 'Materialpositionen'} für dieses Projekt
+            {materialRapportCount > 0 ? ` · davon ${materialRapportCount} Rapport` : ''}
+          </>
+        }
+        actions={
+          canPlan ? (
             <Link to={`/material?project=${project.id}`} className="btn btn-sm btn-ghost">
               <Package size={15} /> Material verwalten
             </Link>
-          )}
-        </div>
+          ) : null
+        }
+      >
         {materials.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -2055,6 +2194,7 @@ export default function ProjectDetail() {
                   <th className="num">Menge</th>
                   <th>Einheit</th>
                   <th>Verbucht am</th>
+                  <th>Rapport</th>
                   <th>Notiz</th>
                   <th>Lieferschein</th>
                 </tr>
@@ -2078,6 +2218,14 @@ export default function ProjectDetail() {
                       </td>
                       <td>{m.unit}</td>
                       <td className="nowrap">{fmtTimestampDate(m.created_at)}</td>
+                      <td className="nowrap">
+                        <RapportSwitch
+                          checked={Boolean(m.rapport)}
+                          busy={rapportBusy.has(`material-${m.id}`)}
+                          onChange={(value) => toggleMaterialRapport(m, value)}
+                          label={`Rapportleistung für Material ${m.name}`}
+                        />
+                      </td>
                       <td>{m.note ? m.note : <span className="muted">–</span>}</td>
                       <td className="nowrap">
                         {m.delivery_note_id ? (
@@ -2100,27 +2248,29 @@ export default function ProjectDetail() {
             </table>
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <Wrench size={18} /> Geräteliste
-            </h3>
-            <p>
-              {projectDevices.length} {projectDevices.length === 1 ? 'Gerät' : 'Geräte'} für dieses Projekt
-              {smallDeviceCount > 0
-                ? ` · davon ${smallDeviceCount} ${smallDeviceCount === 1 ? 'Kleingerät' : 'Kleingeräte'}`
-                : ''}
-            </p>
-          </div>
-          {canPlan && (
+      <CollapsibleCard
+        section="geraete"
+        icon={<Wrench size={18} />}
+        title="Geräteliste"
+        summary={
+          <>
+            {projectDevices.length} {projectDevices.length === 1 ? 'Gerät' : 'Geräte'} für dieses Projekt
+            {smallDeviceCount > 0
+              ? ` · davon ${smallDeviceCount} ${smallDeviceCount === 1 ? 'Kleingerät' : 'Kleingeräte'}`
+              : ''}
+            {deviceRapportCount > 0 ? ` · davon ${deviceRapportCount} Rapport` : ''}
+          </>
+        }
+        actions={
+          canPlan ? (
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDeviceModal({ assignment: null })}>
               <Plus size={15} /> Gerät zuordnen
             </button>
-          )}
-        </div>
+          ) : null
+        }
+      >
         {projectDevices.length === 0 ? (
           <EmptyState
             icon={Wrench}
@@ -2143,6 +2293,7 @@ export default function ProjectDetail() {
                   <th>Art</th>
                   <th>Verbucht am</th>
                   <th className="num">Einsatzzeit</th>
+                  <th>Rapport</th>
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
                 </tr>
@@ -2163,6 +2314,14 @@ export default function ProjectDetail() {
                       ) : (
                         <span className="muted">–</span>
                       )}
+                    </td>
+                    <td className="nowrap">
+                      <RapportSwitch
+                        checked={Boolean(d.rapport)}
+                        busy={rapportBusy.has(`device-${d.id}`)}
+                        onChange={(value) => toggleDeviceRapport(d, value)}
+                        label={`Rapportleistung für Gerät ${d.device_name}`}
+                      />
                     </td>
                     <td>{d.note ? d.note : <span className="muted">–</span>}</td>
                     {canPlan && (
@@ -2196,19 +2355,19 @@ export default function ProjectDetail() {
             </table>
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <Truck size={18} /> Lieferscheine
-            </h3>
-            <p>
-              {notes.length} {notes.length === 1 ? 'Lieferschein' : 'Lieferscheine'} für dieses Projekt
-            </p>
-          </div>
-          <div className="card-head-actions">
+      <CollapsibleCard
+        section="lieferscheine"
+        icon={<Truck size={18} />}
+        title="Lieferscheine"
+        summary={
+          <>
+            {notes.length} {notes.length === 1 ? 'Lieferschein' : 'Lieferscheine'} für dieses Projekt
+          </>
+        }
+        actions={
+          <>
             {canPlan && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModalOpen(true)}>
                 <FileText size={15} /> Aus Lager erstellen
@@ -2217,8 +2376,9 @@ export default function ProjectDetail() {
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setUploadOpen(true)}>
               <Plus size={15} /> Lieferschein hinzufügen
             </button>
-          </div>
-        </div>
+          </>
+        }
+      >
         {notes.length === 0 ? (
           <EmptyState
             icon={Truck}
@@ -2272,27 +2432,27 @@ export default function ProjectDetail() {
             ))}
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3 className="with-icon">
-              <ListChecks size={18} /> Leistungsverzeichnis
-            </h3>
-            <p>
-              {lvTitleCount} {lvTitleCount === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'} · {lvPositionCount}{' '}
-              {lvPositionCount === 1 ? 'Position' : 'Positionen'}
-              {canPlan && lvHasPrices && (
-                <>
-                  {' '}
-                  · Summe <strong>{fmtEuro(lvTotal)}</strong>
-                </>
-              )}
-            </p>
-          </div>
-          {canPlan && (
-            <div className="card-head-actions">
+      <CollapsibleCard
+        section="lv"
+        icon={<ListChecks size={18} />}
+        title="Leistungsverzeichnis"
+        summary={
+          <>
+            {lvTitleCount} {lvTitleCount === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'} · {lvPositionCount}{' '}
+            {lvPositionCount === 1 ? 'Position' : 'Positionen'}
+            {canPlan && lvHasPrices && (
+              <>
+                {' '}
+                · Summe <strong>{fmtEuro(lvTotal)}</strong>
+              </>
+            )}
+          </>
+        }
+        actions={
+          canPlan ? (
+            <>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGaebOpen(true)}>
                 <Upload size={15} /> GAEB importieren
               </button>
@@ -2303,9 +2463,10 @@ export default function ProjectDetail() {
               >
                 <Plus size={15} /> Titel hinzufügen
               </button>
-            </div>
-          )}
-        </div>
+            </>
+          ) : null
+        }
+      >
 
         <div className="lv-header-box">
           <div className="lv-header-top">
@@ -2401,7 +2562,7 @@ export default function ProjectDetail() {
             ))}
           </div>
         )}
-      </div>
+      </CollapsibleCard>
 
       {titleModal && (
         <LvTitleModal

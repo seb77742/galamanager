@@ -177,11 +177,11 @@ export default function Devices() {
     return devices.filter((d) => {
       if (kindFilter && d.kind !== kindFilter) return false;
       if (!q) return true;
-      return [d.name, d.note, DEVICE_KIND_MAP[d.kind]?.label, fmtDeviceValue(d)].some((v) =>
+      return [d.name, d.note, DEVICE_KIND_MAP[d.kind]?.label, canPlan ? fmtDeviceValue(d) : ''].some((v) =>
         (v || '').toLowerCase().includes(q)
       );
     });
-  }, [devices, search, kindFilter]);
+  }, [devices, search, kindFilter, canPlan]);
 
   const hasFilter = Boolean(search.trim() || kindFilter);
 
@@ -258,8 +258,10 @@ export default function Devices() {
           <div>
             <h3>Geräteliste</h3>
             <p>
-              {devices.length} {devices.length === 1 ? 'Gerät' : 'Geräte'} im Betrieb – Geräte mit Zeitwert, Kleingeräte werden
-              pauschal erfasst.
+              {devices.length} {devices.length === 1 ? 'Gerät' : 'Geräte'} im Betrieb
+              {canPlan
+                ? ' – Geräte mit Zeitwert, Kleingeräte werden pauschal erfasst.'
+                : ' – Geräte und Kleingeräte des Betriebs.'}
             </p>
           </div>
         </div>
@@ -269,7 +271,9 @@ export default function Devices() {
             title={devices.length === 0 ? 'Noch keine Geräte erfasst' : 'Keine Geräte gefunden'}
             text={
               devices.length === 0
-                ? 'Erfasse die Geräte der Firma – mit Zeitwert (Stundensatz) oder als Kleingerät pauschal. Geräte lassen sich Projekten und der Einsatzplanung zuordnen.'
+                ? canPlan
+                  ? 'Erfasse die Geräte der Firma – mit Zeitwert (Stundensatz) oder als Kleingerät pauschal. Geräte lassen sich Projekten und der Einsatzplanung zuordnen.'
+                  : 'Es sind noch keine Geräte erfasst. Geräte werden von der Bauleitung oder dem Admin gepflegt.'
                 : 'Passe Suche oder Filter an, um andere Geräte zu sehen.'
             }
             action={
@@ -293,7 +297,7 @@ export default function Devices() {
                 <tr>
                   <th>Gerät</th>
                   <th>Art</th>
-                  <th className="num">Zeitwert</th>
+                  {canPlan && <th className="num">Zeitwert</th>}
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
                 </tr>
@@ -307,15 +311,17 @@ export default function Devices() {
                     <td>
                       <DeviceKindBadge kind={d.kind} />
                     </td>
-                    <td className="num nowrap">
-                      {d.kind === 'kleingeraet' ? (
-                        <span className="muted">pauschal</span>
-                      ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
-                        <strong>{fmtDeviceValue(d)}</strong>
-                      ) : (
-                        <span className="muted">–</span>
-                      )}
-                    </td>
+                    {canPlan && (
+                      <td className="num nowrap">
+                        {d.kind === 'kleingeraet' ? (
+                          <span className="muted">pauschal</span>
+                        ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
+                          <strong>{fmtDeviceValue(d)}</strong>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    )}
                     <td>{d.note ? d.note : <span className="muted">–</span>}</td>
                     {canPlan && (
                       <td className="actions-col">

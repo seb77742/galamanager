@@ -41,8 +41,13 @@ router.get('/', async (req, res) => {
     params.push(kind);
     where.push(`kind = $${params.length}`);
   }
+  // Mitarbeiter sehen den Zeitwert (Stundensatz) nicht – das Backend liefert ihn für sie nicht mit.
+  const cols =
+    req.user.role === 'mitarbeiter'
+      ? 'id, name, kind, NULL::numeric AS hourly_rate, note, created_at'
+      : DEVICE_COLUMNS;
   const { rows } = await pool.query(
-    `SELECT ${DEVICE_COLUMNS} FROM devices ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    `SELECT ${cols} FROM devices ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY CASE kind WHEN 'geraet' THEN 0 ELSE 1 END, name, id`,
     params
   );

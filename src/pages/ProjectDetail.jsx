@@ -22,7 +22,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
-import { fmtDate, fmtDateShort, fmtNum, projectProgress } from '../lib/format.js';
+import { fmtDate, fmtDateShort, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
 import { deviceSubtitle, fmtDeviceValue } from '../lib/devices.js';
 import {
   Avatar,
@@ -596,24 +596,37 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
   const available = devices.filter((d) => !assignedIds.includes(d.id) || (assignment && d.id === assignment.device_id));
   const [form, setForm] = useState(() => ({
     device_id: assignment ? String(assignment.device_id) : available[0] ? String(available[0].id) : '',
+    booked_on: assignment?.booked_on || todayISO(),
+    hours: assignment?.hours !== null && assignment?.hours !== undefined ? String(assignment.hours) : '',
     note: assignment?.note || '',
   }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
   async function submit(e) {
     e.preventDefault();
     setError('');
     if (!isEdit && !form.device_id) return setError('Bitte ein Gerät auswählen.');
+    if (!form.booked_on) return setError('Bitte ein Datum für „Verbucht am“ angeben.');
+    let hours = null;
+    if (String(form.hours).trim() !== '') {
+      hours = Number(form.hours);
+      if (!Number.isFinite(hours) || hours < 0) {
+        return setError('Bitte eine gültige Einsatzzeit angeben (z. B. 8 für 8 Stunden).');
+      }
+    }
     setBusy(true);
     try {
+      const base = { booked_on: form.booked_on, hours, note: form.note };
       if (isEdit) {
-        await api(`/project-devices/${assignment.id}`, { method: 'PUT', body: { note: form.note } });
+        await api(`/project-devices/${assignment.id}`, { method: 'PUT', body: base });
         toast('Gerät wurde aktualisiert.');
       } else {
         await api('/project-devices', {
           method: 'POST',
-          body: { project_id: project.id, device_id: Number(form.device_id), note: form.note },
+          body: { project_id: project.id, device_id: Number(form.device_id), ...base },
         });
         toast('Gerät wurde dem Projekt zugeordnet.');
       }
@@ -681,6 +694,14 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
               </select>
             </Field>
           )}
+          <div className="form-grid form-grid-2">
+            <Field label="Verbucht am" required hint="Datum der Zuordnung / Buchung">
+              <input type="date" value={form.booked_on} onChange={set('booked_on')} required />
+            </Field>
+            <Field label="Einsatzzeit" hint="Std. auf der Baustelle, z. B. 8">
+              <input type="number" min="0" step="0.25" value={form.hours} onChange={set('hours')} placeholder="z. B. 8" />
+            </Field>
+          </div>
           <Field label="Notiz" hint="optional">
             <input
               value={form.note}
@@ -1036,6 +1057,7 @@ export default function ProjectDetail() {
                   <th>Art</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
+                  <th>Verbucht am</th>
                   <th>Notiz</th>
                   <th>Lieferschein</th>
                 </tr>
@@ -1058,6 +1080,7 @@ export default function ProjectDetail() {
                         <strong>{fmtNum(m.quantity, 2)}</strong>
                       </td>
                       <td>{m.unit}</td>
+                      <td className="nowrap">{fmtTimestampDate(m.created_at)}</td>
                       <td>{m.note ? m.note : <span className="muted">–</span>}</td>
                       <td className="nowrap">
                         {m.delivery_note_id ? (
@@ -1121,7 +1144,9 @@ export default function ProjectDetail() {
                 <tr>
                   <th>Gerät</th>
                   <th>Art</th>
-                  <th className="num">Zeitwert</th>
+                  {canPlan && <th className="num">Zeitwert</th>}
+                  <th>Verbucht am</th>
+                  <th className="num">Einsatzzeit</th>
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
                 </tr>
@@ -1135,11 +1160,21 @@ export default function ProjectDetail() {
                     <td>
                       <DeviceKindBadge kind={d.kind} />
                     </td>
+                    {canPlan && (
+                      <td className="num nowrap">
+                        {d.kind === 'kleingeraet' ? (
+                          <span className="muted">pauschal</span>
+                        ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
+                          <strong>{fmtDeviceValue(d)}</strong>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    )}
+                    <td className="nowrap">{fmtDate(d.booked_on)}</td>
                     <td className="num nowrap">
-                      {d.kind === 'kleingeraet' ? (
-                        <span className="muted">pauschal</span>
-                      ) : d.hourly_rate !== null && d.hourly_rate !== undefined ? (
-                        <strong>{fmtDeviceValue(d)}</strong>
+                      {d.hours !== null && d.hours !== undefined ? (
+                        <strong>{fmtNum(d.hours, 2)} h</strong>
                       ) : (
                         <span className="muted">–</span>
                       )}

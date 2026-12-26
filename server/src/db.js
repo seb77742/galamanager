@@ -247,12 +247,20 @@ CREATE TABLE IF NOT EXISTS project_devices (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  booked_on DATE NOT NULL DEFAULT CURRENT_DATE,
+  hours NUMERIC(8,2) CHECK (hours IS NULL OR hours >= 0),
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, device_id)
 );
 CREATE INDEX IF NOT EXISTS idx_project_devices_project ON project_devices(project_id);
+-- Nachrüstung: Verbuchungsdatum und Einsatzzeit auf der Baustelle (z. B. 8 h)
+ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS booked_on DATE;
+ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS hours NUMERIC(8,2) CHECK (hours IS NULL OR hours >= 0);
+UPDATE project_devices SET booked_on = (created_at AT TIME ZONE 'Europe/Berlin')::date WHERE booked_on IS NULL;
+ALTER TABLE project_devices ALTER COLUMN booked_on SET DEFAULT CURRENT_DATE;
+ALTER TABLE project_devices ALTER COLUMN booked_on SET NOT NULL;
 
 -- Kolonnen: mehrere Mitarbeiter und Geräte gemeinsam in der Einsatzplanung
 CREATE TABLE IF NOT EXISTS crews (
@@ -574,16 +582,17 @@ async function seedDemoData(client) {
     deviceIds[d[0]] = r.rows[0].id;
   }
   const projectDeviceDemo = [
-    [projectIds[0], 'Minibagger 1,8 t', 'Aushub Pflasterfläche'],
-    [projectIds[0], 'Rüttelplatte', null],
-    [projectIds[1], 'Rasenmäher Großfläche', null],
-    [projectIds[1], 'Motorheckenschere', null],
+    [projectIds[0], 'Minibagger 1,8 t', 'Aushub Pflasterfläche', 8],
+    [projectIds[0], 'Rüttelplatte', null, 6],
+    [projectIds[1], 'Rasenmäher Großfläche', null, 5],
+    [projectIds[1], 'Motorheckenschere', null, null],
   ];
-  for (const [projectId, name, note] of projectDeviceDemo) {
+  for (const [projectId, name, note, hours] of projectDeviceDemo) {
     await client.query(
-      `INSERT INTO project_devices (project_id, device_id, note, created_by) VALUES ($1,$2,$3,$4)
+      `INSERT INTO project_devices (project_id, device_id, booked_on, hours, note, created_by)
+       VALUES ($1,$2,CURRENT_DATE,$3,$4,$5)
        ON CONFLICT (project_id, device_id) DO NOTHING`,
-      [projectId, deviceIds[name], note, bauleiterId]
+      [projectId, deviceIds[name], hours, note, bauleiterId]
     );
   }
 

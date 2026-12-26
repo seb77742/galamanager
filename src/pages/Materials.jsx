@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { fmtNum } from '../lib/format.js';
+import { fmtNum, fmtTimestampDate } from '../lib/format.js';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
@@ -564,6 +564,7 @@ export default function Materials() {
                   <th>Projekt</th>
                   <th>Art</th>
                   <th className="num">Menge</th>
+                  <th>Verbucht am</th>
                   <th>Notiz</th>
                   <th>Lieferschein</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
@@ -588,6 +589,7 @@ export default function Materials() {
                     <td className="num nowrap">
                       <strong>{fmtNum(m.quantity, 2)}</strong> {m.unit}
                     </td>
+                    <td className="nowrap">{fmtTimestampDate(m.created_at)}</td>
                     <td>{m.note ? m.note : <span className="muted">–</span>}</td>
                     <td className="nowrap">
                       {m.delivery_note_id ? (

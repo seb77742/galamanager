@@ -15,10 +15,10 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, Zeitwert bzw. pauschal bei Kleingeräten, Notiz; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
-| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – und Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **Zeitwert** nur für Admin/Bauleiter sichtbar; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter) |
+| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
-| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
+| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; **Gerätezuordnung** zu einzelnen Einsätzen und **Kolonnen** aus mehreren Mitarbeitern und Geräten; Geräte und Kolonnen-Namen erscheinen auf den Karten; für Mitarbeiter schreibgeschützt |
@@ -34,7 +34,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
-| Geräte einem Projekt zuordnen (Geräteliste) | ✔ | ✔ | – (nur lesen) |
+| Geräte einem Projekt zuordnen (Geräteliste, inkl. Verbucht am & Einsatzzeit) | ✔ | ✔ | – (nur lesen) |
+| Zeitwert (€/h) der Geräte sehen | ✔ | ✔ | – |
 | Geräte in der Einsatzplanung zuordnen | ✔ | ✔ | – |
 | Kolonnen planen / ändern / entfernen | ✔ | ✔ | – |
 | Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
@@ -192,22 +193,33 @@ Die Oberfläche ist durchgängig deutsch.
   das Zeitwert-Feld entfällt im Formular („pauschal – ohne Zeitwert“), die Tabelle zeigt „pauschal“, und das Backend
   speichert für Kleingeräte immer `hourly_rate = NULL` (auch wenn ein Wert mitgeschickt wird).
   Suche und Art-Filter (Alle Arten / Gerät / Kleingerät). Pflege durch Admin/Bauleiter; Mitarbeiter: lesend.
+- **Zeitwert nur für Admin/Bauleiter:** Mitarbeiter sehen den Zeitwert (€/h) nicht – in der Geräteliste und in der
+  Projekt-Geräteliste wird die Spalte „Zeitwert“ für sie ausgeblendet. Auch das Backend liefert für Mitarbeiter in
+  `GET /api/devices`, `GET /api/project-devices` und in den Geräten der Einsatzplanung (`GET /api/planning`)
+  `hourly_rate: null`; das Formular zum Erfassen/Bearbeiten ist ohnehin nur für Admin/Bauleiter zugänglich.
 - **Geräteliste im Projekt:** Auf der Projektseite (Karte **„Geräteliste“** zwischen Materialliste und Lieferscheinen)
-  stehen alle dem Projekt zugeordneten Geräte mit **Art**, **Zeitwert** (bzw. „pauschal“), Notiz und – für
-  Admin/Bauleiter – Aktionen (Notiz bearbeiten, entfernen). Über **„Gerät zuordnen“** wählt man ein Gerät aus der
-  Firmen-Geräteliste (bereits zugeordnete Geräte werden nicht erneut angeboten) und kann eine Notiz ergänzen.
-  Ein Gerät kann pro Projekt nur einmal vorkommen.
+  stehen alle dem Projekt zugeordneten Geräte mit **Art**, **Zeitwert** (bzw. „pauschal“, nur für Admin/Bauleiter),
+  **Verbucht am** (Datum der Zuordnung/Buchung), **Einsatzzeit** (Stunden auf der Baustelle, z. B. 8 h), Notiz und –
+  für Admin/Bauleiter – Aktionen (bearbeiten, entfernen). Über **„Gerät zuordnen“** wählt man ein Gerät aus der
+  Firmen-Geräteliste (bereits zugeordnete Geräte werden nicht erneut angeboten); **Verbucht am** ist mit heute
+  vorbelegt und lässt sich ändern, die **Einsatzzeit** (Std., optional, z. B. 8) und eine Notiz können gleich mit
+  erfasst und später über den Stift bearbeitet werden. Ein Gerät kann pro Projekt nur einmal vorkommen.
 - **Automatische Zuordnung über die Einsatzplanung:** Werden Geräte bei einem Einsatz oder einer Kolonne zugeordnet,
-  erscheinen sie automatisch in der Geräteliste des jeweiligen Projekts (ohne die Notiz zu überschreiben). Entfernt
-  man ein Gerät aus der Projekt-Geräteliste, bleiben bestehende Planungen unberührt; wird ein Gerät aus der
+  erscheinen sie automatisch in der Geräteliste des jeweiligen Projekts – mit **Verbucht am = Datum des Einsatzes**
+  (bei Kolonnen das Kolonnen-Datum) und leerer Einsatzzeit, die sich anschließend in der Projekt-Geräteliste pflegen
+  lässt. Eine bereits vorhandene Zuordnung wird nicht überschrieben (Notiz, Datum und Einsatzzeit bleiben erhalten).
+  Entfernt man ein Gerät aus der Projekt-Geräteliste, bleiben bestehende Planungen unberührt; wird ein Gerät aus der
   Firmen-Geräteliste gelöscht, werden alle Zuordnungen in Projekten, Einsätzen und Kolonnen entfernt.
+- **Material: Verbucht am:** In der Materialliste (Seite „Material“ und Projektseite) steht zusätzlich die Spalte
+  **„Verbucht am“** mit dem Datum, an dem die Materialposition erfasst wurde (`materials.created_at`).
 
 **Geräte & Kolonnen in der Einsatzplanung**
 
 - **Geräte beim Einsatz:** Im Formular „Einsatz planen/bearbeiten“ (Admin/Bauleiter) gibt es unter den Zeiten eine
   Mehrfachauswahl **Geräte** (Chips mit Name, Art und Zeitwert bzw. pauschal). Zugeordnete Geräte erscheinen auf der
-  Einsatzkarte („🔧 Gerät A, Gerät B“) und automatisch in der Geräteliste des Projekts. Im GET `/api/planning` liefert
-  jeder Einsatz `devices: [{ id, name, kind, hourly_rate }]`.
+  Einsatzkarte („🔧 Gerät A, Gerät B“) und automatisch in der Geräteliste des Projekts (Verbucht am = Einsatzdatum).
+  Im GET `/api/planning` liefert jeder Einsatz `devices: [{ id, name, kind, hourly_rate }]`; für Mitarbeiter ist
+  `hourly_rate` immer `null` (Zeitwert nicht sichtbar).
 - **Kolonne planen:** Über **„Kolonne planen“** in der Toolbar (Admin/Bauleiter) bildet man eine Kolonne aus
   **mehreren Mitarbeitern und Geräten**: Bezeichnung, Projekt, Datum, Beginn/Ende (oder ganztägig), beliebig viele
   aktive Mitarbeiter (Mehrfachauswahl mit Avatar) und beliebig viele Geräte, Notiz. Beim Speichern wird für jedes
@@ -443,14 +455,14 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: nur eigene) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |
-| `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene) | angemeldet |
+| `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`) | angemeldet |
 | `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen `{ project_id, user_id, date, start_time, end_time, note, device_ids?: [...] }`; Geräte werden dem Projekt zugeordnet; Kolonnen-Einsätze einzeln gesperrt (`409`) | Admin, Bauleiter |
 | `POST /planning/crews` | Kolonne planen `{ name, project_id, date, start_time, end_time, note, user_ids: [...], device_ids?: [...] }` (legt je Mitglied einen Einsatz an, ordnet Geräte der Kolonne + dem Projekt zu) | Admin, Bauleiter |
 | `PUT/DELETE /planning/crews/:id` | Kolonne ändern (Mitglieder/Geräte/Zeiten; Einsätze werden neu aufgebaut) / entfernen (samt Kolonnen-Einsätzen) | Admin, Bauleiter |
 | `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum | angemeldet |
 | `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
-| `GET /materials?project_id` | Materialliste inkl. Art (`origin`) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
+| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
 | `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen) | angemeldet |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
@@ -465,11 +477,11 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, note }` | Admin, Bauleiter |
 | `GET /addresses?type` | Adressen (Kunden & Lieferanten), optional gefiltert nach `type=kunde\|lieferant` | angemeldet |
 | `POST/PUT/DELETE /addresses[/:id]` | Adresse erfassen/ändern/löschen `{ type, name, contact_name, street, zip, city, phone, email, note }` | Admin, Bauleiter |
-| `GET /devices?kind` | Geräteliste des Betriebs, optional gefiltert nach `kind=geraet\|kleingeraet` | angemeldet |
+| `GET /devices?kind` | Geräteliste des Betriebs, optional gefiltert nach `kind=geraet\|kleingeraet`; für Mitarbeiter ist `hourly_rate` immer `null` | angemeldet |
 | `POST/PUT/DELETE /devices[/:id]` | Gerät erfassen/ändern/löschen `{ name, kind, hourly_rate, note }` (bei `kleingeraet` wird `hourly_rate` immer `NULL` – pauschal ohne Zeitwert) | Admin, Bauleiter |
-| `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten | angemeldet |
-| `POST /project-devices` | Gerät einem Projekt zuordnen `{ project_id, device_id, note }`; doppelt → `409` | Admin, Bauleiter |
-| `PUT/DELETE /project-devices/:id` | Notiz der Zuordnung ändern `{ note }` / Zuordnung entfernen | Admin, Bauleiter |
+| `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten, `booked_on` (Verbucht am) und `hours` (Einsatzzeit); für Mitarbeiter `hourly_rate: null` | angemeldet |
+| `POST /project-devices` | Gerät einem Projekt zuordnen `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; doppelt → `409`) | Admin, Bauleiter |
+| `PUT/DELETE /project-devices/:id` | Zuordnung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit) / entfernen | Admin, Bauleiter |
 | `GET /dashboard` | Kennzahlen, Wochenchart, Projekte/Planung, letzte Einträge | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -484,7 +496,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on` und `project_devices.hours` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

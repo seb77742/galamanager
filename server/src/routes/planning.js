@@ -101,14 +101,15 @@ async function assertDevicesExist(client, deviceIds) {
   if (rowCount !== deviceIds.length) throw new HttpError(400, 'Mindestens ein ausgewähltes Gerät existiert nicht mehr.');
 }
 
-// Zugeordnete Geräte erscheinen automatisch auch in der Geräteliste des Projekts.
-async function linkProjectDevices(client, projectId, deviceIds, userId) {
+// Zugeordnete Geräte erscheinen automatisch auch in der Geräteliste des Projekts
+// (Verbucht am = Datum des Einsatzes; bereits vorhandene Zuordnungen bleiben unverändert).
+async function linkProjectDevices(client, projectId, deviceIds, userId, bookedOn) {
   if (deviceIds.length === 0) return;
   await client.query(
-    `INSERT INTO project_devices (project_id, device_id, created_by)
-     SELECT $1, d, $3 FROM unnest($2::int[]) AS d
+    `INSERT INTO project_devices (project_id, device_id, booked_on, created_by)
+     SELECT $1, d, $4::date, $3 FROM unnest($2::int[]) AS d
      ON CONFLICT (project_id, device_id) DO NOTHING`,
-    [projectId, deviceIds, userId]
+    [projectId, deviceIds, userId, bookedOn]
   );
 }
 
@@ -162,7 +163,12 @@ router.get('/', async (req, res) => {
     `${PLAN_SELECT} WHERE ${where.join(' AND ')} ORDER BY pl.date, u.name, pl.start_time NULLS LAST, pl.id`,
     params
   );
-  res.json({ planning: rows });
+  // Mitarbeiter sehen den Zeitwert der Geräte nicht.
+  const planning =
+    req.user.role === 'mitarbeiter'
+      ? rows.map((p) => ({ ...p, devices: (p.devices || []).map((d) => ({ ...d, hourly_rate: null })) }))
+      : rows;
+  res.json({ planning });
 });
 
 // ---------- Einsätze (einzelne Mitarbeiter, optional mit Geräten) ----------
@@ -189,7 +195,7 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
     for (const deviceId of device_ids) {
       await client.query('INSERT INTO planning_devices (planning_id, device_id) VALUES ($1,$2)', [planId, deviceId]);
     }
-    await linkProjectDevices(client, data.project_id, device_ids, req.user.id);
+    await linkProjectDevices(client, data.project_id, device_ids, req.user.id, data.date);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -225,7 +231,7 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
     for (const deviceId of device_ids) {
       await client.query('INSERT INTO planning_devices (planning_id, device_id) VALUES ($1,$2)', [id, deviceId]);
     }
-    await linkProjectDevices(client, data.project_id, device_ids, req.user.id);
+    await linkProjectDevices(client, data.project_id, device_ids, req.user.id, data.date);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -275,7 +281,7 @@ router.post('/crews', requireRole('admin', 'bauleiter'), async (req, res) => {
     for (const deviceId of data.device_ids) {
       await client.query('INSERT INTO crew_devices (crew_id, device_id) VALUES ($1,$2)', [crewId, deviceId]);
     }
-    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id);
+    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id, data.date);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -324,7 +330,7 @@ router.put('/crews/:id', requireRole('admin', 'bauleiter'), async (req, res) => 
         [data.project_id, userId, data.date, data.start_time, data.end_time, data.note, id, req.user.id]
       );
     }
-    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id);
+    await linkProjectDevices(client, data.project_id, data.device_ids, req.user.id, data.date);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

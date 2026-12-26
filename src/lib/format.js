@@ -74,6 +74,14 @@ export function fmtDateShort(iso) {
   return new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }).format(parseISO(iso));
 }
 
+// Datum aus einem Zeitstempel (z. B. created_at) in lokaler Zeit als TT.MM.JJJJ
+export function fmtTimestampDate(value) {
+  if (!value) return '–';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '–';
+  return fmtDate(isoDate(d));
+}
+
 export function fmtDateLong(iso) {
   if (!iso) return '';
   return new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(parseISO(iso));

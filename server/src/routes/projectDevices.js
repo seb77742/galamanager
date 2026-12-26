@@ -1,24 +1,50 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { HttpError, clean } from '../utils.js';
+import { HttpError, clean, isValidDate, round2 } from '../utils.js';
 
 const router = Router();
 router.use(requireAuth);
 
 const PROJECT_DEVICE_SELECT = `
   SELECT pd.id, pd.project_id, pd.device_id, pd.note, pd.created_at,
+         to_char(pd.booked_on, 'YYYY-MM-DD') AS booked_on, pd.hours,
          d.name AS device_name, d.kind, d.hourly_rate
     FROM project_devices pd
     JOIN devices d ON d.id = pd.device_id
 `;
 
-async function fetchProjectDevice(id) {
-  const { rows } = await pool.query(`${PROJECT_DEVICE_SELECT} WHERE pd.id = $1`, [id]);
+// Mitarbeiter sehen den Zeitwert (Stundensatz) nicht.
+function maskedHourlyRate(user) {
+  return user.role === 'mitarbeiter' ? 'NULL::numeric AS hourly_rate' : 'd.hourly_rate';
+}
+
+async function fetchProjectDevice(id, user) {
+  const { rows } = await pool.query(
+    `${PROJECT_DEVICE_SELECT.replace('d.hourly_rate', maskedHourlyRate(user))} WHERE pd.id = $1`,
+    [id]
+  );
   return rows[0] || null;
 }
 
-// Gerätezuordnung je Projekt – alle angemeldeten Rollen dürfen lesen
+function parseHours(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '' || String(value).trim() === '') return null;
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours < 0 || hours > 100000) {
+    throw new HttpError(400, 'Die Einsatzzeit muss 0 oder größer sein (z. B. 8 für 8 Stunden).');
+  }
+  return round2(hours);
+}
+
+function parseBookedOn(value, fallback) {
+  const booked_on = clean(value);
+  if (!booked_on) return fallback;
+  if (!isValidDate(booked_on)) throw new HttpError(400, 'Bitte ein gültiges Datum für „Verbucht am“ angeben.');
+  return booked_on;
+}
+
+// Gerätezuordnung je Projekt – alle angemeldeten Rollen dürfen lesen (ohne Zeitwert für Mitarbeiter)
 router.get('/', async (req, res) => {
   const params = [];
   const where = [];
@@ -29,7 +55,8 @@ router.get('/', async (req, res) => {
     where.push(`pd.project_id = $${params.length}`);
   }
   const { rows } = await pool.query(
-    `${PROJECT_DEVICE_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    `${PROJECT_DEVICE_SELECT.replace('d.hourly_rate', maskedHourlyRate(req.user))}
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY CASE d.kind WHEN 'geraet' THEN 0 ELSE 1 END, d.name, pd.id`,
     params
   );
@@ -44,6 +71,8 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
 
   if (!Number.isInteger(project_id) || project_id <= 0) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
   if (!Number.isInteger(device_id) || device_id <= 0) throw new HttpError(400, 'Bitte ein Gerät auswählen.');
+  const hours = parseHours(body.hours) ?? null;
+  const booked_on = parseBookedOn(body.booked_on, null);
 
   const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [project_id]);
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
@@ -54,21 +83,37 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   if (dup.rowCount > 0) throw new HttpError(409, 'Dieses Gerät ist dem Projekt bereits zugeordnet.');
 
   const { rows } = await pool.query(
-    'INSERT INTO project_devices (project_id, device_id, note, created_by) VALUES ($1,$2,$3,$4) RETURNING id',
-    [project_id, device_id, note, req.user.id]
+    `INSERT INTO project_devices (project_id, device_id, booked_on, hours, note, created_by)
+     VALUES ($1,$2,COALESCE($3::date, CURRENT_DATE),$4,$5,$6) RETURNING id`,
+    [project_id, device_id, booked_on, hours, note, req.user.id]
   );
-  res.status(201).json({ item: await fetchProjectDevice(rows[0].id) });
+  res.status(201).json({ item: await fetchProjectDevice(rows[0].id, req.user) });
 });
 
-// Notiz der Zuordnung ändern
+// Verbuchungsdatum, Einsatzzeit und Notiz der Zuordnung ändern
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
-  const existing = await pool.query('SELECT id FROM project_devices WHERE id = $1', [id]);
-  if (!existing.rows[0]) throw new HttpError(404, 'Zuordnung nicht gefunden.');
+  const existing = (
+    await pool.query(
+      `SELECT id, to_char(booked_on, 'YYYY-MM-DD') AS booked_on, hours FROM project_devices WHERE id = $1`,
+      [id]
+    )
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Zuordnung nicht gefunden.');
 
-  const note = clean(req.body?.note);
-  await pool.query('UPDATE project_devices SET note = $1 WHERE id = $2', [note, id]);
-  res.json({ item: await fetchProjectDevice(id) });
+  const body = req.body || {};
+  const note = clean(body.note);
+  const booked_on = parseBookedOn(body.booked_on, existing.booked_on);
+  const parsedHours = parseHours(body.hours);
+  const hours = parsedHours === undefined ? existing.hours : parsedHours;
+
+  await pool.query('UPDATE project_devices SET note = $1, booked_on = $2, hours = $3 WHERE id = $4', [
+    note,
+    booked_on,
+    hours,
+    id,
+  ]);
+  res.json({ item: await fetchProjectDevice(id, req.user) });
 });
 
 router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {

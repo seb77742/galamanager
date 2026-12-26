@@ -422,7 +422,8 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
      Einheit, Art, Rapport-Kennzeichnung und Notiz.
   6. **Maschineneinsatz:** alle Gerätezuordnungen, deren „Verbucht am“ (`booked_on`) auf diesen Tag fällt (auch ohne
      Rapport), mit Art (Gerät/Kleingerät), Einsatzzeit, Rapport-Kennzeichnung und Notiz + **Summe Einsatzzeit**.
-  Leere Bereiche zeigen einen Hinweis (z. B. „Keine erfassten Arbeitszeiten an diesem Tag.“). Am Ende des Dokuments
+  Leere Bereiche zeigen einen Hinweis (z. B. „Keine erfassten Arbeitszeiten an diesem Tag.“). Die Abschnitte
+  „Mitarbeiter“, „Ausgeführte Arbeiten“, „Material“ und „Maschineneinsatz“ stehen ohne Unterüberschrift da. Am Ende des Dokuments
   stehen die Unterschriftenfelder **Ort, Datum**, **Auftraggeber** und **Auftragnehmer** (auf einer neuen Seite, wenn
   der Platz nicht reicht). Auch hier: keine Preise oder Geräte-Zeitwerte, mehrseitige Tabellen mit wiederholtem Kopf
   und Seitenzahlen „Seite X von Y“.

@@ -420,7 +420,7 @@ export function sendBautagebuchPdf(
   ty += 18;
 
   // 1) Mitarbeiter
-  ty = sectionHeading(doc, ty, 'Mitarbeiter', 'Erfasste Arbeitszeiten des Tages (ohne abgelehnte Einträge)');
+  ty = sectionHeading(doc, ty, 'Mitarbeiter');
   const empRows = entries.map((e) => [
     e.user_name || '–',
     e.start_time && e.end_time ? `${e.start_time}–${e.end_time}` : '–',
@@ -433,7 +433,7 @@ export function sendBautagebuchPdf(
   ty += 18;
 
   // 2) Ausgeführte Arbeiten (Bautagebuch)
-  ty = sectionHeading(doc, ty, 'Ausgeführte Arbeiten', 'Verteilung der erfassten Stunden auf LV-Positionen und nicht vertragliche Arbeiten');
+  ty = sectionHeading(doc, ty, 'Ausgeführte Arbeiten');
   const allocRows = allocations.map((a) => {
     const lv = a.kind === 'lv';
     return [
@@ -456,7 +456,7 @@ export function sendBautagebuchPdf(
   ty += 18;
 
   // 3) Material (alle Materialien mit „Verbucht am“ an diesem Tag)
-  ty = sectionHeading(doc, ty, 'Material', `Am Tag verbucht · Verbucht am ${fmtDateParts(date)}`);
+  ty = sectionHeading(doc, ty, 'Material');
   const matRows = materials.map((m, i) => [
     String(i + 1),
     { text: m.name || '', sub: m.note || '' },
@@ -469,7 +469,7 @@ export function sendBautagebuchPdf(
   ty += 18;
 
   // 4) Maschineneinsatz (alle Geräte mit „Verbucht am“ an diesem Tag)
-  ty = sectionHeading(doc, ty, 'Maschineneinsatz', `Am Tag verbucht · Verbucht am ${fmtDateParts(date)}`);
+  ty = sectionHeading(doc, ty, 'Maschineneinsatz');
   const devRows = devices.map((d, i) => [
     String(i + 1),
     d.device_name || '',

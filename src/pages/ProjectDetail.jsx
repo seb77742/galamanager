@@ -26,6 +26,7 @@ import {
   Check,
   X,
   RotateCcw,
+  LoaderCircle,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -1734,11 +1735,57 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
   const cameraRef = useRef(null);
   const [form, setForm] = useState({ title: '', note: '' });
   const [file, setFile] = useState(null);
+  const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function onFile(e) {
+  // Aktuellen Gerätestandort über den Browser abfragen (Fallback, wenn das Foto keine EXIF-GPS-Daten enthält)
+  function requestLocation() {
+    if (!isBild) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeo({
+        status: 'error',
+        latitude: null,
+        longitude: null,
+        message: 'Die Standortabfrage wird von diesem Browser nicht unterstützt (nur über HTTPS oder localhost möglich).',
+      });
+      return;
+    }
+    if (window.isSecureContext === false) {
+      setGeo({
+        status: 'error',
+        latitude: null,
+        longitude: null,
+        message:
+          'Die Standortabfrage ist über diese Adresse (HTTP) nicht möglich – Browser erlauben sie nur über HTTPS (oder localhost).',
+      });
+      return;
+    }
+    setGeo({ status: 'pending', latitude: null, longitude: null, message: '' });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude);
+        const lon = Number(pos.coords.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+          setGeo({ status: 'error', latitude: null, longitude: null, message: 'Der Standort konnte nicht ermittelt werden.' });
+          return;
+        }
+        setGeo({ status: 'ok', latitude: Number(lat.toFixed(6)), longitude: Number(lon.toFixed(6)), message: '' });
+      },
+      (err) => {
+        let message = 'Der Standort konnte nicht ermittelt werden.';
+        if (err?.code === 1) message = 'Standortfreigabe wurde abgelehnt – bitte im Browser erlauben.';
+        else if (err?.code === 2) message = 'Standort ist derzeit nicht verfügbar.';
+        else if (err?.code === 3) message = 'Die Standortabfrage hat zu lange gedauert.';
+        setGeo({ status: 'error', latitude: null, longitude: null, message });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }
+
+  function onFile(e, source = 'file') {
     setError('');
+    setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
@@ -1757,13 +1804,16 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () =>
+    reader.onload = () => {
       setFile({
         name: f.name || (pdf ? 'aufmass.pdf' : isBild ? 'bild.jpg' : 'aufmass.jpg'),
         size: f.size,
         dataUrl: String(reader.result),
         isPdf: pdf,
       });
+      // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
+      if (isBild && source === 'camera') requestLocation();
+    };
     reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
     reader.readAsDataURL(f);
   }
@@ -1783,6 +1833,7 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
           note: form.note,
           filename: file.name,
           data_base64: file.dataUrl.split(',')[1] || '',
+          ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
         },
       });
       toast(isBild ? 'Bild wurde hochgeladen.' : 'Aufmaß wurde hochgeladen.');
@@ -1819,14 +1870,23 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
             hidden
             type="file"
             accept={isBild ? 'image/jpeg,image/png,image/webp' : DELIVERY_FILE_ACCEPT}
-            onChange={onFile}
+            onChange={(e) => onFile(e, 'file')}
           />
-          <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onFile} />
+          <input
+            ref={cameraRef}
+            hidden
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => onFile(e, 'camera')}
+          />
         </div>
         <p className="field-hint">
           {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB. „Foto aufnehmen“ öffnet auf dem
           Smartphone direkt die Kamera.
-          {isBild ? ' GPS-Daten (Standort) in der Bilddatei werden automatisch mitgespeichert.' : ''}
+          {isBild
+            ? ' GPS-Daten aus der Bilddatei werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
+            : ''}
         </p>
         {file && (
           <div className="dn-picked">
@@ -1842,10 +1902,45 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
               <span className="cell-sub">
                 {file.isPdf ? 'PDF' : 'Bild'} · {fmtSize(file.size)}
               </span>
-              <button type="button" className="link-btn" onClick={() => setFile(null)} disabled={busy}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setFile(null);
+                  setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
+                }}
+                disabled={busy}
+              >
                 Entfernen
               </button>
             </div>
+          </div>
+        )}
+        {isBild && file && (
+          <div className="dn-geo-pick">
+            {geo.status === 'pending' ? (
+              <span className="dn-geo-status">
+                <LoaderCircle size={14} className="spin" /> Standort wird ermittelt … (bitte Standortfreigabe erlauben)
+              </span>
+            ) : geo.status === 'ok' ? (
+              <span className="dn-geo-status is-ok">
+                <MapPin size={14} /> Standort: {fmtGps(geo)} – wird gespeichert, falls das Foto keine eigenen GPS-Daten
+                enthält.
+              </span>
+            ) : (
+              <span className="dn-geo-status">
+                {geo.status === 'error' ? (
+                  <>
+                    <MapPin size={14} /> {geo.message}
+                  </>
+                ) : (
+                  <>Enthält das Foto keine GPS-Daten, wird der aktuelle Gerätestandort gespeichert, wenn du ihn abfragst.</>
+                )}
+                <button type="button" className="link-btn" onClick={requestLocation} disabled={busy}>
+                  {geo.status === 'error' ? 'Standort erneut abfragen' : 'Standort abfragen'}
+                </button>
+              </span>
+            )}
           </div>
         )}
         <Field label="Bezeichnung" hint="optional">
@@ -1867,8 +1962,18 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
             Abbrechen
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !file}>
-            {busy ? 'Wird hochgeladen …' : isBild ? 'Bild speichern' : 'Aufmaß speichern'}
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || !file || (isBild && geo.status === 'pending')}
+          >
+            {busy
+              ? 'Wird hochgeladen …'
+              : isBild && geo.status === 'pending'
+                ? 'Standort wird ermittelt …'
+                : isBild
+                  ? 'Bild speichern'
+                  : 'Aufmaß speichern'}
           </button>
         </div>
       </form>

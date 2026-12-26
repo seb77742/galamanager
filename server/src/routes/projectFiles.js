@@ -43,6 +43,14 @@ async function readImageGps(buf) {
   }
 }
 
+// Vom Gerät übermittelte Koordinaten (Browser-Standortabfrage) prüfen; ungültig/fehlend → null
+function parseCoordinate(value, min, max) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Number(n.toFixed(6));
+}
+
 // Dateien eines Projekts (optional gefiltert nach kind=bild|aufmass), ohne Dateiinhalt
 router.get('/', async (req, res) => {
   const projectId = Number(req.query.project_id);
@@ -75,8 +83,23 @@ router.post('/', async (req, res) => {
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
   const { buf, mime } = kind === 'bild' ? decodeImageBase64(body.data_base64) : decodeDeliveryNoteFileBase64(body.data_base64);
-  // GPS-Daten (Standort) aus den EXIF-Daten nur bei „Bilder“-Uploads übernehmen
-  const { latitude, longitude } = kind === 'bild' ? await readImageGps(buf) : { latitude: null, longitude: null };
+  // GPS-Daten nur bei „Bilder“-Uploads: zuerst EXIF aus dem Foto, sonst vom Gerät übermittelter Standort
+  // (Browser-Standortabfrage beim Fotografieren/„Standort abfragen“, falls das Foto keine GPS-Daten enthält)
+  let latitude = null;
+  let longitude = null;
+  if (kind === 'bild') {
+    const exif = await readImageGps(buf);
+    latitude = exif.latitude;
+    longitude = exif.longitude;
+    if (latitude === null || longitude === null) {
+      const deviceLat = parseCoordinate(body.latitude, -90, 90);
+      const deviceLon = parseCoordinate(body.longitude, -180, 180);
+      if (deviceLat !== null && deviceLon !== null) {
+        latitude = deviceLat;
+        longitude = deviceLon;
+      }
+    }
+  }
 
   const title = clean(body.title);
   const note = clean(body.note);

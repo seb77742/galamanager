@@ -166,6 +166,14 @@ Die Oberfläche ist durchgängig deutsch.
   `project_files.latitude`/`longitude` (auf 6 Nachkommastellen, nur gültige Werte −90…90 / −180…180; sonst leer). Die
   Koordinaten erscheinen als Standortzeile auf der Bild-Kachel (z. B. „52,120094° N · 9,351578° O“) und in der großen
   Ansicht mit **„Auf Karte anzeigen“** (OpenStreetMap-Link). Bei Aufmaßen werden keine GPS-Daten übernommen.
+- **Standort vom Smartphone abfragen (Fallback ohne EXIF-GPS):** Enthält ein Foto keine GPS-Daten (z. B. weil
+  Smartphone-Kamera oder Browser den Standort nicht in die Datei schreiben), fragt die Oberfläche den **aktuellen
+  Gerätestandort über den Browser** ab (Geolocation API): beim **„Foto aufnehmen“** automatisch, für Datei-Uploads über
+  **„Standort abfragen“** (auch „erneut abfragen“ nach Fehler). Das Backend bevorzugt EXIF-GPS aus dem Foto und nutzt
+  die vom Gerät übermittelten Koordinaten (`latitude`/`longitude` im `POST /project-files`) nur, wenn das Foto keine
+  eigenen GPS-Daten enthält. Voraussetzung: Standortfreigabe im Browser und **sicherer Kontext (HTTPS oder
+  localhost)** – über reines HTTP (z. B. `http://192.168.2.115:8081` auf dem Smartphone) blockieren die Browser die
+  Standortabfrage; dafür ist ein HTTPS-Zugang (Reverse Proxy, `COOKIE_SECURE=true`) nötig.
 - **Aufmaße:** Über **„Aufmaß hinzufügen“** ebenfalls per Datei-Upload oder Kamera-Foto; **zusätzlich sind
   PDF-Dateien erlaubt** (JPG/PNG/WebP/PDF, max. 15 MB, Signaturprüfung). PDF-Aufmaße erscheinen als Kachel mit
   Dokument-Symbol und „PDF“-Badge und werden in einer eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“
@@ -751,7 +759,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
 | `GET /project-files?project_id&kind` | Bilder (`kind=bild`) bzw. Aufmaße (`kind=aufmass`) eines Projekts als Metadaten (ohne Dateiinhalt), inkl. `latitude`/`longitude` (aus EXIF, bei Bildern; sonst `null`); ohne `kind` alle Dateien des Projekts | angemeldet |
-| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64 }` – bei `bild` nur JPG/PNG/WebP (EXIF-GPS wird automatisch als `latitude`/`longitude` übernommen), bei `aufmass` zusätzlich PDF, max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
+| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64, latitude?, longitude? }` – bei `bild` nur JPG/PNG/WebP; GPS: EXIF aus dem Foto hat Vorrang, sonst werden gültige `latitude`/`longitude` (Browser-Standortabfrage) übernommen; bei `aufmass` zusätzlich PDF (ohne GPS), max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
 | `GET /project-files/:id/file` | Datei eines Bilds/Aufmaßes ausliefern (Bild mit seinem MIME-Typ, PDF mit `application/pdf` und `Content-Disposition: inline`) | angemeldet |
 | `DELETE /project-files/:id` | Bild/Aufmaß löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene) |
 | `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |

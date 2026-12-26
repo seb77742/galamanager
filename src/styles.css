@@ -4455,3 +4455,37 @@ button.plan-item:hover {
   color: #0369a1;
   font-weight: 600;
 }
+
+/* ---------- Bilder: Standortabfrage beim Hochladen ---------- */
+
+.dn-geo-pick {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.dn-geo-status {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  line-height: 1.45;
+}
+
+.dn-geo-status svg {
+  flex-shrink: 0;
+  color: #0369a1;
+}
+
+.dn-geo-status.is-ok {
+  color: #0369a1;
+  font-weight: 600;
+}
+
+.dn-geo-status .link-btn {
+  font-size: 12.5px;
+}

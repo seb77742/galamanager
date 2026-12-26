@@ -1,4 +1,6 @@
 // Kalkulation: Kostenarten, Zuschlagssätze und Berechnung der Vorkalkulation (differenzierte Zuschlagskalkulation)
+// Eine Vorkalkulation hat ein Leistungsverzeichnis (Gliederungsebenen + Positionen). Jede LV-Position wird über
+// Kalkulationsbestandteile (Stammdaten bzw. manuelle Kostenart-Zeilen) kalkuliert.
 
 export const KALK_CATEGORIES = [
   { key: 'lohn', label: 'Lohn', surchargeField: 'surcharge_lohn', defaultSurcharge: 80 },
@@ -30,7 +32,6 @@ export const KALK_DOC_LABELS = {
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const round4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
 
-// Zahlen aus der Datenbank (NUMERIC kommt als String) in Number umwandeln
 export function normalizeKalkulation(row) {
   if (!row) return row;
   const out = { ...row, vat_rate: Number(row.vat_rate) || 0 };
@@ -40,7 +41,7 @@ export function normalizeKalkulation(row) {
   return out;
 }
 
-export function normalizeItem(row) {
+export function normalizeComponent(row) {
   return {
     ...row,
     quantity: Number(row.quantity) || 0,
@@ -49,14 +50,18 @@ export function normalizeItem(row) {
 }
 
 /**
- * Differenzierte Zuschlagskalkulation:
- * - Einzelkosten je Position = Menge × Einzelkostenpreis (unit_cost, netto)
- * - Verkaufspreis je Einheit = Einzelkostenpreis × (1 + Zuschlagssatz der Kostenart / 100), auf 4 Stellen gerundet
- * - Netto je Position = Menge × Verkaufspreis je Einheit (auf 2 Stellen gerundet)
- * - Zuschlag = Netto − Einzelkosten (Summe der gerundeten Positionswerte)
- * - Summen je Kostenart, Netto gesamt, USt. und Brutto gesamt
+ * Differenzierte Zuschlagskalkulation auf Basis eines LV (Positionen mit Kalkulationsbestandteilen):
+ * - Bestandteil: Einzelkosten = Menge × Einzelkostenpreis (unit_cost, netto), 2 Stellen
+ *   Verkaufspreis je Einheit = Einzelkostenpreis × (1 + Zuschlagssatz der Kostenart / 100), 4 Stellen
+ *   Verkaufspreis netto = Menge × Verkaufspreis je Einheit, 2 Stellen; Zuschlag = Netto − Einzelkosten
+ * - LV-Position: Einzelkosten/Zuschlag/Netto = Summe ihrer Bestandteile (Mengen gelten für die gesamte Position);
+ *   Gesamtpreis netto (GP) = Netto; kalkulierter Einheitspreis (EP) = Netto / Menge (4 Stellen)
+ * - Kostenart-Summen über alle Bestandteile, daraus Einzelkosten, Zuschläge, Netto gesamt, USt. und Brutto.
+ *
+ * @param {object} kalk Zeile aus kalkulationen (Zuschlagssätze, USt.)
+ * @param {Array} positions LV-Positionen, je Position `components` (Rohzeilen)
  */
-export function calcKalkulation(kalk, items) {
+export function calcKalkulation(kalk, positions) {
   const k = normalizeKalkulation(kalk);
   const catMap = new Map(
     KALK_CATEGORIES.map((c) => [
@@ -73,27 +78,49 @@ export function calcKalkulation(kalk, items) {
     ])
   );
 
-  const lines = (items || []).map((raw) => {
-    const it = normalizeItem(raw);
-    const cat = catMap.get(it.category) || catMap.get('sonstiges');
-    const pct = cat.surcharge_pct;
-    const unitPrice = round4(it.unit_cost * (1 + pct / 100));
-    const baseCost = round2(it.quantity * it.unit_cost);
-    const netPrice = round2(it.quantity * unitPrice);
-    const surchargeAmount = round2(netPrice - baseCost);
-    cat.item_count += 1;
-    cat.base += baseCost;
-    cat.surcharge += surchargeAmount;
-    cat.net += netPrice;
+  const calcPositions = (positions || []).map((rawPos) => {
+    const catAcc = { base: 0, surcharge: 0, net: 0 };
+    const components = (rawPos.components || []).map((rawComp) => {
+      const comp = normalizeComponent(rawComp);
+      const cat = catMap.get(comp.category) || catMap.get('sonstiges');
+      const pct = cat.surcharge_pct;
+      const unitPrice = round4(comp.unit_cost * (1 + pct / 100));
+      const baseCost = round2(comp.quantity * comp.unit_cost);
+      const netPrice = round2(comp.quantity * unitPrice);
+      const surchargeAmount = round2(netPrice - baseCost);
+      cat.item_count += 1;
+      cat.base += baseCost;
+      cat.surcharge += surchargeAmount;
+      cat.net += netPrice;
+      catAcc.base += baseCost;
+      catAcc.surcharge += surchargeAmount;
+      catAcc.net += netPrice;
+      return {
+        ...comp,
+        category_label: cat.label,
+        surcharge_pct: pct,
+        unit_price: unitPrice,
+        base_cost: baseCost,
+        surcharge_amount: surchargeAmount,
+        net_price: netPrice,
+        total_price: netPrice,
+      };
+    });
+    const quantity = Number(rawPos.quantity) || 0;
+    const einzelkosten = round2(catAcc.base);
+    const zuschlag = round2(catAcc.surcharge);
+    const netto = round2(catAcc.net);
     return {
-      ...it,
-      category_label: cat.label,
-      surcharge_pct: pct,
-      unit_price: unitPrice,
-      base_cost: baseCost,
-      surcharge_amount: surchargeAmount,
-      net_price: netPrice,
-      total_price: netPrice,
+      ...rawPos,
+      quantity,
+      components,
+      component_count: components.length,
+      calculated: components.length > 0,
+      einzelkosten,
+      zuschlag,
+      netto,
+      unit_price: quantity > 0 ? round4(netto / quantity) : 0,
+      total_price: netto,
     };
   });
 
@@ -101,16 +128,16 @@ export function calcKalkulation(kalk, items) {
     const cat = catMap.get(c.key);
     return { ...cat, base: round2(cat.base), surcharge: round2(cat.surcharge), net: round2(cat.net) };
   });
-
   const base_total = round2(categories.reduce((sum, c) => sum + c.base, 0));
   const surcharge_total = round2(categories.reduce((sum, c) => sum + c.surcharge, 0));
   const net_total = round2(base_total + surcharge_total);
   const vat_rate = Number(k.vat_rate) || 0;
   const vat_amount = round2((net_total * vat_rate) / 100);
   const gross_total = round2(net_total + vat_amount);
+  const calculated = calcPositions.filter((p) => p.calculated).length;
 
   return {
-    items: lines,
+    positions: calcPositions,
     categories,
     base_total,
     surcharge_total,
@@ -118,5 +145,8 @@ export function calcKalkulation(kalk, items) {
     vat_rate,
     vat_amount,
     gross_total,
+    position_count: calcPositions.length,
+    calculated_position_count: calculated,
+    open_position_count: calcPositions.length - calculated,
   };
 }

@@ -61,14 +61,14 @@ const CLOSING_TEXT = {
     'Bitte überweisen Sie den Gesamtbetrag innerhalb von 14 Tagen ohne Abzug unter Angabe der Rechnungsnummer.',
 };
 
-// Spalten der Positionstabelle (Netto-Verkaufspreise)
+// Spalten der Positionstabelle (LV-Positionen mit Netto-Verkaufspreisen)
 const COLUMNS = [
-  { key: 'pos', label: 'POS.', x: LEFT + 6, w: 22, align: 'left' },
-  { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 32, w: 222, align: 'left' },
-  { key: 'qty', label: 'MENGE', x: LEFT + 258, w: 44, align: 'right' },
-  { key: 'unit', label: 'EINHEIT', x: LEFT + 306, w: 52, align: 'left' },
-  { key: 'ep', label: 'EP NETTO', x: LEFT + 362, w: 58, align: 'right' },
-  { key: 'gp', label: 'GP NETTO', x: LEFT + 426, w: 64, align: 'right' },
+  { key: 'pos', label: 'POS.', x: LEFT + 5, w: 48, align: 'left' },
+  { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 58, w: 192, align: 'left' },
+  { key: 'qty', label: 'MENGE', x: LEFT + 254, w: 42, align: 'right' },
+  { key: 'unit', label: 'EINHEIT', x: LEFT + 300, w: 50, align: 'left' },
+  { key: 'ep', label: 'EP NETTO', x: LEFT + 354, w: 60, align: 'right' },
+  { key: 'gp', label: 'GP NETTO', x: LEFT + 418, w: 72, align: 'right' },
 ];
 
 function drawTableHead(doc, y) {
@@ -170,21 +170,38 @@ export function sendKalkulationPdf(res, { kalkulation, calc, document: docMeta, 
   doc.text(intro, LEFT, y, { width: WIDTH, lineGap: 2 });
   y += introH + 16;
 
-  // Positionstabelle
-  const items = calc?.items || [];
+  // Positionstabelle: LV-Positionen (Kurz-/Langtext, Menge, Einheit, kalkulierter EP/GP netto)
+  const positions = calc?.positions || [];
   y = drawTableHead(doc, y);
-  items.forEach((it, idx) => {
+  positions.forEach((it, idx) => {
+    const mainText = String(it.short_text || it.description || '');
+    const subText =
+      it.short_text && it.description && it.description !== it.short_text ? String(it.description) : '';
     doc.font('Helvetica').fontSize(9.5);
-    const descH = doc.heightOfString(String(it.description || ''), { width: COLUMNS[1].w, lineGap: 1 });
-    const rowH = Math.max(22, Math.ceil(descH) + 10);
+    const mainH = doc.heightOfString(mainText || ' ', { width: COLUMNS[1].w, lineGap: 1 });
+    let subH = 0;
+    if (subText) {
+      doc.font('Helvetica').fontSize(8.5);
+      subH = doc.heightOfString(subText, { width: COLUMNS[1].w, lineGap: 1 }) + 1;
+    }
+    const rowH = Math.max(22, Math.ceil(mainH + subH) + 10);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage();
       y = 60;
       y = drawTableHead(doc, y);
     }
-    doc.fillColor(INK).font('Helvetica').fontSize(9.5);
-    doc.text(String(idx + 1), COLUMNS[0].x, y + 6, { width: COLUMNS[0].w, lineBreak: false });
-    doc.text(String(it.description || ''), COLUMNS[1].x, y + 5, { width: COLUMNS[1].w, lineGap: 1 });
+    doc.fillColor(INK).font('Helvetica').fontSize(8.5);
+    doc.text(String(it.position_no || idx + 1), COLUMNS[0].x, y + 6, {
+      width: COLUMNS[0].w,
+      lineBreak: false,
+    });
+    doc.font('Helvetica').fontSize(9.5);
+    doc.text(mainText, COLUMNS[1].x, y + 5, { width: COLUMNS[1].w, lineGap: 1 });
+    if (subText) {
+      doc.fillColor(MUTED).font('Helvetica').fontSize(8.5);
+      doc.text(subText, COLUMNS[1].x, y + 5 + mainH + 1, { width: COLUMNS[1].w, lineGap: 1 });
+      doc.fillColor(INK).font('Helvetica').fontSize(9.5);
+    }
     doc.text(fmtQty(it.quantity), COLUMNS[2].x, y + 6, { width: COLUMNS[2].w, align: 'right', lineBreak: false });
     doc.text(String(it.unit || ''), COLUMNS[3].x, y + 6, { width: COLUMNS[3].w, lineBreak: false });
     doc.text(fmtEuroUnit(it.unit_price), COLUMNS[4].x, y + 6, { width: COLUMNS[4].w, align: 'right', lineBreak: false });

@@ -5085,3 +5085,147 @@ button.plan-item:hover {
     align-items: flex-start;
   }
 }
+
+/* ---------- Kalkulation: LV im Kalkulationsbereich & Positionskalkulation ---------- */
+
+.kalk-lv-meta {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.kalk-lv-meta strong {
+  color: var(--brand-800);
+}
+
+.kalk-open-hint {
+  margin: 10px 0 0;
+  color: #92400e;
+}
+
+.kalk-lv-table th,
+.kalk-lv-table td {
+  padding: 8px 7px;
+  vertical-align: top;
+}
+
+.kalk-lv-table .row-actions {
+  flex-wrap: nowrap;
+}
+
+.kalk-calc-btn {
+  white-space: nowrap;
+}
+
+.kalk-pos-head {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kalk-pos-desc {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: pre-line;
+}
+
+.kalk-pos-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.kalk-pos-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kalk-pos-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.kalk-pos-stats span:first-child {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kalk-pos-stats strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.kalk-pos-stats .cell-sub {
+  font-size: 10.5px;
+  white-space: normal;
+}
+
+.kalk-comp-section {
+  margin-bottom: 16px;
+}
+
+.kalk-comp-section h4,
+.kalk-comp-form h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kalk-comp-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.kalk-comp-table th,
+.kalk-comp-table td {
+  padding: 8px 6px;
+}
+
+.kalk-comp-form {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kalk-comp-form .field-hint {
+  margin: -2px 0 10px;
+}
+
+.kalk-comp-actions {
+  margin-top: 12px;
+  padding-top: 0;
+}
+
+.kalk-comp-close {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 700px) {
+  .kalk-pos-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

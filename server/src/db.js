@@ -450,21 +450,57 @@ CREATE TABLE IF NOT EXISTS kalkulationen (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalkulationen_project ON kalkulationen(project_id);
+-- Nachrüstung: GAEB-Kopfdaten der Kalkulation (Bieter/Auftragnehmer, Vergabenummer, Phase, Währung)
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS bidder TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_number TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS phase TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'EUR';
 
--- Positionen einer Vorkalkulation (Kostenart, Stammdaten-Bezug, Menge/Einheit, Einzelkosten je Einheit)
-CREATE TABLE IF NOT EXISTS kalkulation_items (
+-- Leistungsverzeichnis der Vorkalkulation: Gliederungsebenen (Los / Titel / Untertitel) als Baum
+CREATE TABLE IF NOT EXISTS kalkulation_titles (
   id SERIAL PRIMARY KEY,
   kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES kalkulation_titles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'titel' CHECK (kind IN ('los','titel','untertitel')),
+  title_no TEXT,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_titles_kalk ON kalkulation_titles(kalkulation_id);
+CREATE INDEX IF NOT EXISTS idx_kalk_titles_parent ON kalkulation_titles(parent_id);
+
+-- LV-Positionen der Vorkalkulation (aus GAEB-Import oder manuell); Preise werden über Bestandteile kalkuliert
+CREATE TABLE IF NOT EXISTS kalkulation_positions (
+  id SERIAL PRIMARY KEY,
+  kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  title_id INTEGER NOT NULL REFERENCES kalkulation_titles(id) ON DELETE CASCADE,
+  position_no TEXT,
+  short_text TEXT,
+  description TEXT NOT NULL,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  position_type TEXT NOT NULL DEFAULT 'normal',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_positions_kalk ON kalkulation_positions(kalkulation_id);
+CREATE INDEX IF NOT EXISTS idx_kalk_positions_title ON kalkulation_positions(title_id);
+
+-- Kalkulationsbestandteile je LV-Position: Stammdaten/Kostenart mit Menge (gesamt für die Position) und Einzelkosten
+CREATE TABLE IF NOT EXISTS kalkulation_components (
+  id SERIAL PRIMARY KEY,
+  position_id INTEGER NOT NULL REFERENCES kalkulation_positions(id) ON DELETE CASCADE,
   category TEXT NOT NULL CHECK (category IN ('lohn','material','geraet','pflanze','fremdunternehmer','sonstiges')),
   stammdaten_id INTEGER REFERENCES kalkulation_stammdaten(id) ON DELETE SET NULL,
   description TEXT NOT NULL,
-  quantity NUMERIC(12,2) NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   unit TEXT NOT NULL DEFAULT '',
   unit_cost NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_kalkulation_items_kalk ON kalkulation_items(kalkulation_id);
+CREATE INDEX IF NOT EXISTS idx_kalk_components_pos ON kalkulation_components(position_id);
 
 -- Ausgegebene PDF-Dokumente je Vorkalkulation (Nummer und Datum bleiben stabil) + Nummernkreise
 CREATE TABLE IF NOT EXISTS kalkulation_documents (
@@ -834,10 +870,65 @@ async function seedKalkulationStammdaten(client) {
   console.log('Kalkulations-Stammdaten wurden angelegt.');
 }
 
+// Frühere flache Kalkulationspositionen (kalkulation_items) in das LV der Vorkalkulation übernehmen
+// (je Position ein Bestandteil mit denselben Mengen/Preisen). Die alte Tabelle bleibt leer zurück.
+async function migrateLegacyKalkulationItems(client) {
+  const legacy = (await client.query("SELECT to_regclass('public.kalkulation_items') AS t")).rows[0]?.t;
+  if (!legacy) return;
+  const oldRows = (await client.query('SELECT * FROM kalkulation_items ORDER BY kalkulation_id, sort_order, id')).rows;
+  if (oldRows.length === 0) return;
+  const groups = new Map();
+  for (const r of oldRows) {
+    if (!groups.has(r.kalkulation_id)) groups.set(r.kalkulation_id, []);
+    groups.get(r.kalkulation_id).push(r);
+  }
+  await client.query('BEGIN');
+  try {
+    for (const [kalkId, items] of groups) {
+      const hasNew = await client.query('SELECT 1 FROM kalkulation_positions WHERE kalkulation_id = $1 LIMIT 1', [
+        kalkId,
+      ]);
+      const kalkExists = await client.query('SELECT 1 FROM kalkulationen WHERE id = $1', [kalkId]);
+      if (hasNew.rowCount > 0 || kalkExists.rowCount === 0) continue;
+      const titleRes = await client.query(
+        `INSERT INTO kalkulation_titles (kalkulation_id, parent_id, kind, title_no, name, sort_order)
+         VALUES ($1, NULL, 'los', '01', 'Leistungsverzeichnis', 1) RETURNING id`,
+        [kalkId]
+      );
+      const titleId = titleRes.rows[0].id;
+      let order = 0;
+      for (const it of items) {
+        order += 1;
+        const posRes = await client.query(
+          `INSERT INTO kalkulation_positions (
+             kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'normal',$8) RETURNING id`,
+          [kalkId, titleId, String(order).padStart(4, '0'), it.description, it.description, it.quantity, it.unit, order]
+        );
+        await client.query(
+          `INSERT INTO kalkulation_components (
+             position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,1)`,
+          [posRes.rows[0].id, it.category, it.stammdaten_id, it.description, it.quantity, it.unit, it.unit_cost]
+        );
+      }
+    }
+    await client.query('DELETE FROM kalkulation_items WHERE kalkulation_id = ANY($1::int[])', [
+      [...groups.keys()],
+    ]);
+    await client.query('COMMIT');
+    console.log('Alte Kalkulationspositionen in die LV-Struktur übernommen.');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  }
+}
+
 export async function initDb() {
   const client = await pool.connect();
   try {
     await client.query(SCHEMA);
+    await migrateLegacyKalkulationItems(client);
     const { rows } = await client.query('SELECT COUNT(*) AS c FROM users');
     if (rows[0].c === 0) {
       await client.query('BEGIN');

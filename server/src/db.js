@@ -363,11 +363,11 @@ CREATE TABLE IF NOT EXISTS bautagebuch (
 );
 CREATE INDEX IF NOT EXISTS idx_bautagebuch_project_date ON bautagebuch(project_id, date);
 
--- Projektdateien: Bilder („Bilder“) und Aufmaße („Aufmaße“, Bilder oder PDFs) je Projekt
+-- Projektdateien: Bilder („Bilder“), Aufmaße („Aufmaße“, Bilder oder PDFs) und Pläne/Dateien („Pläne und Dateien“) je Projekt
 CREATE TABLE IF NOT EXISTS project_files (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('bild', 'aufmass')),
+  kind TEXT NOT NULL CHECK (kind IN ('bild', 'aufmass', 'plan')),
   title TEXT,
   note TEXT,
   filename TEXT NOT NULL,
@@ -376,6 +376,7 @@ CREATE TABLE IF NOT EXISTS project_files (
   data BYTEA NOT NULL,
   latitude DOUBLE PRECISION,
   longitude DOUBLE PRECISION,
+  visible_to_employees BOOLEAN NOT NULL DEFAULT TRUE,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -383,6 +384,10 @@ CREATE INDEX IF NOT EXISTS idx_project_files_project_kind ON project_files(proje
 -- Nachrüstung: GPS-Koordinaten aus den EXIF-Daten aufgenommener Bilder (nur „Bilder“)
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+-- Nachrüstung: „Pläne und Dateien“ (kind = 'plan') und Freigabe je Datei für Mitarbeiter
+ALTER TABLE project_files DROP CONSTRAINT IF EXISTS project_files_kind_check;
+ALTER TABLE project_files ADD CONSTRAINT project_files_kind_check CHECK (kind IN ('bild', 'aufmass', 'plan'));
+ALTER TABLE project_files ADD COLUMN IF NOT EXISTS visible_to_employees BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Bautagebuch-Prüfung/Genehmigung je Tag (Bauleiter/Admin); kein Eintrag = noch ungeprüft (offen)
 CREATE TABLE IF NOT EXISTS bautagebuch_reviews (

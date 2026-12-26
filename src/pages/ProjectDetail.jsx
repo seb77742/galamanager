@@ -23,6 +23,9 @@ import {
   ChevronDown,
   Image as ImageIcon,
   Ruler,
+  FolderOpen,
+  Eye,
+  EyeOff,
   Check,
   X,
   RotateCcw,
@@ -145,13 +148,38 @@ const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const DELIVERY_FILE_TYPES = [...PHOTO_TYPES, 'application/pdf'];
 const DELIVERY_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,.pdf';
+// „Pläne und Dateien“: PDF, Bilder sowie Word/Excel/PowerPoint und DWG
+const PLAN_FILE_TYPES = [
+  ...DELIVERY_FILE_TYPES,
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'image/vnd.dwg',
+];
+const PLAN_FILE_ACCEPT =
+  'image/jpeg,image/png,image/webp,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.dwg';
+const PLAN_FILE_EXT_RE = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|dwg)$/i;
+const PLAN_IMAGE_EXT_RE = /\.(jpe?g|png|webp)$/i;
 
 function isPdfFile(name, type) {
   return type === 'application/pdf' || /\.pdf$/i.test(String(name || ''));
 }
 
 function isPdfNote(note) {
-  return note?.mime_type === 'application/pdf' || /\.pdf$/i.test(String(note?.filename || ''));
+  if (note?.mime_type) return note.mime_type === 'application/pdf';
+  return /\.pdf$/i.test(String(note?.filename || ''));
+}
+
+function fileKindNoun(kind) {
+  return kind === 'bild' ? 'Bild' : kind === 'aufmass' ? 'Aufmaß' : 'Datei';
+}
+
+function fileExtLabel(name) {
+  const m = String(name || '').match(/\.([a-z0-9]+)$/i);
+  return m ? m[1].toUpperCase() : '';
 }
 
 // GPS-Koordinaten eines Bildes als lesbarer Text (z. B. „52,120094° N · 9,351578° O“); null wenn keine vorhanden
@@ -1730,10 +1758,11 @@ function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
 function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
   const toast = useToast();
   const isBild = kind === 'bild';
-  const noun = isBild ? 'Bild' : 'Aufmaß';
+  const isPlan = kind === 'plan';
+  const noun = fileKindNoun(kind);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
-  const [form, setForm] = useState({ title: '', note: '' });
+  const [form, setForm] = useState({ title: '', note: '', visibleToEmployees: true });
   const [file, setFile] = useState(null);
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState('');
@@ -1789,10 +1818,15 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    const pdf = !isBild && isPdfFile(f.name, f.type);
+    const pdf = isBild ? false : isPlan ? f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '') : isPdfFile(f.name, f.type);
     if (isBild) {
       if (f.type && !PHOTO_TYPES.includes(f.type)) {
         setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
+        return;
+      }
+    } else if (isPlan) {
+      if (!PLAN_FILE_EXT_RE.test(f.name || '') && !PLAN_FILE_TYPES.includes(f.type)) {
+        setError('Bitte eine PDF-, Bild-, Word-, Excel-, PowerPoint- oder DWG-Datei wählen.');
         return;
       }
     } else if (f.type && !DELIVERY_FILE_TYPES.includes(f.type)) {
@@ -1803,6 +1837,7 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
       setError('Die Datei ist zu groß (max. 15 MB). Bitte eine kleinere Datei wählen.');
       return;
     }
+    const isImage = !pdf && (!isPlan || PHOTO_TYPES.includes(f.type) || PLAN_IMAGE_EXT_RE.test(f.name || ''));
     const reader = new FileReader();
     reader.onload = () => {
       setFile({
@@ -1810,6 +1845,7 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
         size: f.size,
         dataUrl: String(reader.result),
         isPdf: pdf,
+        isImage,
       });
       // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
       if (isBild && source === 'camera') requestLocation();
@@ -1821,7 +1857,15 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!file) return setError(isBild ? 'Bitte ein Bild auswählen oder aufnehmen.' : 'Bitte ein Bild oder eine PDF-Datei auswählen.');
+    if (!file) {
+      return setError(
+        isBild
+          ? 'Bitte ein Bild auswählen oder aufnehmen.'
+          : isPlan
+            ? 'Bitte eine Datei auswählen.'
+            : 'Bitte ein Bild oder eine PDF-Datei auswählen.'
+      );
+    }
     setBusy(true);
     try {
       await api('/project-files', {
@@ -1834,9 +1878,10 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
           filename: file.name,
           data_base64: file.dataUrl.split(',')[1] || '',
           ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
+          ...(isPlan ? { visible_to_employees: form.visibleToEmployees } : {}),
         },
       });
-      toast(isBild ? 'Bild wurde hochgeladen.' : 'Aufmaß wurde hochgeladen.');
+      toast(`${noun} wurde hochgeladen.`);
       onSaved();
       onClose();
     } catch (err) {
@@ -1848,11 +1893,13 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
 
   return (
     <Modal
-      title={isBild ? 'Bild hinzufügen' : 'Aufmaß hinzufügen'}
+      title={isBild ? 'Bild hinzufügen' : isPlan ? 'Datei hinzufügen' : 'Aufmaß hinzufügen'}
       subtitle={
         isBild
           ? 'Bild hochladen oder mit dem Smartphone direkt fotografieren'
-          : 'Bild oder PDF des Aufmaßes hochladen, mit dem Smartphone fotografieren oder PDF hinzufügen'
+          : isPlan
+            ? 'Plan oder Dokument hochladen und festlegen, ob Mitarbeiter es einsehen dürfen'
+            : 'Bild oder PDF des Aufmaßes hochladen, mit dem Smartphone fotografieren oder PDF hinzufügen'
       }
       onClose={busy ? undefined : onClose}
       size="md"
@@ -1862,45 +1909,62 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
           <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
             <Upload size={16} /> Datei auswählen
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
-            <Camera size={16} /> Foto aufnehmen
-          </button>
+          {!isPlan && (
+            <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
+              <Camera size={16} /> Foto aufnehmen
+            </button>
+          )}
           <input
             ref={fileRef}
             hidden
             type="file"
-            accept={isBild ? 'image/jpeg,image/png,image/webp' : DELIVERY_FILE_ACCEPT}
+            accept={isBild ? 'image/jpeg,image/png,image/webp' : isPlan ? PLAN_FILE_ACCEPT : DELIVERY_FILE_ACCEPT}
             onChange={(e) => onFile(e, 'file')}
           />
-          <input
-            ref={cameraRef}
-            hidden
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => onFile(e, 'camera')}
-          />
+          {!isPlan && (
+            <input
+              ref={cameraRef}
+              hidden
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => onFile(e, 'camera')}
+            />
+          )}
         </div>
         <p className="field-hint">
-          {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB. „Foto aufnehmen“ öffnet auf dem
-          Smartphone direkt die Kamera.
-          {isBild
-            ? ' GPS-Daten aus der Bilddatei werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
-            : ''}
+          {isPlan ? (
+            'PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB. Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Datei für Mitarbeiter freigegeben ist.'
+          ) : (
+            <>
+              {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB. „Foto aufnehmen“ öffnet auf dem
+              Smartphone direkt die Kamera.
+              {isBild
+                ? ' GPS-Daten aus der Bilddatei werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
+                : ''}
+            </>
+          )}
         </p>
         {file && (
           <div className="dn-picked">
-            {file.isPdf ? (
+            {file.isImage ? (
+              <img src={file.dataUrl} alt={`Vorschau ${noun}`} />
+            ) : (
               <span className="dn-picked-doc" aria-hidden="true">
                 <FileText size={36} />
               </span>
-            ) : (
-              <img src={file.dataUrl} alt={`Vorschau ${noun}`} />
             )}
             <div className="dn-picked-info">
               <strong>{file.name}</strong>
               <span className="cell-sub">
-                {file.isPdf ? 'PDF' : 'Bild'} · {fmtSize(file.size)}
+                {file.isPdf
+                  ? 'PDF'
+                  : file.isImage
+                    ? 'Bild'
+                    : fileExtLabel(file.name)
+                      ? `${fileExtLabel(file.name)}-Datei`
+                      : 'Dokument'}{' '}
+                · {fmtSize(file.size)}
               </span>
               <button
                 type="button"
@@ -1947,16 +2011,39 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
           <input
             value={form.title}
             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-            placeholder={isBild ? 'z. B. Baustelle vor Beginn' : 'z. B. Aufmaß Pflasterfläche Hof'}
+            placeholder={
+              isBild
+                ? 'z. B. Baustelle vor Beginn'
+                : isPlan
+                  ? 'z. B. Pflasterplan Hof'
+                  : 'z. B. Aufmaß Pflasterfläche Hof'
+            }
           />
         </Field>
         <Field label="Notiz" hint="optional">
           <input
             value={form.note}
             onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
-            placeholder="z. B. Bereich Zugang, 26.12."
+            placeholder={isPlan ? 'z. B. Version 2, 26.12.' : 'z. B. Bereich Zugang, 26.12.'}
           />
         </Field>
+        {isPlan && (
+          <label className="dn-check">
+            <input
+              type="checkbox"
+              checked={form.visibleToEmployees}
+              onChange={(e) => setForm((f) => ({ ...f, visibleToEmployees: e.target.checked }))}
+              disabled={busy}
+            />
+            <span className="dn-check-text">
+              <strong>Für Mitarbeiter sichtbar</strong>
+              <span className="cell-sub">
+                Ohne Häkchen ist die Datei nur für Admin und Bauleiter sichtbar – Mitarbeiter sehen sie weder in der
+                Liste noch über den Direktlink.
+              </span>
+            </span>
+          </label>
+        )}
         {error && <div className="alert alert-error">{error}</div>}
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
@@ -1973,7 +2060,9 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
                 ? 'Standort wird ermittelt …'
                 : isBild
                   ? 'Bild speichern'
-                  : 'Aufmaß speichern'}
+                  : isPlan
+                    ? 'Datei speichern'
+                    : 'Aufmaß speichern'}
           </button>
         </div>
       </form>
@@ -1981,33 +2070,90 @@ function ProjectFileUploadModal({ projectId, kind, onClose, onSaved }) {
   );
 }
 
-function ProjectFileViewer({ file, canDelete, onClose, onDelete }) {
+function ProjectFileViewer({
+  file,
+  canDelete,
+  canManage,
+  onClose,
+  onDelete,
+  onToggleVisibility,
+  visibilityBusy,
+  visibilityError,
+}) {
+  const plan = file.kind === 'plan';
   const pdf = isPdfNote(file);
+  const image = !pdf && (file.mime_type ? PHOTO_TYPES.includes(file.mime_type) : !plan);
   const fileUrl = `/api/project-files/${file.id}/file`;
-  const noun = file.kind === 'bild' ? 'Bild' : 'Aufmaß';
+  const noun = fileKindNoun(file.kind);
+  const ext = fileExtLabel(file.filename);
   return (
     <Modal
       title={file.title || file.filename || noun}
       subtitle={`${file.filename} · ${fmtSize(file.size_bytes)} · ${file.created_by_name || '–'} · ${fmtDateTime(file.created_at)}`}
       onClose={onClose}
-      size={pdf ? 'xl' : 'lg'}
+      size={pdf ? 'xl' : !image && plan ? 'md' : 'lg'}
     >
       {pdf ? (
         <div className="dn-viewer dn-viewer-pdf-wrap">
           <iframe className="dn-viewer-pdf" src={fileUrl} title={file.title || file.filename || `${noun} (PDF)`} />
         </div>
-      ) : (
+      ) : image ? (
         <div className="dn-viewer">
           <img src={fileUrl} alt={file.title || file.filename || noun} />
         </div>
+      ) : (
+        <div className="dn-viewer dn-viewer-file">
+          <span className="dn-viewer-file-icon" aria-hidden="true">
+            <FileText size={48} />
+          </span>
+          <strong>{file.filename}</strong>
+          <span className="cell-sub">
+            {ext ? `${ext}-Datei` : 'Dokument'} · {fmtSize(file.size_bytes)} · Vorschau im Browser nicht möglich – bitte
+            herunterladen.
+          </span>
+        </div>
       )}
-      {pdf && (
+      {pdf ? (
         <div className="dn-viewer-pdf-actions">
           <a className="btn btn-sm btn-ghost" href={fileUrl} target="_blank" rel="noreferrer">
             <FileText size={14} /> PDF in neuem Tab öffnen
           </a>
         </div>
+      ) : !image && plan ? (
+        <div className="dn-viewer-pdf-actions">
+          <a className="btn btn-sm btn-ghost" href={fileUrl} download={file.filename}>
+            <Download size={14} /> Datei herunterladen
+          </a>
+        </div>
+      ) : null}
+      {plan && (
+        <div className="dn-geo dn-vis-box">
+          <span className={`dn-vis ${file.visible_to_employees ? 'is-visible' : 'is-hidden'}`}>
+            {file.visible_to_employees ? <Eye size={14} /> : <EyeOff size={14} />}
+            {file.visible_to_employees
+              ? 'Für Mitarbeiter sichtbar'
+              : 'Nicht für Mitarbeiter sichtbar (nur Admin & Bauleiter)'}
+          </span>
+          {canManage && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => onToggleVisibility(file)}
+              disabled={visibilityBusy}
+            >
+              {visibilityBusy ? (
+                <LoaderCircle size={14} className="spin" />
+              ) : file.visible_to_employees ? (
+                <EyeOff size={14} />
+              ) : (
+                <Eye size={14} />
+              )}
+              {file.visible_to_employees ? 'Für Mitarbeiter ausblenden' : 'Für Mitarbeiter freigeben'}
+            </button>
+          )}
+        </div>
       )}
+      {visibilityError && <div className="alert alert-error dn-alert-gap">{visibilityError}</div>}
       {fmtGps(file) && (
         <div className="dn-geo">
           <span className="dn-geo-text">
@@ -2436,6 +2582,8 @@ export default function ProjectDetail() {
   const [deletingFile, setDeletingFile] = useState(null);
   const [fileDeleteBusy, setFileDeleteBusy] = useState(false);
   const [fileDeleteError, setFileDeleteError] = useState('');
+  const [fileVisBusy, setFileVisBusy] = useState(false);
+  const [fileVisError, setFileVisError] = useState('');
   const [deviceModal, setDeviceModal] = useState(null);
   const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -2538,13 +2686,36 @@ export default function ProjectDetail() {
     setFileDeleteError('');
     try {
       await api(`/project-files/${deletingFile.id}`, { method: 'DELETE' });
-      toast(deletingFile.kind === 'bild' ? 'Bild wurde gelöscht.' : 'Aufmaß wurde gelöscht.');
+      toast(`${fileKindNoun(deletingFile.kind)} wurde gelöscht.`);
       setDeletingFile(null);
       reload();
     } catch (err) {
       setFileDeleteError(err.message);
     } finally {
       setFileDeleteBusy(false);
+    }
+  }
+
+  // Freigabe einer „Pläne und Dateien“-Datei für Mitarbeiter umschalten (nur Admin/Bauleiter)
+  async function toggleFileVisibility(f) {
+    setFileVisBusy(true);
+    setFileVisError('');
+    try {
+      const res = await api(`/project-files/${f.id}/visibility`, {
+        method: 'PATCH',
+        body: { visible_to_employees: !f.visible_to_employees },
+      });
+      setFileViewer((prev) => (prev && prev.id === f.id ? res.file : prev));
+      toast(
+        res.file.visible_to_employees
+          ? 'Datei ist jetzt für Mitarbeiter sichtbar.'
+          : 'Datei ist für Mitarbeiter ausgeblendet.'
+      );
+      reload();
+    } catch (err) {
+      setFileVisError(err.message);
+    } finally {
+      setFileVisBusy(false);
     }
   }
 
@@ -2703,6 +2874,8 @@ export default function ProjectDetail() {
   const rapportDeviceDates = new Set(projectDevices.filter((d) => d.rapport).map((d) => d.booked_on));
   const projectImages = projectFiles.filter((f) => f.kind === 'bild');
   const projectMeasurements = projectFiles.filter((f) => f.kind === 'aufmass');
+  const projectPlans = projectFiles.filter((f) => f.kind === 'plan');
+  const planVisibleCount = projectPlans.filter((f) => f.visible_to_employees).length;
 
   return (
     <div className="page project-detail">
@@ -3314,6 +3487,93 @@ export default function ProjectDetail() {
       </CollapsibleCard>
 
       <CollapsibleCard
+        section="plaene"
+        icon={<FolderOpen size={18} />}
+        title="Pläne und Dateien"
+        summary={
+          <>
+            {projectPlans.length} {projectPlans.length === 1 ? 'Datei' : 'Dateien'}
+            {canPlan ? ` · ${planVisibleCount} für Mitarbeiter sichtbar` : ' für Mitarbeiter freigegeben'}
+          </>
+        }
+        actions={
+          canPlan ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFileUpload({ kind: 'plan' })}>
+              <Plus size={15} /> Datei hinzufügen
+            </button>
+          ) : null
+        }
+      >
+        {projectPlans.length === 0 ? (
+          canPlan ? (
+            <EmptyState
+              icon={FolderOpen}
+              title="Noch keine Pläne und Dateien"
+              text="Lade Pläne, Zeichnungen oder Dokumente hoch und lege fest, welche Dateien Mitarbeiter einsehen dürfen."
+              action={
+                <button type="button" className="btn btn-primary" onClick={() => setFileUpload({ kind: 'plan' })}>
+                  <Upload size={16} /> Datei hinzufügen
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={FolderOpen}
+              title="Keine Dateien freigegeben"
+              text="Für dieses Projekt wurden noch keine Pläne oder Dateien für Mitarbeiter freigegeben."
+            />
+          )
+        ) : (
+          <div className="dn-grid">
+            {projectPlans.map((f) => {
+              const pdf = isPdfNote(f);
+              const image = !pdf && PHOTO_TYPES.includes(String(f.mime_type || ''));
+              const ext = fileExtLabel(f.filename);
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="dn-tile"
+                  onClick={() => {
+                    setFileVisError('');
+                    setFileViewer(f);
+                  }}
+                  title={image ? 'Bild ansehen' : pdf ? 'PDF ansehen' : 'Datei ansehen'}
+                >
+                  {image ? (
+                    <span className="dn-thumb">
+                      <img src={`/api/project-files/${f.id}/file`} alt={f.title || f.filename} loading="lazy" />
+                    </span>
+                  ) : (
+                    <span className="dn-thumb dn-thumb-doc dn-thumb-pdf">
+                      <FileText size={42} />
+                      <span className="dn-thumb-tag">{pdf ? 'PDF' : ext || 'DATEI'}</span>
+                    </span>
+                  )}
+                  <span className="dn-tile-body">
+                    <strong>{f.title || f.filename}</strong>
+                    <span className="cell-sub">
+                      {pdf ? 'PDF' : image ? 'Bild' : ext ? `${ext}-Datei` : 'Dokument'} · {fmtSize(f.size_bytes)}
+                    </span>
+                    <span className="cell-sub">
+                      {fmtDateTime(f.created_at)}
+                      {f.created_by_name ? ` · ${f.created_by_name}` : ''}
+                    </span>
+                    {canPlan && (
+                      <span className={`dn-vis ${f.visible_to_employees ? 'is-visible' : 'is-hidden'}`}>
+                        {f.visible_to_employees ? <Eye size={12} /> : <EyeOff size={12} />}
+                        {f.visible_to_employees ? 'Für Mitarbeiter sichtbar' : 'Nur Admin & Bauleiter'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </CollapsibleCard>
+
+      <CollapsibleCard
         section="lv"
         icon={<ListChecks size={18} />}
         title="Leistungsverzeichnis"
@@ -3643,19 +3903,27 @@ export default function ProjectDetail() {
         <ProjectFileViewer
           file={fileViewer}
           canDelete={canDeleteProjectFile(fileViewer)}
-          onClose={() => setFileViewer(null)}
+          canManage={canPlan}
+          onClose={() => {
+            setFileViewer(null);
+            setFileVisError('');
+          }}
           onDelete={(f) => {
             setFileDeleteError('');
             setDeletingFile(f);
             setFileViewer(null);
+            setFileVisError('');
           }}
+          onToggleVisibility={toggleFileVisibility}
+          visibilityBusy={fileVisBusy}
+          visibilityError={fileVisError}
         />
       )}
 
       {deletingFile && (
         <ConfirmDialog
-          title={deletingFile.kind === 'bild' ? 'Bild löschen?' : 'Aufmaß löschen?'}
-          confirmLabel={deletingFile.kind === 'bild' ? 'Bild löschen' : 'Aufmaß löschen'}
+          title={`${fileKindNoun(deletingFile.kind)} löschen?`}
+          confirmLabel={`${fileKindNoun(deletingFile.kind)} löschen`}
           busy={fileDeleteBusy}
           error={fileDeleteError}
           onCancel={() => setDeletingFile(null)}

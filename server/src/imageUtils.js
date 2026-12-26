@@ -59,3 +59,56 @@ export function decodeDeliveryNoteFileBase64(raw) {
   }
   return { buf, mime };
 }
+
+// Office-Dokumente: Art wird über die Dateiendung bestimmt, die Dateisignatur (ZIP bzw. OLE) wird geprüft
+const ZIP_DOC_MIMES = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+const OLE_DOC_MIMES = {
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
+};
+
+/**
+ * Dekodiert eine Datei für „Pläne und Dateien“ aus Base64: PDF, Bild (JPG/PNG/WebP),
+ * Word/Excel/PowerPoint (DOC/DOCX/XLS/XLSX/PPT/PPTX) oder DWG, max. 15 MB.
+ * @returns {{ buf: Buffer, mime: string }}
+ */
+export function decodeProjectDocumentBase64(raw, filename) {
+  const buf = decodeBase64Buffer(raw);
+  if (buf === null) throw new HttpError(400, 'Bitte eine Datei auswählen.');
+  if (!buf || buf.length === 0) throw new HttpError(400, 'Die Datei konnte nicht gelesen werden.');
+  if (buf.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'Die Datei ist zu groß (max. 15 MB).');
+
+  const ext = (String(filename || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  let mime = detectImageMime(buf) || detectPdfMime(buf);
+  if (!mime) {
+    const isZip = buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+    const isOle =
+      buf.length > 8 &&
+      buf[0] === 0xd0 &&
+      buf[1] === 0xcf &&
+      buf[2] === 0x11 &&
+      buf[3] === 0xe0 &&
+      buf[4] === 0xa1 &&
+      buf[5] === 0xb1 &&
+      buf[6] === 0x1a &&
+      buf[7] === 0xe1;
+    if (isZip && ZIP_DOC_MIMES[ext]) mime = ZIP_DOC_MIMES[ext];
+    else if (isOle && OLE_DOC_MIMES[ext]) mime = OLE_DOC_MIMES[ext];
+    else if (ext === 'dwg' && buf.length > 6 && buf.subarray(0, 4).toString('ascii').startsWith('AC10')) {
+      mime = 'image/vnd.dwg';
+    }
+  }
+  if (!mime) {
+    throw new HttpError(
+      400,
+      'Nur PDF, Bilder (JPG, PNG, WebP), Word-, Excel-, PowerPoint-Dateien oder DWG werden unterstützt.'
+    );
+  }
+  return { buf, mime };
+}

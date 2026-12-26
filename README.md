@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Bilder** (Bilder der Baustelle hochladen oder mit dem Smartphone direkt fotografieren, ansehen, löschen) und **Aufmaße** (Aufmaße als Bild hochladen bzw. fotografieren oder zusätzlich als PDF hochladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (für alle Rollen sichtbar, Mitarbeiter sehen die Zeiten ihrer Kollegen im Projekt), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder oder PDF-Dateien hochladen, Bilder auch mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Bilder** (Bilder der Baustelle hochladen oder mit dem Smartphone direkt fotografieren, ansehen, löschen) und **Aufmaße** (Aufmaße als Bild hochladen bzw. fotografieren oder zusätzlich als PDF hochladen, ansehen, löschen), **Pläne und Dateien** (Dokumentenupload für PDF, Bilder, Word, Excel, PowerPoint und DWG; je Datei einstellbar, ob Mitarbeiter sie einsehen dürfen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche sind einklappbar** (Pfeil im Kartenkopf; der Zustand bleibt je Bereich im Browser gespeichert) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -52,6 +52,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Bilder & Aufmaße hochladen / ansehen (Bilder fotografieren, Aufmaße auch als PDF) | ✔ | ✔ | ✔ |
 | Bilder & Aufmaße löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
+| Pläne und Dateien hochladen / Freigabe für Mitarbeiter festlegen / löschen | ✔ | ✔ | – |
+| Pläne und Dateien ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur freigegebene) |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Einsätze planen / ändern / löschen | ✔ | ✔ | – |
 | Zeiteinträge ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
@@ -181,10 +183,29 @@ Die Oberfläche ist durchgängig deutsch.
 - Bezeichnung und Notiz sind beim Hochladen optional. Klick auf eine Kachel öffnet die große Ansicht mit Metadaten
   (Dateiname, Größe, Person, Datum) und Notiz; dort kann man die Datei auch löschen.
 - **Speicherung & Rechte:** Die Dateien liegen als `BYTEA` in der Tabelle `project_files` (`kind` = `bild` |
-  `aufmass`, `title`, `note`, `filename`, `mime_type`, `size_bytes`, `data`, `created_by`, `created_at`; kein
-  Upload-Volume nötig) und werden über `GET /api/project-files/:id/file` ausgeliefert (nur angemeldet). Hochladen,
-  ansehen und löschen dürfen alle Rollen (Mitarbeiter nur eigene Dateien löschen); Admin/Bauleiter löschen alle. Beim
-  Löschen eines Projekts werden seine Bilder/Aufmaße mit entfernt.
+  `aufmass` | `plan`, `title`, `note`, `filename`, `mime_type`, `size_bytes`, `data`, `visible_to_employees`,
+  `created_by`, `created_at`; kein Upload-Volume nötig) und werden über `GET /api/project-files/:id/file` ausgeliefert
+  (nur angemeldet). Für Bilder und Aufmaße dürfen alle Rollen hochladen, ansehen und löschen (Mitarbeiter nur eigene
+  Dateien löschen); Admin/Bauleiter löschen alle. Beim Löschen eines Projekts werden seine Dateien mit entfernt.
+
+**Pläne und Dateien**
+
+- Die Projektseite hat den einklappbaren Bereich **„Pläne und Dateien“** (Zustand in `localStorage`:
+  `gm-pd-section-plaene`). Über **„Datei hinzufügen“** (nur Admin/Bauleiter) lassen sich Pläne und Dokumente hochladen:
+  **PDF, Bilder (JPG, PNG, WebP), Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG**, max. 15 MB
+  (Dateisignatur wird geprüft: Bilder/PDF/DWG am Dateikopf, Office-Dateien an ZIP- bzw. OLE-Signatur passend zur
+  Endung). Bezeichnung und Notiz sind optional.
+- **Freigabe für Mitarbeiter:** Im Upload-Fenster ist **„Für Mitarbeiter sichtbar“** standardmäßig angehakt; ohne
+  Häkchen bleibt die Datei nur für Admin und Bauleiter sichtbar. Die Freigabe lässt sich jederzeit in der großen
+  Ansicht umschalten (**„Für Mitarbeiter ausblenden“** / **„Für Mitarbeiter freigeben“**,
+  `PATCH /api/project-files/:id/visibility` mit `{ visible_to_employees: true | false }`). Auf der Kachel steht für
+  Admin/Bauleiter der Status („Für Mitarbeiter sichtbar“ bzw. „Nur Admin & Bauleiter“). **Mitarbeiter** bekommen nicht
+  freigegebene Dateien weder in der Liste (`GET /api/project-files` filtert sie heraus) noch über
+  `GET /api/project-files/:id/file` (403) und können in diesem Bereich nichts hochladen, freigeben oder löschen.
+- **Anzeige:** Bilder groß, PDFs in der eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“. Word-, Excel-,
+  PowerPoint- und DWG-Dateien erscheinen als Dokument-Kachel mit Endungs-Badge und werden in der Ansicht per
+  **„Datei herunterladen“** ausgeliefert (`Content-Disposition: attachment`). Löschen: Admin/Bauleiter alle Dateien;
+  beim Löschen eines Projekts werden seine Pläne und Dateien mit entfernt.
 
 **Lagermaterial & eigene Lieferscheine (PDF)**
 
@@ -758,10 +779,11 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
-| `GET /project-files?project_id&kind` | Bilder (`kind=bild`) bzw. Aufmaße (`kind=aufmass`) eines Projekts als Metadaten (ohne Dateiinhalt), inkl. `latitude`/`longitude` (aus EXIF, bei Bildern; sonst `null`); ohne `kind` alle Dateien des Projekts | angemeldet |
-| `POST /project-files` | Bild oder Aufmaß hochladen `{ project_id, kind: 'bild' \| 'aufmass', title?, note?, filename?, data_base64, latitude?, longitude? }` – bei `bild` nur JPG/PNG/WebP; GPS: EXIF aus dem Foto hat Vorrang, sonst werden gültige `latitude`/`longitude` (Browser-Standortabfrage) übernommen; bei `aufmass` zusätzlich PDF (ohne GPS), max. 15 MB (Dateisignatur wird geprüft) | angemeldet (alle Rollen) |
-| `GET /project-files/:id/file` | Datei eines Bilds/Aufmaßes ausliefern (Bild mit seinem MIME-Typ, PDF mit `application/pdf` und `Content-Disposition: inline`) | angemeldet |
-| `DELETE /project-files/:id` | Bild/Aufmaß löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene) |
+| `GET /project-files?project_id&kind` | Bilder (`kind=bild`), Aufmaße (`kind=aufmass`) bzw. Pläne und Dateien (`kind=plan`) eines Projekts als Metadaten (ohne Dateiinhalt), inkl. `latitude`/`longitude` (aus EXIF/Gerätestandort, nur bei Bildern; sonst `null`) und `visible_to_employees`; ohne `kind` alle Dateien des Projekts. Mitarbeiter sehen nur Dateien mit `visible_to_employees = true` | angemeldet |
+| `POST /project-files` | Bild, Aufmaß oder Datei hochladen `{ project_id, kind: 'bild' \| 'aufmass' \| 'plan', title?, note?, filename?, data_base64, latitude?, longitude?, visible_to_employees? }` – bei `bild` nur JPG/PNG/WebP (GPS: EXIF hat Vorrang, sonst gültige `latitude`/`longitude` aus der Browser-Standortabfrage); bei `aufmass` zusätzlich PDF (ohne GPS); bei `plan` PDF, Bilder, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG (max. 15 MB, Signaturprüfung) und `visible_to_employees` (Standard `true`) | `bild`/`aufmass`: angemeldet (alle Rollen); `plan`: Admin, Bauleiter |
+| `GET /project-files/:id/file` | Datei ausliefern (Bild/PDF inline, PDF mit `Content-Disposition: inline`; Word/Excel/PowerPoint/DWG als Download mit `Content-Disposition: attachment`); nicht freigegebene `plan`-Dateien liefern für Mitarbeiter `403` | angemeldet (Mitarbeiter nur freigegebene Pläne/Dateien) |
+| `PATCH /project-files/:id/visibility` | Freigabe für Mitarbeiter ändern `{ visible_to_employees: true \| false }` (nur `kind=plan`) | Admin, Bauleiter |
+| `DELETE /project-files/:id` | Bild/Aufmaß/Datei löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene Bilder/Aufmaße, keine Pläne/Dateien) |
 | `GET /stock-items` | Lagermaterial (Firmenlager) | angemeldet |
 | `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, note }` | Admin, Bauleiter |
 | `GET /addresses?type` | Adressen (Kunden & Lieferanten), optional gefiltert nach `type=kunde\|lieferant` | angemeldet |

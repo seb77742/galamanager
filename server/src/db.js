@@ -148,32 +148,57 @@ CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
 -- Nachrüstung: Herkunft/Ziel des Materials (vom_lager | zum_lager | lieferant)
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'vom_lager';
 
+-- LV-Kopfdaten (Projekt- & Vergabekopf gemäß GAEB): Bauvorhaben, Auftraggeber, Bieter, Vergabenummer, Phase, Währung, USt.
+CREATE TABLE IF NOT EXISTS lv_headers (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  project_name TEXT,
+  client TEXT,
+  bidder TEXT,
+  tender_number TEXT,
+  phase TEXT,
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  tax_rate NUMERIC(5,2) CHECK (tax_rate IS NULL OR (tax_rate >= 0 AND tax_rate <= 100)),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Gliederungsebenen (Los / Titel / Untertitel) als Baum; kind = los | titel | untertitel
 CREATE TABLE IF NOT EXISTS lv_titles (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES lv_titles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'titel',
   title_no TEXT,
   name TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_lv_titles_project ON lv_titles(project_id);
+-- Nachrüstung: Hierarchie (parent_id) und Gliederungsart (kind)
+ALTER TABLE lv_titles ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES lv_titles(id) ON DELETE CASCADE;
+ALTER TABLE lv_titles ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'titel';
+CREATE INDEX IF NOT EXISTS idx_lv_titles_parent ON lv_titles(parent_id);
 
+-- Positionen: Kurztext (short_text) + Langtext (description), Menge/Einheit, EP/GB, Positionsart
 CREATE TABLE IF NOT EXISTS lv_items (
   id SERIAL PRIMARY KEY,
   title_id INTEGER NOT NULL REFERENCES lv_titles(id) ON DELETE CASCADE,
   position_no TEXT,
+  short_text TEXT,
   description TEXT NOT NULL,
   quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   unit TEXT NOT NULL DEFAULT '',
   unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
   total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0),
+  position_type TEXT NOT NULL DEFAULT 'normal',
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_lv_items_title ON lv_items(title_id);
--- Nachrüstung: Preise aus GAEB-Importen (Einheitspreis / Gesamtpreis)
+-- Nachrüstung: Preise (EP/GB), Kurztext und Positionsart
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0);
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0);
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS short_text TEXT;
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS position_type TEXT NOT NULL DEFAULT 'normal';
 
 CREATE TABLE IF NOT EXISTS delivery_notes (
   id SERIAL PRIMARY KEY,

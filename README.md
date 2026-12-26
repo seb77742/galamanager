@@ -15,7 +15,7 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Rollenabhängige Kennzahlen, Wochenstunden-Diagramm, Baustellenfortschritt, letzte Zeiteinträge, „Heute im Einsatz“ bzw. „Meine Einsätze“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis** mit Titeln, Positionen, Mengen und Einheiten (Titel/Positionen pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000, inkl. Preisen – Preise nur für Admin/Bauleiter sichtbar) |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Zeitenliste** aller Zeiteinträge zu diesem Projekt, **Materialliste** des Projekts (mit Art, **Verbucht am** und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Lieferscheinliste** (Bilder hochladen oder mit dem Smartphone fotografieren, eigene Lieferscheine aus Lagermaterial erstellen und als PDF herunterladen, ansehen, löschen), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar) |
 | **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant (vor Ort)* mit hinterlegtem Lieferschein – **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, Telefon, E-Mail, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit Zeitwert in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Den Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API; in der Projekt-Geräteliste wird der Zeitwert niemandem angezeigt. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
@@ -38,7 +38,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Zeitwert (€/h) der Geräte sehen (Seite „Geräte“, Einsatzplanung) | ✔ | ✔ | – (in Projektdetails wird er niemandem angezeigt) |
 | Geräte in der Einsatzplanung zuordnen | ✔ | ✔ | – |
 | Kolonnen planen / ändern / entfernen | ✔ | ✔ | – |
-| Leistungsverzeichnis pflegen (Titel/Positionen) | ✔ | ✔ | – |
+| Leistungsverzeichnis pflegen (Kopfdaten, Gliederung Los/Titel/Untertitel, Positionen) | ✔ | ✔ | – |
 | LV-Preise sehen (Einheits-/Gesamtpreis, Summen) | ✔ | ✔ | – (weder Oberfläche noch API) |
 | Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
 | Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | – |
@@ -246,51 +246,70 @@ Die Oberfläche ist durchgängig deutsch.
   bitte die Kolonne bearbeiten). **„Kolonne entfernen“** löscht die Kolonne samt aller zugehörigen Einsätze; Geräte
   bleiben in der Geräteliste des Projekts. Mitarbeiter sehen ihre eigenen Einsätze/Kolonnen schreibgeschützt.
 
-**Leistungsverzeichnis & GAEB-Import**
+**Leistungsverzeichnis & GAEB-Import (GAEB-Struktur)**
 
-- Auf der Projektseite lassen sich Titel und Positionen des **Leistungsverzeichnisses** manuell pflegen
-  (Admin/Bauleiter). Zusätzlich gibt es in der Karte „Leistungsverzeichnis“ die Schaltfläche **„GAEB importieren“**.
-- **Unterstützte Formate** (max. 10 MB, Endungen im Dateidialog wählbar):
-  - **GAEB DA XML** – X81–X89 (`.x81` … `.x89`, `.xml`; gängig X83 Angebotsaufforderung, X84 Angebot, X86
-    Auftragserteilung). Die XML-Namespaces der verschiedenen Versionen (z. B. `DA83/3.2`, `DA84/3.3`, `200407`)
-    werden ignoriert; UTF-8 sowie ISO-8859-1/Windows-1252 werden korrekt dekodiert.
-  - **GAEB 90** – das alte Textformat mit 80-Zeichen-Sätzen (`.d81` … `.d89`; gängig D83/D84/D86). Satzarten 11/12
-    (Titel), 21 (Position mit Ordnungszahl, Menge, Einheit), 22/23 (Preise), 24 (Unterbeschreibung), 25/26 (Kurz-/
-    Langtext). Die OZ wird über die OZ-Maske aus Satz 00 formatiert (z. B. `0101  10 ` → „01.01.0010“). DOS-Dateien
-    (CP850) und ANSI-Dateien (Windows-1252) werden automatisch erkannt und korrekt dekodiert (Umlaute).
-  - **GAEB DA 2000** – Schlüsselwortformat (`[OZ]…[end]`, `#begin[Position]` …; `.p81` … `.p89`, gängig P83/P84/P86).
-    Die Gliederungslängen aus `LVGlied` (`LVStufe`/`Position`) werden zur OZ-Formatierung genutzt; RTF-Texte in
-    `[Langtext]`/`[Kurztext]` werden bereinigt.
-- **Was importiert wird:**
-  - **Titel** aus den Kategorien (XML `BoQCtgy`, GAEB 90 Sätze 11/12, GAEB 2000 `LVBereich`): `title_no` = Rangnummern-
-    Pfad (z. B. „01“ oder „01.01“), Name aus der Beschriftung (bei leerer Beschriftung der Name der übergeordneten
-    Kategorie). Da das Leistungsverzeichnis der App eine Ebene kennt, werden verschachtelte Kategorien flach als
-    einzelne Titel übernommen (nur Kategorien mit Positionen werden zu Titeln).
-  - **Positionen**: vollständige Ordnungszahl (z. B. „01.01.0010“ bzw. „01.01.001“), **Menge** (XML `Qty` inkl.
-    deutschem Komma; GAEB 90 Spalten 24–34 mit 3 Dezimalen; GAEB 2000 `[Menge]`; fehlende Menge/`LumpSumItem` → 0),
-    **Einheit** (max. 20 Zeichen) und **Beschreibung**: XML aus dem Langtext (`DetailTxt`, Absätze als Zeilenumbrüche;
-    sonst `OutlineText`), GAEB 90 aus den Langtext-Sätzen 26 (sonst Kurztext 25; Sätze 24/25/26 von Unterbeschreibungen
-    werden angehängt), GAEB 2000 aus `[Langtext]` (sonst `[Kurztext]`); sonst „Position …“. Mengen werden auf 2
-    Nachkommastellen gerundet.
-  - **Preise** (falls in der Datei enthalten – X83 meist ohne, X84/X86/X87/X89, D84/D86, P84/P86 mit Preisen):
-    **Einheitspreis (EP)** und **Gesamtbetrag/Gesamtpreis (GP/GB)**. XML: `UP` (Einheitspreis) und `IT`
-    (Gesamtbetrag); fehlt `IT`, wird `Menge × EP` berechnet. GAEB 90: Satz 23/22, EP in Spalten 13–22 (2 Dezimalen)
-    plus Zehntel-Cent in Spalte 23, GB in Spalten 25–36. GAEB 2000: `[EP]` und `[GB]`. Einheitspreise werden mit bis
-    zu 4 Nachkommastellen gespeichert (`lv_items.unit_price`), Gesamtpreise mit 2 (`lv_items.total_price`).
-  - Schutzgrenzen: max. 1.000 Titel / 20.000 Positionen; Fehler (unbekanntes Format, ungültige Datei, keine Positionen,
-    zu groß) liefern `400` mit deutscher Meldung, ohne etwas zu ändern. Format und Phase werden automatisch erkannt.
-- **Preise nur für Admin/Bauleiter:** In der LV-Tabelle werden für Admin/Bauleiter die Spalten **Einheitspreis** und
-  **Gesamtpreis** sowie Summen je Titel und die Gesamtsumme im Kartenkopf angezeigt. **Mitarbeiter sehen keine Preise**:
-  Die Spalten/Summen werden für sie nicht gerendert und das Backend liefert in `GET /api/lv` für Mitarbeiter
-  `unit_price: null` und `total_price: null`. Import und Preispflege sind ohnehin nur für Admin/Bauleiter möglich.
-- **Manuelle Preise:** Im Positionsformular (Admin/Bauleiter) kann ein **Einheitspreis (€)** eingegeben werden; der
-  Gesamtpreis wird automatisch als `Menge × Einheitspreis` berechnet (leer = keine Preise). Beim Bearbeiten einer
-  importierten Position ist der Einheitspreis vorbelegt und wird beim Speichern neu berechnet.
-- **Bestehendes LV:** Sind bereits Titel vorhanden, fragt das Import-Fenster, ob die importierten Titel **angehängt**
-  (Standard) oder das bestehende LV **ersetzt** werden soll (Ersetzen löscht die bisherigen Titel/Positionen des
-  Projekts). Der Import läuft in einer Transaktion; bei einem Fehler bleibt das LV unverändert.
-- Nach dem Import stehen Titel und Positionen wie gewohnt zur Bearbeitung bereit (Positionen/Titel anlegen, ändern,
-  löschen).
+Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
+
+- **Projekt- & Vergabekopf** (`lv_headers`, je Projekt ein Datensatz): **Bauvorhaben**, **Auftraggeber**, **Bieter /
+  Auftragnehmer**, **Vergabenummer**, **GAEB-Phase** (DA 80–89), **Währung** (Standard EUR) und **USt-Satz (%)**. Die
+  Kopfdaten werden beim GAEB-Import automatisch aus der Datei übernommen und können von Admin/Bauleiter über
+  **„Kopfdaten bearbeiten“** gepflegt werden; sie sind für alle Rollen sichtbar.
+- **Gliederungsebenen (Los / Titel / Untertitel):** Die Titel liegen als Baum in `lv_titles` (`parent_id`, `kind` =
+  `los` | `titel` | `untertitel`, `title_no` = OZ der Gliederung, `name`, `sort_order`). Verschachtelte Ebenen werden
+  eingerückt mit Badge „Los“, „Titel“ oder „Untertitel“ dargestellt; ein Titel kann eigene Positionen und/oder
+  Untertitel enthalten. Über **„Titel hinzufügen“**, das Untertitel-Symbol an jedem Titel („Untertitel hinzufügen“)
+  und **„Titel bearbeiten“** (Art, übergeordneter Titel) lassen sich Ebenen anlegen, verschieben und löschen. Löschen
+  entfernt enthaltene Untertitel und Positionen; Zyklen (Titel unter sich selbst/Untertitel) lehnt das Backend ab.
+- **Ordnungszahl (OZ):** eindeutige Nummerierung je Gliederung (`title_no`, z. B. „01“, „01.02“) und Position
+  (`position_no`, z. B. „01.02.0010“).
+- **Position (`lv_items`):**
+  - **Kurztext** (`short_text`) und **Langtext** (`description`) getrennt – in der Tabelle Kurztext (fett) mit
+    Langtext darunter (gekürzt, vollständiger Text als Tooltip), im Formular zwei Felder. Mindestens eines ist
+    Pflicht; fehlt der Langtext, wird der Kurztext übernommen.
+  - **Menge & Einheit** (`quantity`, `unit`, z. B. m², Stk.).
+  - **Einheitspreis (EP)** (`unit_price`, bis 4 Dezimalstellen) und **Gesamtbetrag/GB** (`total_price`, 2
+    Dezimalstellen) – je nach Phase leer, geschätzt, angeboten oder beauftragt. Manuell wird der GB als `Menge × EP`
+    berechnet.
+  - **Positionsart** (`position_type`): **Normalposition**, **Bedarfs-/Eventualposition**, **Wahl-/Alternativposition**
+    oder **Zulageposition** (Badge in der Tabelle, Auswahl im Formular). Positionen ohne GB (z. B. Bedarf ohne GB,
+    Wahl) zählen nicht in die Summe.
+
+**GAEB-Import**
+
+- In der Karte „Leistungsverzeichnis“ gibt es die Schaltfläche **„GAEB importieren“** (Admin/Bauleiter, max. 10 MB;
+  das Format wird automatisch erkannt):
+  - **GAEB DA XML** – X81–X89 (`.x81` … `.x89`, `.xml`; gängig X83/X84/X86). XML-Namespaces werden ignoriert; UTF-8
+    sowie ISO-8859-1/Windows-1252 werden korrekt dekodiert.
+  - **GAEB 90** – altes Textformat mit 80-Zeichen-Sätzen (`.d81` … `.d89`; gängig D83/D84/D86): Sätze 11/12
+    (Gliederung), 21 (Position), 22/23 (Preise), 24 (Unterbeschreibung), 25 (Kurztext), 26 (Langtext), OZ-Maske aus
+    Satz 00. DOS- (CP850) und ANSI-Dateien (Windows-1252) werden automatisch erkannt.
+  - **GAEB DA 2000** – Schlüsselwortformat (`.p81` … `.p89`; gängig P83/P84/P86): `LVBereich`-Hierarchie, `Position`
+    mit `[OZ]`, `[Menge]`, `[ME]`, `[EP]`, `[GB]`, `[Kurztext]`, `[Langtext]` (RTF wird bereinigt), Gliederungslängen
+    aus `LVGlied`.
+- **Kopfdaten beim Import:** XML aus `PrjInfo/NamePrj` (Bauvorhaben), `Award/DP` (Phase), `AwardInfo` (Währung,
+  ggf. Vergabenummer), `OWN` (Auftraggeber), `CTR` (Bieter), `BoQInfo/Totals/VAT` (USt.); GAEB 90 aus Satz 00
+  (Phase), 01 (Vergabenummer), 02 (Bauvorhaben), 03 (Auftraggeber), 04 (Bieter), 08 (Währung); GAEB 2000 aus
+  `PrjInfo/Name`, `Vergabe/DP` + Währung, `AG`/`AN` (`Name1`), `LVInfo/USt`.
+- **Gliederung:** XML-Kategorien (`BoQCtgy`) werden als Baum übernommen (mehrere `BoQ` → oberste Ebene `los` mit Name
+  aus `BoQInfo/Name`; einzelne `BoQ` → `titel` mit `untertitel` darunter). GAEB 90 baut den Baum aus der OZ-Stufe der
+  Sätze 11/12 (`01` → Titel, `01.01` → Untertitel). GAEB 2000 nutzt die Verschachtelung der `LVBereich`-Blöcke.
+- **Positionen:** OZ inkl. Index (`RNoIndex`), Kurztext (`OutlineText` / Satz 25 / `[Kurztext]`) und Langtext
+  (`DetailTxt` / Satz 26 / `[Langtext]`) getrennt; technische Kennzeichen (`ComplTSA/B`, `OutlTSA/B`) werden ignoriert.
+  Ohne Text wird „Position {OZ}“ gesetzt.
+- **Positionsarten beim Import:** XML `Provis` (`WithoutTotal`/`WithTotal`) → **Bedarf**, `ALNSerNo > 0` → **Wahl**;
+  GAEB 90 `POSART2` E/M → **Bedarf**, `POSART1` A → **Wahl** (`G` = Grundposition zählt als Normal), `Z` → **Zulage**;
+  GAEB 2000 `[Provis]`/`[ALNSerNo]`/`[PosArt]`. Eine **Zulageposition** hat in GAEB keine eigene Kennzeichnung und
+  wird bei Bedarf manuell gewählt.
+- **Preise:** XML `UP` (EP) und `IT` (GB); GAEB 90 Satz 23/22: EP in Spalten 13–22 plus Zehntel-Cent in Spalte 23, GB
+  in Spalten 25–36; GAEB 2000 `[EP]`/`[GB]`. Fehlt der GB bei normalen Positionen (bzw. Bedarf mit GB), wird
+  `Menge × EP` berechnet; bei Wahl- und Bedarfspositionen ohne GB bleibt er leer.
+- **Sichtbarkeit der Preise:** Spalten Einheitspreis/Gesamtpreis, Titel- und Gesamtsummen sehen nur Admin/Bauleiter;
+  Mitarbeiter erhalten in `GET /api/lv` `unit_price: null` und `total_price: null` (Kopfdaten, Gliederung,
+  Kurz-/Langtext, Menge/Einheit und Positionsart sehen sie).
+- **Bestehendes LV:** Sind bereits Gliederungspunkte vorhanden, fragt das Import-Fenster, ob **angehängt** (Standard;
+  bestehende Titel, Positionen und Kopfdaten bleiben, fehlende Kopfdaten werden ergänzt) oder **ersetzt** wird
+  (löscht Gliederung/Positionen und ersetzt die Kopfdaten). Der Import läuft in einer Transaktion; bei Fehlern bleibt
+  alles unverändert. Schutzgrenzen: max. 1.000 Gliederungspunkte / 20.000 Positionen.
 
 **Wetter auf der Projektseite**
 
@@ -339,7 +358,7 @@ Galamanager/
 │  │  ├─ auth.js             JWT-Cookie, requireAuth / requireRole
 │  │  ├─ utils.js            Validierung & Stundenberechnung
 │  │  ├─ weather.js          Tageswetter (Open-Meteo) inkl. Tages-Cache
-│  │  ├─ gaeb.js             GAEB-Parser für den LV-Import (DA XML, GAEB 90, GAEB 2000) inkl. Preisen
+│  │  ├─ gaeb.js             GAEB-Parser (DA XML, GAEB 90, GAEB 2000): Kopf, Hierarchie, Positionen, Arten, Preise
 │  │  ├─ routes/             auth, users, projects, time, planning (inkl. Kolonnen), absences, materials, stockItems, addresses, devices, projectDevices, lv, deliveryNotes, dashboard
 │  │  └─ index.js            Express-App (Port 4000)
 │  ├─ .env                   lokale Konfiguration (nicht im Git)
@@ -543,10 +562,11 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
 | `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
 | `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
-| `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts (Titel mit Positionen inkl. `unit_price`/`total_price`; für Mitarbeiter beide immer `null`) | angemeldet |
-| `POST /lv/import` | GAEB-Datei importieren (DA XML `.x83`…, GAEB 90 `.d83`…, GAEB 2000 `.p83`…) `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ titles, imported: { titles, items, mode, filename, format } }` (Standard `append`; `replace` löscht bestehende Titel/Positionen; Transaktion) | Admin, Bauleiter |
-| `POST/PUT/DELETE /lv/titles[/:id]` | Titel anlegen/ändern/löschen `{ project_id, title_no, name }` | Admin, Bauleiter |
-| `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, description, quantity, unit, unit_price? }` (`total_price` wird als `Menge × unit_price` berechnet) | Admin, Bauleiter |
+| `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts: `{ header, titles }` – `header` = Projekt-/Vergabekopf (`project_name`, `client`, `bidder`, `tender_number`, `phase`, `currency`, `tax_rate`), `titles` = Baum aus Gliederungsebenen (`parent_id`, `kind` = `los`\|`titel`\|`untertitel`, `title_no`, `name`, `items`, `children`); Positionen mit `position_no`, `short_text`, `description` (Langtext), `quantity`, `unit`, `unit_price`, `total_price`, `position_type` (`normal`\|`bedarf`\|`wahl`\|`zulage`). Für Mitarbeiter sind `unit_price`/`total_price` immer `null`. | angemeldet |
+| `PUT /lv/header` | Projekt- & Vergabekopf speichern `{ project_id, project_name, client, bidder, tender_number, phase, currency, tax_rate }` | Admin, Bauleiter |
+| `POST /lv/import` | GAEB-Datei importieren (DA XML `.x83`…, GAEB 90 `.d83`…, GAEB 2000 `.p83`…) `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ header, titles, imported: { titles, items, mode, filename, format } }` (Standard `append`: Titel hinten anfügen, Kopfdaten nur fehlende ergänzen; `replace`: Gliederung/Positionen löschen und Kopfdaten ersetzen; Transaktion) | Admin, Bauleiter |
+| `POST/PUT/DELETE /lv/titles[/:id]` | Gliederungsebene anlegen/ändern/löschen `{ project_id, parent_id?, kind?, title_no, name }` (`kind`: `los`\|`titel`\|`untertitel`; `parent_id` = übergeordneter Titel; Zyklusschutz; Löschen entfernt Untertitel + Positionen) | Admin, Bauleiter |
+| `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, short_text?, description?, quantity, unit, position_type?, unit_price? }` (mind. Kurz- oder Langtext; `position_type`: `normal`\|`bedarf`\|`wahl`\|`zulage`; `total_price` = `Menge × unit_price`) | Admin, Bauleiter |
 | `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) | angemeldet |
 | `POST /delivery-notes` | Lieferschein-Bild hochladen `{ project_id, title, note, filename, data_base64 }` | angemeldet (alle Rollen) |
 | `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab) | Admin, Bauleiter |
@@ -576,7 +596,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `lv_items.unit_price` und `lv_items.total_price` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql

@@ -3720,3 +3720,125 @@ button.plan-item:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Leistungsverzeichnis (GAEB-Struktur) ---------- */
+
+.lv-header-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.lv-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lv-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lv-header-title svg {
+  color: var(--brand-700);
+}
+
+.lv-header-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.lv-header-grid > div {
+  min-width: 0;
+}
+
+.lv-header-grid dt {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lv-header-grid dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.lv-node {
+  min-width: 0;
+}
+
+.lv-children {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 0 0 18px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+
+.lv-kind-badge {
+  flex-shrink: 0;
+}
+
+.lv-text-cell {
+  min-width: 220px;
+  max-width: 520px;
+}
+
+.lv-short {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lv-long {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.lv-short + .lv-long {
+  margin-top: 2px;
+}
+
+@media (max-width: 900px) {
+  .lv-header-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .lv-header-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lv-children {
+    margin-left: 6px;
+    padding-left: 10px;
+  }
+}

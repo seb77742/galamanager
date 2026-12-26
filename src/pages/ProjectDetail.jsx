@@ -18,6 +18,7 @@ import {
   FileText,
   Download,
   Wrench,
+  ListTree,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -38,6 +39,58 @@ import {
 
 const LV_UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
 
+// GAEB-Gliederungsebenen
+const LV_KINDS = [
+  ['titel', 'Titel'],
+  ['untertitel', 'Untertitel'],
+  ['los', 'Los'],
+];
+const LV_KIND_LABEL = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
+const LV_KIND_TONE = { los: 'blue', titel: 'green', untertitel: 'amber' };
+
+// GAEB-Positionsarten
+const POSITION_TYPES = [
+  ['normal', 'Normal', 'gray'],
+  ['bedarf', 'Bedarf / Eventual', 'amber'],
+  ['wahl', 'Wahl / Alternativ', 'blue'],
+  ['zulage', 'Zulage', 'green'],
+];
+const POSITION_TYPE_MAP = Object.fromEntries(
+  POSITION_TYPES.map(([value, label, tone]) => [value, { label, tone }])
+);
+
+const LV_PHASES = [
+  ['80', 'DA 80 – LV-Stammdaten'],
+  ['81', 'DA 81 – Leistungsbeschreibung'],
+  ['82', 'DA 82 – Kostenanschlag'],
+  ['83', 'DA 83 – Angebotsaufforderung'],
+  ['84', 'DA 84 – Angebotsabgabe'],
+  ['85', 'DA 85 – Nebenangebot'],
+  ['86', 'DA 86 – Auftragserteilung'],
+  ['87', 'DA 87 – Auftragsbestätigung'],
+  ['88', 'DA 88 – Nachtrag'],
+  ['89', 'DA 89 – Rechnung'],
+];
+
+function phaseLabel(phase) {
+  const p = phase === null || phase === undefined ? '' : String(phase).trim();
+  if (!p) return '–';
+  return LV_PHASES.find(([value]) => value === p)?.[1] || p;
+}
+
+function emptyLvHeader(projectId = null) {
+  return {
+    project_id: projectId,
+    project_name: null,
+    client: null,
+    bidder: null,
+    tender_number: null,
+    phase: null,
+    currency: 'EUR',
+    tax_rate: null,
+  };
+}
+
 function lvHasPrice(item) {
   return (
     (item.unit_price !== null && item.unit_price !== undefined) ||
@@ -47,6 +100,37 @@ function lvHasPrice(item) {
 
 function lvSumTotal(items) {
   return items.reduce((sum, it) => sum + (Number(it.total_price) || 0), 0);
+}
+
+// Baum-Hilfen für die GAEB-Gliederung (Los / Titel / Untertitel)
+function flattenLvTree(nodes, depth = 0, out = []) {
+  for (const node of nodes || []) {
+    out.push({ ...node, depth });
+    flattenLvTree(node.children || [], depth + 1, out);
+  }
+  return out;
+}
+
+function countLv(nodes) {
+  let titles = 0;
+  let items = 0;
+  const walk = (list) => {
+    for (const node of list || []) {
+      titles += 1;
+      items += (node.items || []).length;
+      walk(node.children || []);
+    }
+  };
+  walk(nodes);
+  return { titles, items };
+}
+
+function lvTreeHasPrices(nodes) {
+  return flattenLvTree(nodes).some((node) => (node.items || []).some(lvHasPrice));
+}
+
+function lvTreeTotal(nodes) {
+  return flattenLvTree(nodes).reduce((sum, node) => sum + lvSumTotal(node.items || []), 0);
 }
 
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -80,14 +164,33 @@ function noteNumber(id) {
   return `LS-${String(id).padStart(4, '0')}`;
 }
 
-function LvTitleModal({ projectId, title, onClose, onSaved }) {
+function LvTitleModal({ projectId, title, defaultParentId = '', titles, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(title);
-  const [form, setForm] = useState(() => ({ title_no: title?.title_no || '', name: title?.name || '' }));
+  const [form, setForm] = useState(() => ({
+    title_no: title?.title_no || '',
+    name: title?.name || '',
+    kind: title?.kind || (defaultParentId ? 'untertitel' : 'titel'),
+    parent_id: title ? title.parent_id ?? '' : defaultParentId || '',
+  }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  // Übergeordnete Titel zur Auswahl (nicht sich selbst oder eigene Untertitel)
+  const excluded = useMemo(() => {
+    const ids = new Set();
+    if (title) {
+      ids.add(title.id);
+      for (const node of flattenLvTree(title.children || [])) ids.add(node.id);
+    }
+    return ids;
+  }, [title]);
+  const parentOptions = useMemo(
+    () => flattenLvTree(titles || []).filter((node) => !excluded.has(node.id)),
+    [titles, excluded]
+  );
 
   async function submit(e) {
     e.preventDefault();
@@ -95,7 +198,13 @@ function LvTitleModal({ projectId, title, onClose, onSaved }) {
     if (!form.name.trim()) return setError('Bitte eine Titelbezeichnung angeben.');
     setBusy(true);
     try {
-      const body = { project_id: projectId, title_no: form.title_no, name: form.name };
+      const body = {
+        project_id: projectId,
+        title_no: form.title_no,
+        name: form.name,
+        kind: form.kind,
+        parent_id: form.parent_id ? Number(form.parent_id) : null,
+      };
       if (isEdit) {
         await api(`/lv/titles/${title.id}`, { method: 'PUT', body });
         toast('Titel wurde aktualisiert.');
@@ -114,17 +223,43 @@ function LvTitleModal({ projectId, title, onClose, onSaved }) {
 
   return (
     <Modal
-      title={isEdit ? 'Titel bearbeiten' : 'Neuer Titel'}
-      subtitle="Titel im Leistungsverzeichnis"
+      title={isEdit ? 'Titel bearbeiten' : form.parent_id ? 'Untertitel anlegen' : 'Neuer Titel'}
+      subtitle="Gliederungsebene im Leistungsverzeichnis (Los / Titel / Untertitel)"
       onClose={busy ? undefined : onClose}
-      size="sm"
+      size="md"
     >
       <form onSubmit={submit} className="form">
-        <Field label="Nummer" hint="optional, z. B. 01">
-          <input value={form.title_no} onChange={set('title_no')} placeholder="01" autoFocus />
-        </Field>
+        <div className="form-grid form-grid-2">
+          <Field label="Nummer / OZ" hint="optional, z. B. 01 oder 01.02">
+            <input value={form.title_no} onChange={set('title_no')} placeholder="z. B. 01" autoFocus />
+          </Field>
+          <Field label="Art" hint="GAEB-Gliederungsebene">
+            <select value={form.kind} onChange={set('kind')}>
+              {LV_KINDS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         <Field label="Bezeichnung" required>
           <input value={form.name} onChange={set('name')} placeholder="z. B. Erdarbeiten" required />
+        </Field>
+        <Field
+          label="Übergeordneter Titel"
+          hint="Leer = oberste Ebene (z. B. Los oder Titel); Untertitel werden darunter eingeordnet."
+        >
+          <select value={form.parent_id} onChange={set('parent_id')}>
+            <option value="">– oberste Ebene –</option>
+            {parentOptions.map((node) => (
+              <option key={node.id} value={node.id}>
+                {'— '.repeat(node.depth)}
+                {node.title_no ? `${node.title_no} ` : ''}
+                {node.name}
+              </option>
+            ))}
+          </select>
         </Field>
         {error && <div className="alert alert-error">{error}</div>}
         <div className="form-actions">
@@ -145,10 +280,12 @@ function LvItemModal({ title, item, onClose, onSaved }) {
   const isEdit = Boolean(item);
   const [form, setForm] = useState(() => ({
     position_no: item?.position_no || '',
+    short_text: item?.short_text || '',
     description: item?.description || '',
     quantity: item ? String(item.quantity) : '',
     unit: item?.unit || '',
     unit_price: item?.unit_price !== null && item?.unit_price !== undefined ? String(item.unit_price) : '',
+    position_type: item?.position_type || 'normal',
   }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -158,7 +295,9 @@ function LvItemModal({ title, item, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!form.description.trim()) return setError('Bitte eine Leistungsbeschreibung angeben.');
+    if (!form.short_text.trim() && !form.description.trim()) {
+      return setError('Bitte Kurz- oder Langtext angeben.');
+    }
     const qty = form.quantity === '' ? 0 : Number(form.quantity);
     if (!Number.isFinite(qty) || qty < 0) return setError('Bitte eine gültige Menge angeben (0 oder größer).');
     let unitPrice = null;
@@ -173,10 +312,12 @@ function LvItemModal({ title, item, onClose, onSaved }) {
       const body = {
         title_id: title.id,
         position_no: form.position_no,
+        short_text: form.short_text,
         description: form.description,
         quantity: qty,
         unit: form.unit,
         unit_price: unitPrice,
+        position_type: form.position_type,
       };
       if (isEdit) {
         await api(`/lv/items/${item.id}`, { method: 'PUT', body });
@@ -199,12 +340,12 @@ function LvItemModal({ title, item, onClose, onSaved }) {
       title={isEdit ? 'Position bearbeiten' : 'Neue Position'}
       subtitle={`Titel ${title.title_no ? `${title.title_no} · ` : ''}${title.name}`}
       onClose={busy ? undefined : onClose}
-      size="md"
+      size="lg"
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-3">
-          <Field label="Pos." hint="z. B. 01.01">
-            <input value={form.position_no} onChange={set('position_no')} placeholder="01.01" autoFocus />
+          <Field label="Pos. / OZ" hint="z. B. 01.02.0010">
+            <input value={form.position_no} onChange={set('position_no')} placeholder="01.02.0010" autoFocus />
           </Field>
           <Field label="Menge">
             <input type="number" min="0" step="0.01" value={form.quantity} onChange={set('quantity')} placeholder="z. B. 250" />
@@ -218,23 +359,39 @@ function LvItemModal({ title, item, onClose, onSaved }) {
             </datalist>
           </Field>
         </div>
-        <Field label="Einheitspreis (€)" hint="optional – Gesamtpreis wird berechnet (Menge × Einheitspreis)">
+        <div className="form-grid form-grid-2">
+          <Field label="Positionsart" hint="GAEB-Positionsart">
+            <select value={form.position_type} onChange={set('position_type')}>
+              <option value="normal">Normalposition</option>
+              <option value="bedarf">Bedarfs-/Eventualposition</option>
+              <option value="wahl">Wahl-/Alternativposition</option>
+              <option value="zulage">Zulageposition</option>
+            </select>
+          </Field>
+          <Field label="Einheitspreis (€)" hint="optional – Gesamtpreis = Menge × Einheitspreis">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.unit_price}
+              onChange={set('unit_price')}
+              placeholder="z. B. 12,50"
+            />
+          </Field>
+        </div>
+        <Field label="Kurztext" hint="optional – kurze Bezeichnung der Leistung (GAEB-Kurztext)">
           <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.unit_price}
-            onChange={set('unit_price')}
-            placeholder="z. B. 12,50"
+            value={form.short_text}
+            onChange={set('short_text')}
+            placeholder="z. B. Oberboden abtragen"
           />
         </Field>
-        <Field label="Beschreibung" required>
+        <Field label="Langtext / Beschreibung" hint="Kurz- und/oder Langtext – mindestens eines angeben">
           <textarea
-            rows={3}
+            rows={4}
             value={form.description}
             onChange={set('description')}
-            placeholder="Leistungsbeschreibung der Position"
-            required
+            placeholder="Ausführliche Leistungsbeschreibung (GAEB-Langtext)"
           />
         </Field>
         {error && <div className="alert alert-error">{error}</div>}
@@ -248,6 +405,272 @@ function LvItemModal({ title, item, onClose, onSaved }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+function LvHeaderModal({ projectId, header, onClose, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState(() => ({
+    project_name: header?.project_name || '',
+    client: header?.client || '',
+    bidder: header?.bidder || '',
+    tender_number: header?.tender_number || '',
+    phase: header?.phase || '',
+    currency: header?.currency || 'EUR',
+    tax_rate: header?.tax_rate !== null && header?.tax_rate !== undefined ? String(header.tax_rate) : '',
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    let taxRate = null;
+    if (String(form.tax_rate).trim() !== '') {
+      taxRate = Number(form.tax_rate);
+      if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+        return setError('Der Steuersatz muss zwischen 0 und 100 liegen.');
+      }
+    }
+    setBusy(true);
+    try {
+      await api('/lv/header', {
+        method: 'PUT',
+        body: {
+          project_id: projectId,
+          project_name: form.project_name,
+          client: form.client,
+          bidder: form.bidder,
+          tender_number: form.tender_number,
+          phase: form.phase,
+          currency: form.currency || 'EUR',
+          tax_rate: taxRate,
+        },
+      });
+      toast('LV-Kopfdaten wurden gespeichert.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Projekt- & Vergabekopf bearbeiten"
+      subtitle="Metadaten des Leistungsverzeichnisses (GAEB-Kopfdaten)"
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="form-grid form-grid-2">
+          <Field label="Bauvorhaben">
+            <input value={form.project_name} onChange={set('project_name')} placeholder="z. B. Neubau Sportheim" autoFocus />
+          </Field>
+          <Field label="Vergabenummer">
+            <input value={form.tender_number} onChange={set('tender_number')} placeholder="z. B. 2026-014" />
+          </Field>
+          <Field label="Auftraggeber">
+            <input value={form.client} onChange={set('client')} placeholder="z. B. Stadtwerke Aerzen" />
+          </Field>
+          <Field label="Bieter / Auftragnehmer">
+            <input value={form.bidder} onChange={set('bidder')} placeholder="z. B. GaLaBau Abel GmbH" />
+          </Field>
+          <Field label="Phase (DA)" hint="GAEB-Datenaustauschphase">
+            <select value={form.phase} onChange={set('phase')}>
+              <option value="">– keine Angabe –</option>
+              {LV_PHASES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Währung" hint="z. B. EUR">
+            <input value={form.currency} onChange={set('currency')} placeholder="EUR" maxLength={10} />
+          </Field>
+          <Field label="USt-Satz (%)" hint="z. B. 19 – optional">
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={form.tax_rate}
+              onChange={set('tax_rate')}
+              placeholder="z. B. 19"
+            />
+          </Field>
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : 'Kopfdaten speichern'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle, onDeleteTitle, onEditItem, onDeleteItem }) {
+  const items = node.items || [];
+  const children = node.children || [];
+  const titleTotal = lvSumTotal(items);
+  const titleHasPrices = items.some(lvHasPrice);
+  const kindTone = LV_KIND_TONE[node.kind] || 'gray';
+  return (
+    <div className={`lv-node lv-depth-${Math.min(depth, 4)}`}>
+      <section className="lv-title">
+        <div className="lv-title-head">
+          <div className="lv-title-name">
+            {node.title_no && <span className="lv-no">{node.title_no}</span>}
+            <span className={`badge badge-${kindTone} lv-kind-badge`}>
+              <span className="badge-dot" />
+              {LV_KIND_LABEL[node.kind] || 'Titel'}
+            </span>
+            <h4>{node.name}</h4>
+            <span className="cell-sub">
+              {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
+            </span>
+            {canPlan && titleHasPrices && <span className="cell-sub">· {fmtEuro(titleTotal)}</span>}
+          </div>
+          {canPlan && (
+            <div className="row-actions">
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddItem(node)}>
+                <Plus size={14} /> Position
+              </button>
+              <button type="button" className="icon-btn" title="Untertitel hinzufügen" onClick={() => onAddChild(node)}>
+                <ListTree size={15} />
+              </button>
+              <button type="button" className="icon-btn" title="Titel bearbeiten" onClick={() => onEditTitle(node)}>
+                <Pencil size={15} />
+              </button>
+              <button type="button" className="icon-btn icon-btn-danger" title="Titel löschen" onClick={() => onDeleteTitle(node)}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {items.length > 0 && (
+          <div className="table-wrap">
+            <table className="table lv-table">
+              <thead>
+                <tr>
+                  <th>Pos.</th>
+                  <th>Kurztext / Langtext</th>
+                  <th className="num">Menge</th>
+                  <th>Einheit</th>
+                  <th>Art</th>
+                  {canPlan && <th className="num">Einheitspreis</th>}
+                  {canPlan && <th className="num">Gesamtpreis</th>}
+                  {canPlan && <th className="actions-col" />}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((it) => {
+                  const pt = POSITION_TYPE_MAP[it.position_type] || POSITION_TYPE_MAP.normal;
+                  return (
+                    <tr key={it.id}>
+                      <td className="nowrap lv-pos">{it.position_no || '–'}</td>
+                      <td className="lv-text-cell">
+                        {it.short_text && <span className="lv-short">{it.short_text}</span>}
+                        {it.description && (
+                          <span className={it.short_text ? 'lv-long cell-sub' : 'lv-long'} title={it.description}>
+                            {it.description}
+                          </span>
+                        )}
+                      </td>
+                      <td className="num nowrap">
+                        <strong>{fmtNum(it.quantity, 2)}</strong>
+                      </td>
+                      <td className="nowrap">{it.unit || '–'}</td>
+                      <td className="nowrap">
+                        <span className={`badge badge-${pt.tone}`}>
+                          <span className="badge-dot" />
+                          {pt.label}
+                        </span>
+                      </td>
+                      {canPlan && (
+                        <td className="num nowrap">
+                          {it.unit_price !== null && it.unit_price !== undefined ? (
+                            fmtEuroUnit(it.unit_price)
+                          ) : (
+                            <span className="muted">–</span>
+                          )}
+                        </td>
+                      )}
+                      {canPlan && (
+                        <td className="num nowrap">
+                          {it.total_price !== null && it.total_price !== undefined ? (
+                            <strong>{fmtEuro(it.total_price)}</strong>
+                          ) : (
+                            <span className="muted">–</span>
+                          )}
+                        </td>
+                      )}
+                      {canPlan && (
+                        <td className="actions-col">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Position bearbeiten"
+                              onClick={() => onEditItem(node, it)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title="Position löschen"
+                              onClick={() => onDeleteItem(node, it)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {items.length === 0 && children.length > 0 && (
+          <p className="muted lv-empty">
+            Untergliedert in {children.length} {children.length === 1 ? 'Untertitel' : 'Untertitel'}.
+          </p>
+        )}
+      </section>
+      {children.length > 0 && (
+        <div className="lv-children">
+          {children.map((child) => (
+            <LvTitleNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              canPlan={canPlan}
+              onAddItem={onAddItem}
+              onAddChild={onAddChild}
+              onEditTitle={onEditTitle}
+              onDeleteTitle={onDeleteTitle}
+              onEditItem={onEditItem}
+              onDeleteItem={onDeleteItem}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -307,9 +730,9 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
       });
       const imp = res.imported;
       toast(
-        `GAEB importiert: ${imp.titles} ${imp.titles === 1 ? 'Titel' : 'Titel'}, ${imp.items} ${
-          imp.items === 1 ? 'Position' : 'Positionen'
-        }.`
+        `GAEB importiert${imp.format ? ` (${imp.format})` : ''}: ${imp.titles} ${
+          imp.titles === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'
+        }, ${imp.items} ${imp.items === 1 ? 'Position' : 'Positionen'}.`
       );
       onSaved();
       onClose();
@@ -337,9 +760,9 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
             <input ref={fileRef} hidden type="file" accept={GAEB_ACCEPT} onChange={onFile} />
           </div>
           <span className="field-hint">
-            GAEB DA XML (.x83/.x84 …), GAEB 90 (.d83/.d84 …) und GAEB 2000 (.p83/.p84 …), max. 10 MB. Importiert Titel und
-            Positionen mit Menge und Einheit; Preise (Einheitspreis/Gesamtpreis) werden übernommen und nur für Admin/Bauleiter
-            angezeigt.
+            GAEB DA XML (.x83/.x84 …), GAEB 90 (.d83/.d84 …) und GAEB 2000 (.p83/.p84 …), max. 10 MB. Importiert
+            Projekt-/Vergabekopf, Gliederungsebenen (Los / Titel / Untertitel), Positionen (Kurz-/Langtext, Menge, Einheit,
+            Positionsart) sowie Preise (EP/GB – nur für Admin/Bauleiter sichtbar).
           </span>
           {file && (
             <div className="dn-existing">
@@ -359,8 +782,8 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
             label="Vorhandenes Leistungsverzeichnis"
             hint={
               mode === 'replace'
-                ? `Achtung: Alle ${existingTitles} Titel und ${existingPositions} Positionen dieses Projekts werden gelöscht und durch die GAEB-Datei ersetzt.`
-                : 'Die Titel aus der GAEB-Datei werden hinten angefügt; bestehende Titel und Positionen bleiben erhalten.'
+                ? `Achtung: Alle ${existingTitles} Gliederungspunkte und ${existingPositions} Positionen dieses Projekts sowie die Kopfdaten werden gelöscht und durch die GAEB-Datei ersetzt.`
+                : 'Die Titel aus der GAEB-Datei werden hinten angefügt; bestehende Titel, Positionen und Kopfdaten bleiben erhalten (fehlende Kopfdaten werden ergänzt).'
             }
           >
             <select value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -901,12 +1324,14 @@ export default function ProjectDetail() {
   const [notes, setNotes] = useState([]);
   const [stockItems, setStockItems] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
+  const [lvHeader, setLvHeader] = useState(() => emptyLvHeader());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
   const [titleModal, setTitleModal] = useState(null);
   const [itemModal, setItemModal] = useState(null);
+  const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
@@ -936,7 +1361,8 @@ export default function ProjectDetail() {
         setProject(p.project);
         setEntries(t.entries);
         setMaterials(m.materials);
-        setLvTitles(l.titles);
+        setLvTitles(l.titles || []);
+        setLvHeader(l.header || emptyLvHeader());
         setNotes(dn.notes);
         setStockItems(s.items);
         setDevices(dev.devices);
@@ -973,9 +1399,11 @@ export default function ProjectDetail() {
     return s;
   }, [entries]);
 
-  const lvPositionCount = useMemo(() => lvTitles.reduce((n, t) => n + t.items.length, 0), [lvTitles]);
-  const lvHasPrices = useMemo(() => lvTitles.some((t) => t.items.some(lvHasPrice)), [lvTitles]);
-  const lvTotal = useMemo(() => lvTitles.reduce((sum, t) => sum + lvSumTotal(t.items), 0), [lvTitles]);
+  const lvCounts = useMemo(() => countLv(lvTitles), [lvTitles]);
+  const lvTitleCount = lvCounts.titles;
+  const lvPositionCount = lvCounts.items;
+  const lvHasPrices = useMemo(() => lvTreeHasPrices(lvTitles), [lvTitles]);
+  const lvTotal = useMemo(() => lvTreeTotal(lvTitles), [lvTitles]);
 
   function canDeleteNote(n) {
     return canPlan || (user && n.created_by === user.id);
@@ -1453,7 +1881,7 @@ export default function ProjectDetail() {
               <ListChecks size={18} /> Leistungsverzeichnis
             </h3>
             <p>
-              {lvTitles.length} {lvTitles.length === 1 ? 'Titel' : 'Titel'} · {lvPositionCount}{' '}
+              {lvTitleCount} {lvTitleCount === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'} · {lvPositionCount}{' '}
               {lvPositionCount === 1 ? 'Position' : 'Positionen'}
               {canPlan && lvHasPrices && (
                 <>
@@ -1468,19 +1896,68 @@ export default function ProjectDetail() {
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGaebOpen(true)}>
                 <Upload size={15} /> GAEB importieren
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTitleModal({ title: null })}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setTitleModal({ title: null, parentId: '' })}
+              >
                 <Plus size={15} /> Titel hinzufügen
               </button>
             </div>
           )}
         </div>
-        {lvTitles.length === 0 ? (
+
+        <div className="lv-header-box">
+          <div className="lv-header-top">
+            <span className="lv-header-title">
+              <Building2 size={15} /> Projekt- &amp; Vergabekopf
+            </span>
+            {canPlan && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setHeaderModalOpen(true)}>
+                <Pencil size={14} /> Kopfdaten bearbeiten
+              </button>
+            )}
+          </div>
+          <dl className="lv-header-grid">
+            <div>
+              <dt>Bauvorhaben</dt>
+              <dd>{lvHeader.project_name || '–'}</dd>
+            </div>
+            <div>
+              <dt>Auftraggeber</dt>
+              <dd>{lvHeader.client || '–'}</dd>
+            </div>
+            <div>
+              <dt>Bieter / Auftragnehmer</dt>
+              <dd>{lvHeader.bidder || '–'}</dd>
+            </div>
+            <div>
+              <dt>Vergabenummer</dt>
+              <dd>{lvHeader.tender_number || '–'}</dd>
+            </div>
+            <div>
+              <dt>Phase</dt>
+              <dd>{phaseLabel(lvHeader.phase)}</dd>
+            </div>
+            <div>
+              <dt>Währung / USt.</dt>
+              <dd>
+                {lvHeader.currency || 'EUR'}
+                {lvHeader.tax_rate !== null && lvHeader.tax_rate !== undefined
+                  ? ` · ${fmtNum(lvHeader.tax_rate, 2)} % USt.`
+                  : ''}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {lvTitleCount === 0 ? (
           <EmptyState
             icon={ListChecks}
             title="Noch kein Leistungsverzeichnis"
             text={
               canPlan
-                ? 'Importiere eine GAEB-Datei (.x83/.x84 …) oder lege Titel und Positionen mit Mengen und Einheiten manuell an.'
+                ? 'Importiere eine GAEB-Datei (.x83/.x84 …, .d83 …, .p83 …) oder lege Gliederungsebenen (Los / Titel / Untertitel) und Positionen mit Mengen und Einheiten manuell an.'
                 : 'Für dieses Projekt wurde noch kein Leistungsverzeichnis angelegt.'
             }
             action={
@@ -1489,7 +1966,11 @@ export default function ProjectDetail() {
                   <button type="button" className="btn btn-ghost" onClick={() => setGaebOpen(true)}>
                     <Upload size={16} /> GAEB importieren
                   </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setTitleModal({ title: null })}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setTitleModal({ title: null, parentId: '' })}
+                  >
                     <Plus size={16} /> Titel hinzufügen
                   </button>
                 </div>
@@ -1499,141 +1980,57 @@ export default function ProjectDetail() {
         ) : (
           <div className="lv-list">
             {lvTitles.map((t) => (
-              <section key={t.id} className="lv-title">
-                <div className="lv-title-head">
-                  <div className="lv-title-name">
-                    {t.title_no && <span className="lv-no">{t.title_no}</span>}
-                    <h4>{t.name}</h4>
-                    <span className="cell-sub">
-                      {t.items.length} {t.items.length === 1 ? 'Position' : 'Positionen'}
-                    </span>
-                    {canPlan && t.items.some(lvHasPrice) && (
-                      <span className="cell-sub">· {fmtEuro(lvSumTotal(t.items))}</span>
-                    )}
-                  </div>
-                  {canPlan && (
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => setItemModal({ title: t, item: null })}
-                      >
-                        <Plus size={14} /> Position
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title="Titel bearbeiten"
-                        onClick={() => setTitleModal({ title: t })}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn-danger"
-                        title="Titel löschen"
-                        onClick={() => {
-                          setDeleteError('');
-                          setDeleteTarget({ kind: 'title', title: t });
-                        }}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {t.items.length === 0 ? (
-                  <p className="muted lv-empty">Noch keine Positionen in diesem Titel.</p>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="table lv-table">
-                      <thead>
-                        <tr>
-                          <th>Pos.</th>
-                          <th>Leistung</th>
-                          <th className="num">Menge</th>
-                          <th>Einheit</th>
-                          {canPlan && <th className="num">Einheitspreis</th>}
-                          {canPlan && <th className="num">Gesamtpreis</th>}
-                          {canPlan && <th className="actions-col" />}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {t.items.map((it) => (
-                          <tr key={it.id}>
-                            <td className="nowrap lv-pos">{it.position_no || '–'}</td>
-                            <td>{it.description}</td>
-                            <td className="num nowrap">
-                              <strong>{fmtNum(it.quantity, 2)}</strong>
-                            </td>
-                            <td className="nowrap">{it.unit || '–'}</td>
-                            {canPlan && (
-                              <td className="num nowrap">
-                                {it.unit_price !== null && it.unit_price !== undefined ? (
-                                  fmtEuroUnit(it.unit_price)
-                                ) : (
-                                  <span className="muted">–</span>
-                                )}
-                              </td>
-                            )}
-                            {canPlan && (
-                              <td className="num nowrap">
-                                {it.total_price !== null && it.total_price !== undefined ? (
-                                  <strong>{fmtEuro(it.total_price)}</strong>
-                                ) : (
-                                  <span className="muted">–</span>
-                                )}
-                              </td>
-                            )}
-                            {canPlan && (
-                              <td className="actions-col">
-                                <div className="row-actions">
-                                  <button
-                                    type="button"
-                                    className="icon-btn"
-                                    title="Position bearbeiten"
-                                    onClick={() => setItemModal({ title: t, item: it })}
-                                  >
-                                    <Pencil size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="icon-btn icon-btn-danger"
-                                    title="Position löschen"
-                                    onClick={() => {
-                                      setDeleteError('');
-                                      setDeleteTarget({ kind: 'item', title: t, item: it });
-                                    }}
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+              <LvTitleNode
+                key={t.id}
+                node={t}
+                depth={0}
+                canPlan={canPlan}
+                onAddItem={(node) => setItemModal({ title: node, item: null })}
+                onAddChild={(node) => setTitleModal({ title: null, parentId: node.id })}
+                onEditTitle={(node) => setTitleModal({ title: node })}
+                onDeleteTitle={(node) => {
+                  setDeleteError('');
+                  setDeleteTarget({ kind: 'title', title: node });
+                }}
+                onEditItem={(node, it) => setItemModal({ title: node, item: it })}
+                onDeleteItem={(node, it) => {
+                  setDeleteError('');
+                  setDeleteTarget({ kind: 'item', title: node, item: it });
+                }}
+              />
             ))}
           </div>
         )}
       </div>
 
       {titleModal && (
-        <LvTitleModal projectId={project.id} title={titleModal.title} onClose={() => setTitleModal(null)} onSaved={reload} />
+        <LvTitleModal
+          projectId={project.id}
+          title={titleModal.title}
+          defaultParentId={titleModal.parentId || ''}
+          titles={lvTitles}
+          onClose={() => setTitleModal(null)}
+          onSaved={reload}
+        />
       )}
 
       {itemModal && (
         <LvItemModal title={itemModal.title} item={itemModal.item} onClose={() => setItemModal(null)} onSaved={reload} />
       )}
 
+      {headerModalOpen && (
+        <LvHeaderModal
+          projectId={project.id}
+          header={lvHeader}
+          onClose={() => setHeaderModalOpen(false)}
+          onSaved={reload}
+        />
+      )}
+
       {gaebOpen && (
         <LvGaebImportModal
           project={project}
-          existingTitles={lvTitles.length}
+          existingTitles={lvTitleCount}
           existingPositions={lvPositionCount}
           onClose={() => setGaebOpen(false)}
           onSaved={reload}
@@ -1730,13 +2127,20 @@ export default function ProjectDetail() {
           onConfirm={confirmDelete}
         >
           {deleteTarget.kind === 'title' ? (
-            <>
-              <p>
-                Soll der Titel <strong>„{deleteTarget.title.name}“</strong> mit seinen {deleteTarget.title.items.length}{' '}
-                {deleteTarget.title.items.length === 1 ? 'Position' : 'Positionen'} wirklich gelöscht werden?
-              </p>
-              <p className="muted">Das kann nicht rückgängig gemacht werden.</p>
-            </>
+            (() => {
+              const c = countLv([deleteTarget.title]);
+              const subCount = c.titles - 1;
+              return (
+                <>
+                  <p>
+                    Soll der Titel <strong>„{deleteTarget.title.name}“</strong>
+                    {subCount > 0 ? ` mit seinen ${subCount} ${subCount === 1 ? 'Untertitel' : 'Untertiteln'}` : ''} und{' '}
+                    {c.items} {c.items === 1 ? 'Position' : 'Positionen'} wirklich gelöscht werden?
+                  </p>
+                  <p className="muted">Das kann nicht rückgängig gemacht werden.</p>
+                </>
+              );
+            })()
           ) : deleteTarget.kind === 'item' ? (
             <p>
               Soll die Position <strong>„{deleteTarget.item.description}“</strong> wirklich gelöscht werden?

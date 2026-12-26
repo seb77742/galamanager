@@ -2,15 +2,21 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import iconv from 'iconv-lite';
 import { HttpError, clean, round2 } from './utils.js';
 
-// GAEB-Parser für Leistungsverzeichnisse:
-// - GAEB DA XML (X83, X84, X86, X87, X89 …)
-// - GAEB 90 (D83, D84, D86 …, 80-Zeichen-Sätze)
-// - GAEB DA 2000 (P83, P84, P86 …, Schlüsselwortformat)
-// Preise (Einheitspreis EP, Gesamtbetrag GB) werden übernommen, sofern vorhanden.
+// GAEB-Parser für Leistungsverzeichnisse – bildet die GAEB-Struktur ab:
+// - Projekt- & Vergabekopf (Bauvorhaben, Auftraggeber, Bieter, Vergabenummer, Phase, Währung, USt.)
+// - Gliederungsebenen als Baum (Los / Titel / Untertitel, beliebig tief)
+// - Positionen mit OZ, Kurztext, Langtext, Menge, Einheit, EP, GB und Positionsart
+//
+// Unterstützte Formate:
+// - GAEB DA XML (X81–X89)
+// - GAEB 90 (D81–D89, 80-Zeichen-Sätze)
+// - GAEB DA 2000 (P81–P89, Schlüsselwortformat)
 
 const MAX_TITLES = 1000;
 const MAX_ITEMS = 20000;
 const round4 = (n) => Math.round(n * 10000) / 10000;
+
+export const POSITION_TYPES = ['normal', 'bedarf', 'wahl', 'zulage'];
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -26,15 +32,6 @@ const parser = new XMLParser({
 function asArray(value) {
   if (value === undefined || value === null) return [];
   return Array.isArray(value) ? value : [value];
-}
-
-function checkLimits(titles, itemCount) {
-  if (titles.length > MAX_TITLES || itemCount > MAX_ITEMS) {
-    throw new HttpError(
-      400,
-      `Die GAEB-Datei enthält zu viele Positionen (max. ${MAX_ITEMS.toLocaleString('de-DE')}).`
-    );
-  }
 }
 
 // Zahlen aus GAEB lesen (englische Punkt-Dezimalzahlen, zur Sicherheit auch deutsche Kommas)
@@ -62,9 +59,103 @@ function parseOptionalPrice(value) {
   return n !== null && n >= 0 ? n : null;
 }
 
+function normalizeCurrency(...candidates) {
+  for (const c of candidates) {
+    const s = String(c ?? '').trim();
+    if (!s) continue;
+    if (/euro/i.test(s)) return 'EUR';
+    if (/^[A-Za-z]{3}$/.test(s)) return s.toUpperCase();
+  }
+  return 'EUR';
+}
+
+function emptyHeader() {
+  return {
+    project_name: null,
+    client: null,
+    bidder: null,
+    tender_number: null,
+    phase: null,
+    currency: 'EUR',
+    tax_rate: null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Baum-Hilfen
+// ---------------------------------------------------------------------------
+
+function finalizeTree(titles) {
+  let titleCount = 0;
+  let itemCount = 0;
+  const walk = (nodes, depth) => {
+    const result = [];
+    for (const node of nodes || []) {
+      if (!node) continue;
+      const items = Array.isArray(node.items) ? node.items : [];
+      const children = walk(node.children || [], depth + 1);
+      if (items.length === 0 && children.length === 0) continue;
+      titleCount += 1;
+      itemCount += items.length;
+      result.push({
+        title_no: node.title_no ? String(node.title_no).slice(0, 50) : null,
+        name: (node.name || (depth === 0 ? 'Titel' : 'Untertitel')).toString().trim().slice(0, 200) || 'Titel',
+        kind: ['los', 'titel', 'untertitel'].includes(node.kind) ? node.kind : depth === 0 ? 'titel' : 'untertitel',
+        items: items.map((it, index) => ({ ...it, sort_order: index + 1 })),
+        children,
+      });
+    }
+    return result;
+  };
+  const tree = walk(titles, 0);
+  if (tree.length === 0 || itemCount === 0) return null;
+  if (titleCount > MAX_TITLES || itemCount > MAX_ITEMS) {
+    throw new HttpError(
+      400,
+      `Die GAEB-Datei enthält zu viele Positionen (max. ${MAX_ITEMS.toLocaleString('de-DE')}).`
+    );
+  }
+  return { titles: tree, titleCount, itemCount };
+}
+
+function makeItem({
+  position_no,
+  short_text,
+  description,
+  quantity,
+  unit,
+  unit_price,
+  total_price,
+  position_type,
+}) {
+  const shortText = clean(short_text);
+  let desc = clean(description);
+  if (!desc && shortText) desc = shortText;
+  if (!desc) desc = position_no ? `Position ${position_no}` : 'Position';
+  return {
+    position_no: position_no ? String(position_no).slice(0, 80) : null,
+    short_text: shortText ? shortText.slice(0, 500) : null,
+    description: desc.slice(0, 20000),
+    quantity,
+    unit: (unit || '').trim().slice(0, 20),
+    unit_price: unit_price !== null && unit_price !== undefined ? round4(unit_price) : null,
+    total_price: total_price !== null && total_price !== undefined ? round2(total_price) : null,
+    position_type: POSITION_TYPES.includes(position_type) ? position_type : 'normal',
+  };
+}
+
+function fallbackTotal(quantity, unitPrice, type, withTotal) {
+  if (unitPrice === null) return null;
+  if (type === 'normal' || withTotal) return round2(quantity * unitPrice);
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // GAEB DA XML
 // ---------------------------------------------------------------------------
+
+// Technische Kennzeichen in GAEB-Textblöcken (kein Anzeigetext)
+const GAEB_TEXT_FLAGS = new Set(['ComplTSA', 'ComplTSB', 'OutlTSA', 'OutlTSB']);
 
 // Text innerhalb eines Absatzes/Inline-Elements (span, b, i, br …)
 function inlineText(node) {
@@ -76,7 +167,7 @@ function inlineText(node) {
   let out = '';
   if (node['#text'] !== undefined) out += String(node['#text']);
   for (const [key, value] of Object.entries(node)) {
-    if (key.startsWith('@_') || key === '#text') continue;
+    if (key.startsWith('@_') || key === '#text' || GAEB_TEXT_FLAGS.has(key)) continue;
     if (key === 'br') {
       out += '\n';
       continue;
@@ -110,7 +201,7 @@ function textBlocks(node) {
     if (t) blocks.push(t);
   }
   for (const [key, value] of Object.entries(node)) {
-    if (key.startsWith('@_') || key === '#text' || key === 'p') continue;
+    if (key.startsWith('@_') || key === '#text' || key === 'p' || GAEB_TEXT_FLAGS.has(key)) continue;
     blocks.push(...textBlocks(value));
   }
   return blocks;
@@ -135,19 +226,20 @@ function rawValue(node) {
   return '';
 }
 
-function extractDescription(desc) {
-  if (!desc) return '';
-  if (typeof desc === 'string') return blockText(desc);
+function extractTexts(desc) {
+  if (!desc) return { short_text: null, description: '' };
+  if (typeof desc === 'string') return { short_text: null, description: blockText(desc) };
   const complete = desc.CompleteText || desc;
-  let text = blockText(complete?.DetailTxt);
-  if (!text) text = blockText(complete?.OutlineText);
-  if (!text) text = blockText(complete);
-  if (!text) text = blockText(desc);
-  return text;
+  let description = blockText(complete?.DetailTxt);
+  let short_text = blockText(complete?.OutlineText) || blockText(complete?.BriefText);
+  if (!short_text) short_text = blockText(desc.OutlineText) || blockText(desc.BriefText);
+  if (!description) description = blockText(complete) || blockText(desc);
+  if (!description && short_text) description = short_text;
+  return { short_text: short_text || null, description };
 }
 
-function extractLabel(category) {
-  for (const candidate of [category?.LblTx, category?.BoQCtgyLbl, category?.Label]) {
+function extractLabel(node) {
+  for (const candidate of [node?.LblTx, node?.BoQCtgyLbl, node?.Label]) {
     if (!candidate) continue;
     const text = textBlocks(candidate)
       .map((s) => s.replace(/\s+/g, ' ').trim())
@@ -159,12 +251,62 @@ function extractLabel(category) {
   return '';
 }
 
+function partyName(party) {
+  for (const p of asArray(party)) {
+    if (!p) continue;
+    if (typeof p === 'string') {
+      if (p.trim()) return p.trim();
+      continue;
+    }
+    const addr = p.Address || p;
+    const name =
+      clean(rawValue(addr.Name1)) ||
+      clean(rawValue(addr.Name)) ||
+      clean(rawValue(addr.Name2)) ||
+      clean(rawValue(addr.Name3)) ||
+      clean(rawValue(p.Name));
+    if (name) return name;
+  }
+  return null;
+}
+
+function extractXmlHeader(gaeb) {
+  const header = emptyHeader();
+  const prj = gaeb?.PrjInfo || {};
+  const awards = asArray(gaeb?.Award);
+  const award = awards[0] || {};
+  const awardInfo = award.AwardInfo || {};
+  const boqs = awards.flatMap((a) => asArray(a?.BoQ));
+  const boqInfo = boqs[0]?.BoQInfo || {};
+  const dp = clean(rawValue(award.DP)) || clean(rawValue(gaeb?.GAEBInfo?.DPType)) || clean(rawValue(gaeb?.GAEBInfo?.DP));
+
+  // Bauvorhaben nur aus den Projektdaten (nicht aus der LV-/BoQ-Bezeichnung)
+  header.project_name = clean(rawValue(prj.NamePrj)) || clean(rawValue(prj.LblPrj)) || null;
+  header.tender_number =
+    clean(rawValue(awardInfo.TenderNo)) ||
+    clean(rawValue(award.TenderNo)) ||
+    clean(rawValue(awardInfo.AwardNo)) ||
+    clean(rawValue(awardInfo.OrderNo)) ||
+    clean(rawValue(award.OrderNo)) ||
+    null;
+  header.client = partyName(award.OWN) || partyName(award.AG) || partyName(award.Client);
+  header.bidder = partyName(award.CTR) || partyName(award.AN) || partyName(award.Bidder);
+  header.phase = dp || null;
+  header.currency = normalizeCurrency(
+    rawValue(awardInfo.Cur),
+    rawValue(awardInfo.CurLbl),
+    rawValue(prj.Cur),
+    rawValue(prj.CurLbl)
+  );
+  const vat = parseOptionalPrice(rawValue(boqInfo?.Totals?.VAT));
+  if (vat !== null && vat >= 0 && vat <= 100) header.tax_rate = round2(vat);
+  return header;
+}
+
 export function parseGaebContent(xml) {
   const text = String(xml || '').replace(/^\uFEFF/, '').trim();
   if (!text) throw new HttpError(400, 'Die Datei ist leer.');
-  if (!text.startsWith('<')) {
-    throw new HttpError(400, 'Die Datei ist keine GAEB-DA-XML-Datei.');
-  }
+  if (!text.startsWith('<')) throw new HttpError(400, 'Die Datei ist keine GAEB-DA-XML-Datei.');
   const valid = XMLValidator.validate(text);
   if (valid !== true) {
     throw new HttpError(400, 'Die Datei ist keine gültige XML-Datei (GAEB-DA-XML erwartet).');
@@ -178,8 +320,7 @@ export function parseGaebContent(xml) {
   const gaeb = parsed?.GAEB;
   if (!gaeb) throw new HttpError(400, 'Die Datei enthält keine GAEB-Daten (GAEB-DA-XML erwartet).');
 
-  const titles = [];
-  let itemCount = 0;
+  const header = extractXmlHeader(gaeb);
 
   function parseItemNode(node, parts) {
     const rno = clean(node['@_RNoPart'] || node['@_RNo']) || '';
@@ -193,40 +334,34 @@ export function parseGaebContent(xml) {
     quantity = round2(Math.min(quantity, 100000000));
 
     const unit = (rawValue(node.QU) || '').trim().slice(0, 20);
-    let description = extractDescription(node.Description);
-    if (!description) description = positionNo ? `Position ${positionNo}` : 'Position';
+    const texts = extractTexts(node.Description);
 
-    // Preise (X84/X86/X87/X89 …): UP = Einheitspreis, IT = Gesamtbetrag
+    // Positionsart: Provis = Bedarfsposition (WithoutTotal/WithTotal), ALNSerNo > 0 = Wahl-/Alternativposition
+    const provis = clean(rawValue(node.Provis));
+    const alnSer = clean(rawValue(node.ALNSerNo));
+    let position_type = 'normal';
+    if (provis) position_type = 'bedarf';
+    else if (alnSer && alnSer !== '0') position_type = 'wahl';
+
+    // Preise: UP = Einheitspreis, IT = Gesamtbetrag
     const up = parseOptionalPrice(rawValue(node.UP));
     const it = parseOptionalPrice(rawValue(node.IT));
     const unit_price = up !== null ? round4(up) : null;
     let total_price = it !== null ? round2(it) : null;
-    if (total_price === null && unit_price !== null) total_price = round2(quantity * unit_price);
+    if (total_price === null) {
+      total_price = fallbackTotal(quantity, unit_price, position_type, /withtotal/i.test(provis || ''));
+    }
 
-    return {
-      position_no: positionNo ? positionNo.slice(0, 80) : null,
-      description: description.slice(0, 20000),
+    return makeItem({
+      position_no: positionNo,
+      short_text: texts.short_text,
+      description: texts.description,
       quantity,
       unit,
       unit_price,
       total_price,
-    };
-  }
-
-  function addTitle(titleNo, name, itemNodes, parts) {
-    const items = [];
-    for (const node of itemNodes) {
-      if (!node || typeof node !== 'object') continue;
-      items.push(parseItemNode(node, parts));
-    }
-    if (items.length === 0) return;
-    itemCount += items.length;
-    titles.push({
-      title_no: titleNo ? String(titleNo).slice(0, 50) : null,
-      name: (name || 'Titel').trim().slice(0, 200) || 'Titel',
-      items,
+      position_type,
     });
-    checkLimits(titles, itemCount);
   }
 
   function collectItems(container) {
@@ -241,63 +376,95 @@ export function parseGaebContent(xml) {
     return list;
   }
 
-  function processCategory(category, parent) {
-    if (!category || typeof category !== 'object') return;
+  function buildCategory(category, parentParts, kind, fallbackLabel) {
+    if (!category || typeof category !== 'object') return null;
     const partNo = clean(category['@_RNoPart'] || category['@_RNo']) || '';
-    const parts = [...(parent?.parts || []), partNo].filter(Boolean);
-    const label = extractLabel(category);
-    const info = { parts, label: label || parent?.label || '' };
-
+    const parts = [...parentParts, partNo].filter(Boolean);
+    const label = extractLabel(category) || fallbackLabel || '';
     const bodies = asArray(category.BoQBody);
-    const ownItems = [];
-    for (const body of bodies) ownItems.push(...collectItems(body));
 
-    if (ownItems.length > 0) {
-      addTitle(parts.join('.') || null, info.label || 'Titel', ownItems, parts);
-    }
+    const items = [];
     for (const body of bodies) {
       if (!body || typeof body !== 'object') continue;
-      for (const child of asArray(body.BoQCtgy)) processCategory(child, info);
-    }
-  }
-
-  function processBody(body, parent) {
-    for (const part of asArray(body)) {
-      if (!part || typeof part !== 'object') continue;
-      const ownItems = collectItems(part);
-      if (ownItems.length > 0) {
-        const parts = parent?.parts || [];
-        addTitle(parts.join('.') || null, parent?.label || 'Leistungsverzeichnis', ownItems, parts);
+      for (const node of collectItems(body)) {
+        if (node && typeof node === 'object') items.push(parseItemNode(node, parts));
       }
-      for (const category of asArray(part.BoQCtgy)) processCategory(category, parent);
     }
+
+    const children = [];
+    for (const body of bodies) {
+      if (!body || typeof body !== 'object') continue;
+      for (const child of asArray(body.BoQCtgy)) {
+        const childNode = buildCategory(child, parts, 'untertitel', label);
+        if (childNode) children.push(childNode);
+      }
+    }
+
+    if (items.length === 0 && children.length === 0) return null;
+    return {
+      title_no: parts.join('.') || null,
+      name: label || 'Titel',
+      kind,
+      items,
+      children,
+    };
   }
 
-  const root = { parts: [], label: '' };
+  const rootTitles = [];
+  const allBoqs = [];
   for (const award of asArray(gaeb.Award)) {
     if (!award || typeof award !== 'object') continue;
     for (const boq of asArray(award.BoQ)) {
-      if (!boq || typeof boq !== 'object') continue;
-      for (const body of asArray(boq.BoQBody)) processBody(body, root);
-      for (const category of asArray(boq.BoQCtgy)) processCategory(category, root);
-      const rootItems = collectItems(boq);
-      if (rootItems.length > 0) addTitle(null, 'Leistungsverzeichnis', rootItems, []);
+      if (boq && typeof boq === 'object') allBoqs.push(boq);
+    }
+  }
+  const multiBoq = allBoqs.length > 1;
+
+  for (const boq of allBoqs) {
+    const boqInfo = boq.BoQInfo || {};
+    const boqName =
+      clean(rawValue(boqInfo.LblBoQ)) || clean(rawValue(boqInfo.Name)) || clean(rawValue(boq.Name)) || 'Los';
+    const rootItems = [];
+    const cats = [];
+    for (const body of asArray(boq.BoQBody)) {
+      if (!body || typeof body !== 'object') continue;
+      for (const node of collectItems(body)) {
+        if (node && typeof node === 'object') rootItems.push(parseItemNode(node, []));
+      }
+      for (const cat of asArray(body.BoQCtgy)) {
+        const catNode = buildCategory(cat, [], 'titel', '');
+        if (catNode) cats.push(catNode);
+      }
+    }
+    for (const cat of asArray(boq.BoQCtgy)) {
+      const catNode = buildCategory(cat, [], 'titel', '');
+      if (catNode) cats.push(catNode);
+    }
+
+    if (multiBoq) {
+      if (rootItems.length > 0 || cats.length > 0) {
+        rootTitles.push({ title_no: null, name: boqName, kind: 'los', items: rootItems, children: cats });
+      }
+    } else if (rootItems.length > 0) {
+      rootTitles.push({
+        title_no: null,
+        name: 'Leistungsverzeichnis',
+        kind: 'titel',
+        items: rootItems,
+        children: cats,
+      });
+    } else {
+      rootTitles.push(...cats);
     }
   }
 
-  if (titles.length === 0 || itemCount === 0) {
-    throw new HttpError(400, 'In der GAEB-Datei wurden keine Leistungspositionen gefunden.');
-  }
-
-  for (const title of titles) {
-    title.items = title.items.map((item, index) => ({ ...item, sort_order: index + 1 }));
-  }
-
-  return { titles, titleCount: titles.length, itemCount, format: 'GAEB DA XML' };
+  const tree = finalizeTree(rootTitles);
+  if (!tree) throw new HttpError(400, 'In der GAEB-Datei wurden keine Leistungspositionen gefunden.');
+  return { ...tree, header, format: 'GAEB DA XML' };
 }
 
 // ---------------------------------------------------------------------------
-// Dekodierung (XML: UTF-8/ISO-8859-1; alte Textformate: DOS/CP850 oder ANSI/CP1252)
+// Dekodierung
 // ---------------------------------------------------------------------------
 
 export function decodeGaebBuffer(buf) {
@@ -323,7 +490,6 @@ function decodeLegacyBuffer(buf) {
   if (winGerman && !dosGerman) return iconv.decode(buf, 'windows-1252');
   if (dosGerman && !winGerman) return iconv.decode(buf, 'cp850');
   if (dosGerman && winGerman) {
-    // Typische DOS-Steuerzeichen (z. B. 0x81 für ü) sprechen für CP850
     if (/[\x81\x8E\x99\x9A]/.test(raw)) return iconv.decode(buf, 'cp850');
     return iconv.decode(buf, 'windows-1252');
   }
@@ -332,7 +498,7 @@ function decodeLegacyBuffer(buf) {
 }
 
 // ---------------------------------------------------------------------------
-// GAEB 90 (D83/D84/D86 …): Sätze mit 80 Zeichen, Satzart in Spalte 1–2
+// GAEB 90 (D81–D89): 80-Zeichen-Sätze
 // ---------------------------------------------------------------------------
 
 function parseOzMask(mask) {
@@ -353,7 +519,6 @@ function parseOzMask(mask) {
   return segments;
 }
 
-// OZ aus 9 Zeichen gemäß OZ-Maske formatieren (z. B. „0101  30 “ → „01.01.0030“)
 function formatOzGaeb90(raw, segments) {
   const s = String(raw || '').padEnd(9, ' ').slice(0, 9);
   if (!s.trim()) return '';
@@ -368,7 +533,7 @@ function formatOzGaeb90(raw, segments) {
       if (idx && idx !== '0') parts.push(idx);
       continue;
     }
-    if (/^[ 0]+$/.test(chunk)) continue; // nicht belegte Stufe (Leerzeichen/Nullen)
+    if (/^[ 0]+$/.test(chunk)) continue;
     parts.push(chunk.replace(/ /g, '0'));
   }
   return parts.join('.');
@@ -387,8 +552,8 @@ function looksLikeGaeb90(text) {
 }
 
 export function parseGaeb90Content(content) {
-  const rawLines = String(content || '').split(/\r?\n/);
-  const lines = rawLines
+  const lines = String(content || '')
+    .split(/\r?\n/)
     .map((l) => l.replace(/\r$/, ''))
     .filter((l) => l.trim() !== '')
     .map((l) => (l.length < 80 ? l.padEnd(80, ' ') : l));
@@ -397,29 +562,71 @@ export function parseGaeb90Content(content) {
   const segments = parseOzMask(rec00 ? rec00.slice(62, 71) : '1122PPPPI');
   const formatOz = (raw) => formatOzGaeb90(raw, segments);
 
-  const groups = [];
+  // --- Kopfdaten (Sätze 00–08) ---
+  const header = emptyHeader();
+  for (const line of lines) {
+    const type = line.slice(0, 2);
+    if (type === '00') {
+      const dp = line.slice(10, 12).trim();
+      if (/^\d{2}$/.test(dp)) header.phase = dp;
+    } else if (type === '01') {
+      const dp = line.slice(10, 12).trim();
+      if (!header.phase && /^\d{2}$/.test(dp)) header.phase = dp;
+      const candidates = [line.slice(13, 28).trim(), line.slice(39, 54).trim()].filter(
+        (v) => v && !/^\d{2}\.\d{2}\.\d{2,4}$/.test(v)
+      );
+      if (candidates.length > 0) header.tender_number = candidates[0];
+    } else if (type === '02') {
+      const v = line.slice(2, 74).trim();
+      if (v) header.project_name = v;
+    } else if (type === '03') {
+      const v = line.slice(2, 74).trim();
+      if (v) header.client = v;
+    } else if (type === '04') {
+      const v = line.slice(2, 74).trim();
+      if (v) header.bidder = v;
+    } else if (type === '08') {
+      const parts = line.slice(2, 74).trim().split(/\s+/);
+      header.currency = normalizeCurrency(parts[0], parts.slice(1).join(' '));
+    } else if (type === '99') {
+      // Abschlusssatz
+    }
+  }
+
+  // --- Gliederung / Positionen ---
+  const rootGroups = [];
+  const stack = [];
   let currentGroup = null;
   let currentItem = null;
   let inSub = false;
 
-  const ensureGroup = () => {
+  function ensureGroup() {
     if (!currentGroup) {
-      currentGroup = { title_no: null, nameLines: [], items: [] };
-      groups.push(currentGroup);
+      currentGroup = { title_no: null, depth: 1, nameLines: [], items: [], children: [], kind: 'titel' };
+      rootGroups.push(currentGroup);
+      stack.push(currentGroup);
     }
     return currentGroup;
-  };
+  }
 
   function applyPrice(line) {
     const oz = formatOz(line.slice(2, 11));
+    const allItems = [];
+    const collect = (groups) => {
+      for (const g of groups) {
+        allItems.push(...g.items);
+        collect(g.children);
+      }
+    };
+    collect(rootGroups);
     const item =
       (currentItem && currentItem.position_no === oz ? currentItem : null) ||
-      groups.flatMap((g) => g.items).reverse().find((it) => it.position_no === oz);
+      allItems.reverse().find((it) => it.position_no === oz);
     if (!item) return;
 
-    const epRaw = line.slice(12, 22).replace(/ /g, ''); // Spalten 13–22: EP (8,2)
-    const epzpfRaw = line.slice(22, 23).trim(); // Spalte 23: Zehntel-Cent
-    const gbRaw = line.slice(24, 36).replace(/ /g, ''); // Spalten 25–36: GB (12-stellig, 2 Dezimalen)
+    const epRaw = line.slice(12, 22).replace(/ /g, '');
+    const epzpfRaw = line.slice(22, 23).trim();
+    const gbRaw = line.slice(24, 36).replace(/ /g, '');
 
     if (/^\d+$/.test(epRaw)) {
       let ep = parseInt(epRaw, 10) / 100;
@@ -428,16 +635,34 @@ export function parseGaeb90Content(content) {
       item.unit_price = round4(ep);
     }
     if (/^\d+$/.test(gbRaw)) item.total_price = round2(parseInt(gbRaw, 10) / 100);
-    if (item.total_price === null && item.unit_price !== null) {
-      item.total_price = round2(item.quantity * item.unit_price);
+    if (item.total_price === null) {
+      item.total_price = fallbackTotal(
+        item.quantity,
+        item.unit_price,
+        item.position_type,
+        item.provisWithGb
+      );
     }
   }
 
   for (const line of lines) {
     const type = line.slice(0, 2);
     if (type === '11') {
-      currentGroup = { title_no: formatOz(line.slice(2, 11)) || null, nameLines: [], items: [] };
-      groups.push(currentGroup);
+      const oz = formatOz(line.slice(2, 11));
+      const depth = oz ? oz.split('.').length : 1;
+      while (stack.length > 0 && stack[stack.length - 1].depth >= depth) stack.pop();
+      const parent = stack[stack.length - 1] || null;
+      currentGroup = {
+        title_no: oz || null,
+        depth,
+        nameLines: [],
+        items: [],
+        children: [],
+        kind: depth <= 1 ? 'titel' : 'untertitel',
+      };
+      if (parent) parent.children.push(currentGroup);
+      else rootGroups.push(currentGroup);
+      stack.push(currentGroup);
       currentItem = null;
       inSub = false;
     } else if (type === '12') {
@@ -448,13 +673,23 @@ export function parseGaeb90Content(content) {
     } else if (type === '21') {
       const group = ensureGroup();
       const position_no = formatOz(line.slice(2, 11)) || null;
-      const qtyRaw = line.slice(23, 34).replace(/ /g, ''); // Spalten 24–34: Menge (8,3)
+      const p1 = line.slice(11, 12).trim().toUpperCase(); // Positionsart 1: N/G/A
+      const p2 = line.slice(12, 13).trim().toUpperCase(); // Positionsart 2: N/E/M
+      const p3 = line.slice(13, 14).trim().toUpperCase();
+      let position_type = 'normal';
+      if (p2 === 'E' || p2 === 'M') position_type = 'bedarf';
+      else if (p1 === 'A') position_type = 'wahl';
+      else if (p1 === 'Z' || p2 === 'Z' || p3 === 'Z') position_type = 'zulage';
+
+      const qtyRaw = line.slice(23, 34).replace(/ /g, '');
       const quantity = /^\d+$/.test(qtyRaw) ? round2(parseInt(qtyRaw, 10) / 1000) : 0;
-      const unit = line.slice(34, 38).trim().slice(0, 20); // Spalten 35–38: Einheit
+      const unit = line.slice(34, 38).trim().slice(0, 20);
       currentItem = {
         position_no,
         quantity,
         unit,
+        position_type,
+        provisWithGb: p2 === 'M',
         shortLines: [],
         longLines: [],
         unit_price: null,
@@ -482,52 +717,49 @@ export function parseGaeb90Content(content) {
     }
   }
 
-  const titles = [];
-  let itemCount = 0;
-  for (const g of groups) {
-    if (g.items.length === 0) continue;
-    const items = g.items.map((it, index) => {
-      const longText = it.longLines
-        .map((s) => s.replace(/[ \t]+$/, ''))
-        .join('\n')
-        .replace(/^\n+|\n+$/g, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-      const shortText = it.shortLines
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-      const description = longText || shortText || (it.position_no ? `Position ${it.position_no}` : 'Position');
-      itemCount += 1;
-      return {
-        position_no: it.position_no,
-        description: description.slice(0, 20000),
-        quantity: it.quantity,
-        unit: it.unit,
-        unit_price: it.unit_price,
-        total_price: it.total_price,
-        sort_order: index + 1,
-      };
-    });
-    const name =
-      g.nameLines
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join(' ')
-        .trim() || 'Leistungsverzeichnis';
-    titles.push({ title_no: g.title_no ? g.title_no.slice(0, 50) : null, name: name.slice(0, 200), items });
-    checkLimits(titles, itemCount);
-  }
+  const convert = (groups) => {
+    const result = [];
+    for (const g of groups) {
+      const children = convert(g.children);
+      const items = g.items.map((it) => {
+        const shortText = it.shortLines.map((s) => s.trim()).filter(Boolean).join(' ').trim();
+        const longText = it.longLines
+          .map((s) => s.replace(/[ \t]+$/, ''))
+          .join('\n')
+          .replace(/^\n+|\n+$/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        return makeItem({
+          position_no: it.position_no,
+          short_text: shortText || null,
+          description: longText || shortText || '',
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: it.unit_price,
+          total_price: it.total_price,
+          position_type: it.position_type,
+        });
+      });
+      if (items.length === 0 && children.length === 0) continue;
+      const name = g.nameLines.map((s) => s.trim()).filter(Boolean).join(' ').trim() || 'Titel';
+      result.push({
+        title_no: g.title_no,
+        name,
+        kind: g.kind,
+        items,
+        children,
+      });
+    }
+    return result;
+  };
 
-  if (titles.length === 0 || itemCount === 0) {
-    throw new HttpError(400, 'In der GAEB-90-Datei wurden keine Leistungspositionen gefunden.');
-  }
-  return { titles, titleCount: titles.length, itemCount, format: 'GAEB 90' };
+  const tree = finalizeTree(convert(rootGroups));
+  if (!tree) throw new HttpError(400, 'In der GAEB-90-Datei wurden keine Leistungspositionen gefunden.');
+  return { ...tree, header, format: 'GAEB 90' };
 }
 
 // ---------------------------------------------------------------------------
-// GAEB DA 2000 (P83/P84/P86 …): Schlüsselwortformat [KEY]Wert[end]
+// GAEB DA 2000 (P81–P89): Schlüsselwortformat [KEY]Wert[end]
 // ---------------------------------------------------------------------------
 
 function looksLikeGaeb2000(text) {
@@ -562,18 +794,65 @@ function formatOzGaeb2000(raw, stufeLengths, positionLength) {
   return parts.join('.');
 }
 
+function extractGaeb2000Block(text, tag) {
+  const re = new RegExp(`#begin\\[${tag}\\]([\\s\\S]*?)#end\\[${tag}\\]`, 'i');
+  const m = re.exec(text);
+  return m ? m[1] : '';
+}
+
+function extractGaeb2000Header(content) {
+  const header = emptyHeader();
+  const prj = extractGaeb2000Block(content, 'PrjInfo');
+  const vergabe = extractGaeb2000Block(content, 'Vergabe');
+  const lv = extractGaeb2000Block(content, 'LV');
+  const lvInfo = extractGaeb2000Block(content, 'LVInfo');
+  const ag = extractGaeb2000Block(content, 'AG');
+  const an = extractGaeb2000Block(content, 'AN');
+
+  const valueOf = (block, key) => {
+    const m = new RegExp(`\\[${key}\\]([\\s\\S]*?)\\[end\\]`).exec(block || '');
+    return m ? m[1].trim() : '';
+  };
+
+  header.project_name = valueOf(prj, 'Name') || valueOf(lv, 'Bez') || null;
+  header.phase = valueOf(vergabe, 'DP') || null;
+  const cur =
+    valueOf(vergabe, 'Wae') ||
+    valueOf(extractGaeb2000Block(vergabe, 'VergabeInfo'), 'Wae') ||
+    valueOf(prj, 'Wae');
+  const curLbl =
+    valueOf(vergabe, 'WaeBez') ||
+    valueOf(extractGaeb2000Block(vergabe, 'VergabeInfo'), 'WaeBez') ||
+    valueOf(prj, 'WaeBez');
+  header.currency = normalizeCurrency(cur, curLbl);
+  header.client = valueOf(ag, 'Name1') || valueOf(ag, 'Name') || null;
+  header.bidder = valueOf(an, 'Name1') || valueOf(an, 'Name') || null;
+  header.tender_number =
+    valueOf(vergabe, 'VergabeNr') ||
+    valueOf(vergabe, 'VergabeNummer') ||
+    valueOf(vergabe, 'AusschreibungsNr') ||
+    valueOf(vergabe, 'TenderNo') ||
+    null;
+  const ust = parseGaebNumber(valueOf(lvInfo, 'USt'));
+  if (ust !== null && ust >= 0 && ust <= 100) header.tax_rate = round2(ust);
+  return header;
+}
+
 export function parseGaeb2000Content(content) {
-  const lines = String(content || '')
+  const text = String(content || '');
+  const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+
+  const header = extractGaeb2000Header(text);
 
   const stufeLengths = [];
   let positionLength = 0;
   let inGlied = false;
   let glied = null;
 
-  const groups = [];
+  const rootGroups = [];
   const groupStack = [];
   let currentGroup = null;
   let currentItem = null;
@@ -581,17 +860,49 @@ export function parseGaeb2000Content(content) {
 
   function finalizeItem() {
     if (!currentItem) return;
-    const longText = currentItem.longLines.filter((s) => s.trim() !== '').join('\n').trim();
-    const shortText = currentItem.shortLines.filter((s) => s.trim() !== '').join(' ').trim();
-    const description = longText || shortText || (currentItem.position_no ? `Position ${currentItem.position_no}` : 'Position');
+    const longText = currentItem.longLines
+      .filter((s) => s.trim() !== '')
+      .join('\n')
+      .trim();
+    const shortText = currentItem.shortLines
+      .filter((s) => s.trim() !== '')
+      .join(' ')
+      .trim();
+
+    const provis = clean(currentItem.provis);
+    const alnSer = clean(currentItem.alnSer);
+    const art = String(currentItem.posArt || '').toLowerCase();
+    let position_type = 'normal';
+    if (provis) position_type = 'bedarf';
+    else if (alnSer && alnSer !== '0') position_type = 'wahl';
+    else if (art.includes('eventual') || art.includes('bedarf')) position_type = 'bedarf';
+    else if (art.includes('alternativ') || art.includes('wahl')) position_type = 'wahl';
+    else if (art.includes('zulage') || art.includes('zuschlag')) position_type = 'zulage';
+
     const unitPrice = parseOptionalPrice(currentItem.epRaw);
     const gb = parseOptionalPrice(currentItem.gbRaw);
-    currentItem.description = description.slice(0, 20000);
-    currentItem.unit_price = unitPrice !== null ? round4(unitPrice) : null;
-    currentItem.total_price = gb !== null ? round2(gb) : null;
-    if (currentItem.total_price === null && currentItem.unit_price !== null) {
-      currentItem.total_price = round2(currentItem.quantity * currentItem.unit_price);
+    let total = gb !== null ? round2(gb) : null;
+    if (total === null) {
+      total = fallbackTotal(
+        currentItem.quantity,
+        unitPrice !== null ? round4(unitPrice) : null,
+        position_type,
+        /withtotal/i.test(provis || '')
+      );
     }
+    const position_no = currentItem.ozRaw
+      ? formatOzGaeb2000(currentItem.ozRaw, stufeLengths, positionLength) || null
+      : null;
+    currentItem.parsed = makeItem({
+      position_no,
+      short_text: shortText || null,
+      description: longText || shortText || '',
+      quantity: currentItem.quantity,
+      unit: currentItem.unit,
+      unit_price: unitPrice !== null ? round4(unitPrice) : null,
+      total_price: total,
+      position_type,
+    });
     currentItem = null;
   }
 
@@ -620,15 +931,22 @@ export function parseGaeb2000Content(content) {
     }
 
     if (line.startsWith('#begin[LVBereich]')) {
-      const parent = groupStack[groupStack.length - 1] || null;
-      currentGroup = {
+      const depth = groupStack.length + 1;
+      const node = {
         ozRaw: '',
         nameLines: [],
         items: [],
-        parentName: parent ? parent.nameLines.join(' ').trim() || parent.parentName || '' : '',
+        children: [],
+        kind: depth === 1 ? 'titel' : 'untertitel',
+        parentName: groupStack.length ? groupStack[groupStack.length - 1].nameText() : '',
       };
-      groups.push(currentGroup);
-      groupStack.push(currentGroup);
+      node.nameText = () =>
+        node.nameLines.join(' ').trim() || node.parentName || '';
+      const parent = groupStack[groupStack.length - 1] || null;
+      if (parent) parent.children.push(node);
+      else rootGroups.push(node);
+      groupStack.push(node);
+      currentGroup = node;
       currentItem = null;
       continue;
     }
@@ -639,8 +957,16 @@ export function parseGaeb2000Content(content) {
     }
     if (line.startsWith('#begin[Position]')) {
       if (!currentGroup) {
-        currentGroup = { ozRaw: '', nameLines: [], items: [], parentName: '' };
-        groups.push(currentGroup);
+        currentGroup = {
+          ozRaw: '',
+          nameLines: [],
+          items: [],
+          children: [],
+          kind: 'titel',
+          parentName: '',
+          nameText: () => '',
+        };
+        rootGroups.push(currentGroup);
       }
       currentItem = {
         ozRaw: '',
@@ -648,6 +974,9 @@ export function parseGaeb2000Content(content) {
         unit: '',
         epRaw: '',
         gbRaw: '',
+        provis: '',
+        alnSer: '',
+        posArt: '',
         shortLines: [],
         longLines: [],
       };
@@ -682,6 +1011,9 @@ export function parseGaeb2000Content(content) {
       } else if (key === 'ME') currentItem.unit = value.trim().slice(0, 20);
       else if (key === 'EP') currentItem.epRaw = value.trim();
       else if (key === 'GB') currentItem.gbRaw = value.trim();
+      else if (key === 'Provis') currentItem.provis = value.trim();
+      else if (key === 'ALNSerNo') currentItem.alnSer = value.trim();
+      else if (key === 'PosArt' || key === 'Art') currentItem.posArt = value.trim();
       else if (inBeschreibung && key === 'Langtext') {
         const t = stripRtf(value);
         if (t) currentItem.longLines.push(t);
@@ -699,35 +1031,27 @@ export function parseGaeb2000Content(content) {
   }
   finalizeItem();
 
-  const titles = [];
-  let itemCount = 0;
-  for (const g of groups) {
-    if (g.items.length === 0) continue;
-    const items = g.items.map((it, index) => {
-      itemCount += 1;
-      return {
-        position_no: formatOzGaeb2000(it.ozRaw, stufeLengths, positionLength) || null,
-        description: it.description,
-        quantity: it.quantity,
-        unit: it.unit,
-        unit_price: it.unit_price,
-        total_price: it.total_price,
-        sort_order: index + 1,
-      };
-    });
-    const name = g.nameLines.join(' ').trim() || g.parentName || 'Leistungsverzeichnis';
-    titles.push({
-      title_no: formatOzGaeb2000(g.ozRaw, stufeLengths, 0) || null,
-      name: name.slice(0, 200),
-      items,
-    });
-    checkLimits(titles, itemCount);
-  }
+  const convert = (groups) => {
+    const result = [];
+    for (const g of groups) {
+      const children = convert(g.children);
+      const items = g.items.map((it) => it.parsed).filter(Boolean);
+      if (items.length === 0 && children.length === 0) continue;
+      const name = g.nameLines.join(' ').trim() || g.parentName || 'Titel';
+      result.push({
+        title_no: formatOzGaeb2000(g.ozRaw, stufeLengths, 0) || null,
+        name,
+        kind: g.kind || 'titel',
+        items,
+        children,
+      });
+    }
+    return result;
+  };
 
-  if (titles.length === 0 || itemCount === 0) {
-    throw new HttpError(400, 'In der GAEB-2000-Datei wurden keine Leistungspositionen gefunden.');
-  }
-  return { titles, titleCount: titles.length, itemCount, format: 'GAEB 2000' };
+  const tree = finalizeTree(convert(rootGroups));
+  if (!tree) throw new HttpError(400, 'In der GAEB-2000-Datei wurden keine Leistungspositionen gefunden.');
+  return { ...tree, header, format: 'GAEB 2000' };
 }
 
 // ---------------------------------------------------------------------------

@@ -408,9 +408,12 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
     automatisch wieder als **ungeprüft**.
   - **Änderungen an den erfassten Zeiten** (Anlegen, Ändern, Löschen oder Ablehnen eines Zeiteintrags in der
     Zeiterfassung) setzen eine vorhandene Prüfung/Genehmigung für den betroffenen Projekt-Tag zurück.
-  - Gespeichert in der Tabelle `bautagebuch_reviews` (Projekt + Tag, Status, Vermerk, Person, Zeitpunkt). Das
-    Bautagebuch-PDF zeigt den Status im Kopf („Genehmigt am … von …“, „Abgelehnt am … von … · Begründung: …“ oder
-    „Prüfung: offen“).
+  - Gespeichert in der Tabelle `bautagebuch_reviews` (Projekt + Tag, Status, Vermerk, Person, Zeitpunkt).
+  - **Bautagebuch-PDF nur nach Genehmigung:** Der Button **„Bautagebuch-PDF“** erscheint am Tag erst, wenn dieser
+    **genehmigt** ist (bei „Ungeprüft“ oder „Abgelehnt“ ist er ausgeblendet). Auch die API gibt das PDF nur für
+    genehmigte Tage aus – sonst `409` mit „Das Bautagebuch-PDF kann erst ausgegeben werden, wenn der Tag genehmigt
+    ist.“ Nach dem Zurücknehmen der Genehmigung verschwindet der Button wieder. Das PDF selbst enthält keine
+    Prüf-/Genehmigungsangaben im Kopf (nur „Erstellt von“).
 - **Rechte:** Alle angemeldeten Rollen (auch Mitarbeiter) können Zuordnungen erfassen, bearbeiten und löschen; die
   Preise des Leistungsverzeichnisses sind dafür nicht nötig und bleiben für Mitarbeiter ausgeblendet. Die
   Projekt-Zeitenliste (`GET /api/time-entries?project_id=…`) ist für Mitarbeiter ebenfalls für alle Kollegen sichtbar;
@@ -449,13 +452,14 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   **Ort, Datum**, **Auftraggeber** und **Auftragnehmer** (ohne „Stand“-Zeile oben rechts). Preise und Geräte-Zeitwerte
   enthält das PDF nicht. Tabellen laufen bei vielen Einträgen eines Tages über mehrere Seiten mit wiederholter
   Kopfzeile; die Fußzeile zeigt „Seite X von Y“.
-- **Export „Bautagebuch-PDF“ je Tag:** Jeder Tag im Bautagebuch hat außerdem die Schaltfläche **„Bautagebuch-PDF“**
-  (`GET /api/projects/:id/bautagebuch-pdf?date=YYYY-MM-DD`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`). Das
+- **Export „Bautagebuch-PDF“ je Tag (nur genehmigte Tage):** Jeder **genehmigte** Tag im Bautagebuch hat die
+  Schaltfläche **„Bautagebuch-PDF“** (`GET /api/projects/:id/bautagebuch-pdf?date=YYYY-MM-DD`, Datei
+  `Bautagebuch_<Projektnummer>_<Datum>.pdf`); bei „Ungeprüft“ oder „Abgelehnt“ ist der Button ausgeblendet und die
+  API antwortet mit `409` („Das Bautagebuch-PDF kann erst ausgegeben werden, wenn der Tag genehmigt ist.“). Das
   Tagesblatt enthält:
   1. **Kopf & Tageskennzahlen:** Projekt, Auftraggeber, Baustellenadresse, Ersteller:in, Tagesdatum (ohne
-     „Stand“-Zeile oben rechts) sowie Prüfstatus („Genehmigt am … von …“, „Abgelehnt am … von … · Begründung: …“ oder
-     „Prüfung: offen“); Kennzahlen zu erfassten Stunden (Einträge/Mitarbeiter), Material (Anzahl, davon
-     Rapport) und Geräten (Anzahl, Einsatzzeit) – kein Feld „Verteilt“.
+     „Stand“-Zeile oben rechts und ohne Prüf-/Genehmigungsangaben); Kennzahlen zu erfassten Stunden
+     (Einträge/Mitarbeiter), Material (Anzahl, davon Rapport) und Geräten (Anzahl, Einsatzzeit) – kein Feld „Verteilt“.
   2. **Wetter:** Wetterlage, Temperatur (Min/Max) und Niederschlag (mm, Regenwahrscheinlichkeit) für den Tag und den
      Projektstandort (Quelle Open-Meteo). Das Backend nutzt den Tages-Cache, sonst die Open-Meteo-Vorhersage für den
      Tag (bis ca. 92 Tage zurück / 16 Tage voraus) bzw. bei älteren vergangenen Tagen das Open-Meteo-Archiv; ist nichts
@@ -709,7 +713,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /projects[/:id]` | Projekte verwalten | Admin, Bauleiter |
 | `GET /projects/:id/weather` | Tageswetter für den Projektstandort (Open-Meteo; `{ weather: { date, location, weather_code, weather_label, temperature, temperature_min, temperature_max, precipitation, precipitation_probability, source, fetched_at, cached, … } }`) | angemeldet |
 | `GET /projects/:id/rapport-pdf` | Rapportarbeiten als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): je Tag eine eigene Seite (Tagesrapport) mit den Rapportstunden des Tages (`is_rapport`), dem an diesem Tag verbuchten Rapport-Material (`rapport`, Tag von `created_at` in `Europe/Berlin`) und den an diesem Tag verbuchten Rapport-Geräten (`rapport`, `booked_on`); Abschnitte „Rapportstunden“, „Material“, „Geräte“; ohne Preise/Zeitwerte. In der Oberfläche je Tag über `?date=YYYY-MM-DD`; ohne `date` alle Tage (je Seite), ungültiges Datum → `400` | angemeldet |
-| `GET /projects/:id/bautagebuch-pdf?date=YYYY-MM-DD` | Bautagebuch eines Tages als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`): Wetter des Tages (Open-Meteo, Cache/Vorhersage/Archiv oder Hinweis), Abschnitte „Mitarbeiter“ (Zeiten ohne abgelehnte Einträge), „Ausgeführte Arbeiten“ (alle Bautagebuch-Zuordnungen mit Rapport-Kennzeichnung), „Material“, „Maschineneinsatz“ (alles an diesem Tag verbucht, jeweils mit Rapport-Kennzeichnung) und „Behinderungen, Anordnungen & Bemerkungen“ (Eintragungen des Tages), am Ende Unterschriftenfelder Ort/Datum, Auftraggeber, Auftragnehmer; ohne Preise/Zeitwerte; fehlendes/ungültiges Datum → `400` | angemeldet |
+| `GET /projects/:id/bautagebuch-pdf?date=YYYY-MM-DD` | Bautagebuch eines Tages als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`): Wetter des Tages (Open-Meteo, Cache/Vorhersage/Archiv oder Hinweis), Abschnitte „Mitarbeiter“ (Zeiten ohne abgelehnte Einträge), „Ausgeführte Arbeiten“ (alle Bautagebuch-Zuordnungen mit Rapport-Kennzeichnung), „Material“, „Maschineneinsatz“ (alles an diesem Tag verbucht, jeweils mit Rapport-Kennzeichnung) und „Behinderungen, Anordnungen & Bemerkungen“ (Eintragungen des Tages), am Ende Unterschriftenfelder Ort/Datum, Auftraggeber, Auftragnehmer; ohne Preise/Zeitwerte; **nur für genehmigte Tage** (sonst `409` „Das Bautagebuch-PDF kann erst ausgegeben werden, wenn der Tag genehmigt ist.“); fehlendes/ungültiges Datum → `400` | angemeldet |
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
 | `POST/PUT/DELETE /time-entries[/:id]` | Zeiteinträge erfassen/bearbeiten/löschen | angemeldet (eigene) bzw. Admin/Bauleiter |
 | `POST /time-entries/:id/review` | Freigabe `{ decision: 'genehmigt' \| 'abgelehnt', review_note }` | Admin, Bauleiter |

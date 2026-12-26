@@ -63,19 +63,6 @@ function fmtDateLong(value) {
   }).format(d);
 }
 
-function fmtDateTime(value) {
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(d);
-}
-
 function cellParts(cell) {
   if (cell && typeof cell === 'object') return { text: cell.text ?? '', sub: cell.sub ?? '' };
   return { text: cell ?? '', sub: '' };
@@ -379,7 +366,6 @@ export function sendBautagebuchPdf(
     materials = [],
     devices = [],
     notes = null,
-    review = null,
     generatedBy = '',
   }
 ) {
@@ -439,43 +425,7 @@ export function sendBautagebuchPdf(
     width: 215,
     align: 'right',
   });
-  ry = doc.y + 2;
-  const reviewStatus = review?.status || 'offen';
-  if (reviewStatus === 'genehmigt') {
-    doc
-      .fillColor(GREEN)
-      .font('Helvetica-Bold')
-      .fontSize(9)
-      .text(
-        `Genehmigt am ${fmtDateTime(review.reviewed_at)}${review.reviewed_by_name ? ` von ${review.reviewed_by_name}` : ''}`,
-        300,
-        ry,
-        { width: 245, align: 'right' }
-      );
-    ry = doc.y;
-  } else if (reviewStatus === 'abgelehnt') {
-    doc
-      .fillColor('#b91c1c')
-      .font('Helvetica-Bold')
-      .fontSize(9)
-      .text(
-        `Abgelehnt am ${fmtDateTime(review.reviewed_at)}${review.reviewed_by_name ? ` von ${review.reviewed_by_name}` : ''}`,
-        300,
-        ry,
-        { width: 245, align: 'right' }
-      );
-    ry = doc.y + 1;
-    if (review.review_note) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(`Begründung: ${review.review_note}`, 300, ry, {
-        width: 245,
-        align: 'right',
-      });
-      ry = doc.y;
-    }
-  } else {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(9).text('Prüfung: offen', 300, ry, { width: 245, align: 'right' });
-    ry = doc.y;
-  }
+  ry = doc.y;
 
   let ty = Math.max(y, ry) + 12;
 

@@ -362,13 +362,15 @@ function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit,
           </span>
         </button>
         <div className="bt-day-actions">
-          <a
-            className="btn btn-sm btn-ghost"
-            href={`/api/projects/${projectId}/bautagebuch-pdf?date=${day.date}`}
-            title="Bautagebuch dieses Tages als PDF exportieren (Wetter, Mitarbeiter mit Zeiten und zugeordneten Arbeiten, Material und Geräte)"
-          >
-            <Download size={14} /> Bautagebuch-PDF
-          </a>
+          {locked && (
+            <a
+              className="btn btn-sm btn-ghost"
+              href={`/api/projects/${projectId}/bautagebuch-pdf?date=${day.date}`}
+              title="Bautagebuch dieses Tages als PDF exportieren (genehmigter Tag: Wetter, Mitarbeiter, ausgeführte Arbeiten, Material, Maschineneinsatz, Eintragungen)"
+            >
+              <Download size={14} /> Bautagebuch-PDF
+            </a>
+          )}
           {hasRapport && (
             <a
               className="btn btn-sm btn-ghost"
@@ -550,10 +552,13 @@ function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit,
                   Abgelehnt von <strong>{day.reviewed_by_name || '–'}</strong>
                   {day.reviewed_at ? ` am ${fmtDateTime(day.reviewed_at)}` : ''}
                   {day.review_note ? ` · Begründung: ${day.review_note}` : ''}. Der Tag kann überarbeitet werden und gilt
-                  danach wieder als ungeprüft.
+                  danach wieder als ungeprüft. Das Bautagebuch-PDF ist erst nach der Genehmigung verfügbar.
                 </span>
               ) : (
-                <span>Noch nicht geprüft – ein Bauleiter oder Administrator muss diesen Tag prüfen und genehmigen.</span>
+                <span>
+                  Noch nicht geprüft – ein Bauleiter oder Administrator muss diesen Tag prüfen und genehmigen. Das
+                  Bautagebuch-PDF ist erst nach der Genehmigung verfügbar.
+                </span>
               )}
             </div>
             {canPlan && (
@@ -3394,7 +3399,8 @@ export default function ProjectDetail() {
               )}
               <p className="muted">
                 Nach der Genehmigung ist der Tag gesperrt – Änderungen an Zuordnungen und Eintragungen sind erst nach
-                dem Zurücknehmen der Genehmigung wieder möglich.
+                dem Zurücknehmen der Genehmigung wieder möglich. Das Bautagebuch-PDF steht ab der Genehmigung zur
+                Verfügung.
               </p>
             </>
           ) : btReview.day.review_status === 'genehmigt' ? (

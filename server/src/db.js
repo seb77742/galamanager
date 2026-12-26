@@ -411,6 +411,77 @@ CREATE TABLE IF NOT EXISTS bautagebuch_notes (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, date)
 );
+
+-- Kalkulation: Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges)
+CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL CHECK (category IN ('lohn','material','geraet','pflanze','fremdunternehmer','sonstiges')),
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  unit_price NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_stammdaten_category ON kalkulation_stammdaten(category);
+
+-- Vorkalkulationen: differenzierte Zuschlagssätze je Kostenart, USt., Kunde/Objekt, optional verknüpftes Projekt (Auftrag)
+CREATE TABLE IF NOT EXISTS kalkulationen (
+  id SERIAL PRIMARY KEY,
+  kalkulation_number TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  client_name TEXT,
+  client_address TEXT,
+  site_address TEXT,
+  description TEXT,
+  note TEXT,
+  surcharge_lohn NUMERIC(7,2) NOT NULL DEFAULT 80 CHECK (surcharge_lohn >= 0),
+  surcharge_material NUMERIC(7,2) NOT NULL DEFAULT 15 CHECK (surcharge_material >= 0),
+  surcharge_geraet NUMERIC(7,2) NOT NULL DEFAULT 20 CHECK (surcharge_geraet >= 0),
+  surcharge_pflanze NUMERIC(7,2) NOT NULL DEFAULT 15 CHECK (surcharge_pflanze >= 0),
+  surcharge_fremdunternehmer NUMERIC(7,2) NOT NULL DEFAULT 10 CHECK (surcharge_fremdunternehmer >= 0),
+  surcharge_sonstiges NUMERIC(7,2) NOT NULL DEFAULT 10 CHECK (surcharge_sonstiges >= 0),
+  vat_rate NUMERIC(5,2) NOT NULL DEFAULT 19 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  auftrag_datum DATE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalkulationen_project ON kalkulationen(project_id);
+
+-- Positionen einer Vorkalkulation (Kostenart, Stammdaten-Bezug, Menge/Einheit, Einzelkosten je Einheit)
+CREATE TABLE IF NOT EXISTS kalkulation_items (
+  id SERIAL PRIMARY KEY,
+  kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  category TEXT NOT NULL CHECK (category IN ('lohn','material','geraet','pflanze','fremdunternehmer','sonstiges')),
+  stammdaten_id INTEGER REFERENCES kalkulation_stammdaten(id) ON DELETE SET NULL,
+  description TEXT NOT NULL,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  unit_cost NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalkulation_items_kalk ON kalkulation_items(kalkulation_id);
+
+-- Ausgegebene PDF-Dokumente je Vorkalkulation (Nummer und Datum bleiben stabil) + Nummernkreise
+CREATE TABLE IF NOT EXISTS kalkulation_documents (
+  id SERIAL PRIMARY KEY,
+  kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('kostenvoranschlag','angebot','auftragsbestaetigung','rechnung')),
+  doc_number TEXT NOT NULL UNIQUE,
+  doc_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (kalkulation_id, doc_type)
+);
+CREATE TABLE IF NOT EXISTS kalkulation_document_counters (
+  doc_type TEXT NOT NULL,
+  year INTEGER NOT NULL,
+  last_no INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (doc_type, year)
+);
 `;
 
 const COLORS = {
@@ -730,6 +801,39 @@ async function seedDemoData(client) {
   console.log('Demo-Daten wurden angelegt.');
 }
 
+// Stammdaten der Kalkulation (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges) einmalig mit Beispielwerten füllen
+async function seedKalkulationStammdaten(client) {
+  const { rows } = await client.query('SELECT COUNT(*) AS c FROM kalkulation_stammdaten');
+  if (Number(rows[0].c) > 0) return;
+  const entries = [
+    ['lohn', 'Facharbeiter GaLaBau', 'h', 32.0, 'Geselle / Fachkraft'],
+    ['lohn', 'Helfer', 'h', 22.0, 'Helfer / Anlernkraft'],
+    ['lohn', 'Vorarbeiter', 'h', 38.0, 'Kolonnenführer / Vorarbeiter'],
+    ['material', 'Pflastersteine Beton', 'm²', 28.5, 'Standardformat, inkl. Bettung'],
+    ['material', 'Splitt 0/32', 't', 32.0, 'Tragschicht / Fugenmaterial'],
+    ['material', 'Zement', 'Sack', 6.5, '25 kg'],
+    ['material', 'Beton-Randsteine', 'lfm', 12.8, 'gerade Ausführung'],
+    ['geraet', 'Minibagger 2 t', 'h', 38.0, 'inkl. Betriebsstoffe'],
+    ['geraet', 'Rüttelplatte', 'h', 9.5, 'inkl. Betriebsstoffe'],
+    ['geraet', 'Radlader', 'h', 45.0, 'inkl. Betriebsstoffe'],
+    ['pflanze', 'Hainbuche Heister', 'Stück', 45.0, 'Höhe 125–150 cm, Ballen'],
+    ['pflanze', 'Stauden-Mix', 'Stück', 4.2, 'Topfware, Mischung'],
+    ['pflanze', 'Rollrasen', 'm²', 6.8, 'inkl. Verlegung nicht enthalten'],
+    ['fremdunternehmer', 'Erdarbeiten Subunternehmer', 'h', 55.0, 'Maschine und Fahrer'],
+    ['fremdunternehmer', 'Pflasterarbeiten Subunternehmer', 'm²', 24.0, 'Verlegung durch Nachunternehmer'],
+    ['sonstiges', 'Entsorgung Bauschutt', 'm³', 35.0, 'inkl. Container'],
+    ['sonstiges', 'Baustelle einrichten', 'pauschal', 450.0, 'Beschilderung, Absicherung'],
+    ['sonstiges', 'Kleinmaterial', 'pauschal', 1.0, 'Schrauben, Kleber, Verbrauchsmaterial'],
+  ];
+  for (const [category, name, unit, price, note] of entries) {
+    await client.query(
+      'INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note) VALUES ($1,$2,$3,$4,$5)',
+      [category, name, unit, price, note]
+    );
+  }
+  console.log('Kalkulations-Stammdaten wurden angelegt.');
+}
+
 export async function initDb() {
   const client = await pool.connect();
   try {
@@ -745,6 +849,7 @@ export async function initDb() {
         throw e;
       }
     }
+    await seedKalkulationStammdaten(client);
   } finally {
     client.release();
   }

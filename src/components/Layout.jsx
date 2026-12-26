@@ -15,6 +15,7 @@ import {
   Package,
   BookUser,
   Wrench,
+  Calculator,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -25,6 +26,7 @@ import { Avatar, Modal, Field } from './ui.jsx';
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/projekte', label: 'Projekte', icon: FolderKanban },
+  { to: '/kalkulation', label: 'Kalkulation', icon: Calculator, plannerOnly: true },
   { to: '/material', label: 'Material', icon: Package },
   { to: '/adressen', label: 'Adressen', icon: BookUser },
   { to: '/geraete', label: 'Geräte', icon: Wrench },
@@ -37,6 +39,8 @@ const PAGE_META = [
   { match: /^\/$/, title: 'Dashboard', subtitle: 'Überblick über deinen Betrieb' },
   { match: /^\/projekte\/[^/]+/, title: 'Projektdetails', subtitle: 'Zeiten, Material, Geräte und Leistungsverzeichnis' },
   { match: /^\/projekte/, title: 'Projekte', subtitle: 'Baustellen & Aufträge verwalten' },
+  { match: /^\/kalkulation\/[^/]+/, title: 'Vorkalkulation', subtitle: 'Zuschlagskalkulation, Dokumente & Auftrag' },
+  { match: /^\/kalkulation/, title: 'Kalkulation', subtitle: 'Vorkalkulation, Stammdaten & Dokumente' },
   { match: /^\/material/, title: 'Material', subtitle: 'Materiallisten für die Baustellen' },
   { match: /^\/adressen/, title: 'Adressen', subtitle: 'Kunden & Lieferanten verwalten' },
   { match: /^\/geraete/, title: 'Geräte', subtitle: 'Geräteliste des Betriebs' },
@@ -105,7 +109,7 @@ function PasswordModal({ onClose }) {
 }
 
 export default function Layout() {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, canPlan } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -113,7 +117,7 @@ export default function Layout() {
   const [pwOpen, setPwOpen] = useState(false);
 
   const meta = PAGE_META.find((m) => m.match.test(location.pathname)) || PAGE_META[0];
-  const navItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const navItems = NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.plannerOnly || canPlan));
 
   async function handleLogout() {
     await logout();

@@ -12,12 +12,15 @@ import Devices from './pages/Devices.jsx';
 import TimeTracking from './pages/TimeTracking.jsx';
 import Planning from './pages/Planning.jsx';
 import Employees from './pages/Employees.jsx';
+import Kalkulation from './pages/Kalkulation.jsx';
+import KalkulationDetail from './pages/KalkulationDetail.jsx';
 
-function Protected({ adminOnly = false, children }) {
+function Protected({ adminOnly = false, plannerOnly = false, children }) {
   const { user, loading } = useAuth();
   if (loading) return <FullScreenLoading />;
   if (!user) return <Navigate to="/login" replace />;
   if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />;
+  if (plannerOnly && user.role !== 'admin' && user.role !== 'bauleiter') return <Navigate to="/" replace />;
   return children;
 }
 
@@ -35,6 +38,22 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/projekte" element={<Projects />} />
         <Route path="/projekte/:id" element={<ProjectDetail />} />
+        <Route
+          path="/kalkulation"
+          element={
+            <Protected plannerOnly>
+              <Kalkulation />
+            </Protected>
+          }
+        />
+        <Route
+          path="/kalkulation/:id"
+          element={
+            <Protected plannerOnly>
+              <KalkulationDetail />
+            </Protected>
+          }
+        />
         <Route path="/material" element={<Materials />} />
         <Route path="/adressen" element={<Addresses />} />
         <Route path="/geraete" element={<Devices />} />

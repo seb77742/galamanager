@@ -185,7 +185,7 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
                   pflegen.
                 </>
               ) : (
-                'Aus dem Bereich Adressen (Kunden) – die Anschrift wird in „Adresse / Baustelle“ übernommen.'
+                'Aus dem Bereich Adressen (Kunden) – die Anschrift wird in „Baustellenadresse“ übernommen.'
               )
             }
           >
@@ -209,7 +209,7 @@ function ProjectFormModal({ project, projects, onClose, onSaved }) {
               ))}
             </select>
           </Field>
-          <Field label="Adresse / Baustelle">
+          <Field label="Baustellenadresse">
             <input value={form.address} onChange={set('address')} placeholder="Straße, PLZ Ort" />
           </Field>
           <Field label="Startdatum">

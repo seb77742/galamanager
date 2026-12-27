@@ -2379,6 +2379,53 @@ input[type='date'] {
   color: var(--muted);
 }
 
+/* Status-Auswahl der Kalkulation (Angebot in Bearbeitung / abgegeben / Auftrag erhalten / nicht erhalten) */
+.kalk-status-select {
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong, #cbd5e1);
+  border-radius: 999px;
+  background-color: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.kalk-status-select.is-lg {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.kalk-status-select:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.kalk-status-select.tone-blue {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.kalk-status-select.tone-amber {
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.kalk-status-select.tone-green {
+  background-color: #ecfdf3;
+  border-color: #86efac;
+  color: #166534;
+}
+.kalk-status-select.tone-red {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+.kalk-status-select option {
+  background-color: #ffffff;
+  color: var(--ink);
+}
+
 /* Vergütung (Lohn/Gehalt) – nur für Administratoren sichtbar */
 .user-pay {
   display: flex;
@@ -6932,5 +6979,86 @@ h4.lv-title-edit {
   }
   .jp-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Kalkulation: Kataloge in den Stammdaten ---------- */
+.kalk-katalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kalk-katalog {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.kalk-katalog.is-open {
+  border-color: var(--line-strong, #c9d6cd);
+}
+.kalk-katalog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+.kalk-katalog-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kalk-katalog-toggle strong {
+  overflow-wrap: anywhere;
+}
+.kalk-katalog-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kalk-katalog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 14px;
+  padding: 10px 14px 0;
+}
+.kalk-katalog-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.kalk-katalog-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.kalk-katalog .table-wrap {
+  margin: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.kalk-katalog-table {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .kalk-katalog-actions {
+    flex-wrap: wrap;
   }
 }

@@ -487,6 +487,8 @@ CREATE TABLE IF NOT EXISTS kalkulationen (
   surcharge_fremdunternehmer NUMERIC(7,2) NOT NULL DEFAULT 10 CHECK (surcharge_fremdunternehmer >= 0),
   surcharge_sonstiges NUMERIC(7,2) NOT NULL DEFAULT 10 CHECK (surcharge_sonstiges >= 0),
   vat_rate NUMERIC(5,2) NOT NULL DEFAULT 19 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+  status TEXT NOT NULL DEFAULT 'angebot_in_bearbeitung'
+    CHECK (status IN ('angebot_in_bearbeitung','angebot_abgegeben','auftrag_erhalten','auftrag_nicht_erhalten')),
   project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
   auftrag_datum DATE,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -508,6 +510,19 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS component_basis TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS project_name TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS service_name TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_date DATE;
+-- Nachrüstung: Status der Kalkulation (Angebot in Bearbeitung / abgegeben / Auftrag erhalten / nicht erhalten)
+-- Bestehende Kalkulationen mit verknüpftem Projekt erhalten einmalig den Status "Auftrag erhalten".
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'kalkulationen' AND column_name = 'status'
+  ) THEN
+    ALTER TABLE kalkulationen ADD COLUMN status TEXT NOT NULL DEFAULT 'angebot_in_bearbeitung'
+      CHECK (status IN ('angebot_in_bearbeitung','angebot_abgegeben','auftrag_erhalten','auftrag_nicht_erhalten'));
+    UPDATE kalkulationen SET status = 'auftrag_erhalten' WHERE project_id IS NOT NULL;
+  END IF;
+END $$;
 -- Nachrüstung: Standard-Bieter (Sebastian Abel) für EFB/GAEB und Kopfdaten, falls noch kein Bieter hinterlegt ist
 UPDATE kalkulationen
    SET bidder = 'Sebastian Abel, In der Clamm 14, 68766 Hockenheim'
@@ -675,6 +690,29 @@ CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_offers (
   UNIQUE (supplier_id, position_id)
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_pf_offers_supplier ON kalkulation_preisanfrage_offers(supplier_id);
+
+-- Kataloge (z. B. je Baustoffhändler / Lieferant) mit allen Materialien des Katalogs
+CREATE TABLE IF NOT EXISTS kalkulation_kataloge (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS kalkulation_katalog_artikel (
+  id SERIAL PRIMARY KEY,
+  katalog_id INTEGER NOT NULL REFERENCES kalkulation_kataloge(id) ON DELETE CASCADE,
+  article_no TEXT,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  unit_price NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_katalog_artikel_katalog ON kalkulation_katalog_artikel(katalog_id);
 
 -- Jahresplanung (Plankostenrechnung): Planungszeitraum (12 Monate), Mitarbeiter, Geräte, Einzel- und Gemeinkosten
 CREATE TABLE IF NOT EXISTS jahresplanungen (

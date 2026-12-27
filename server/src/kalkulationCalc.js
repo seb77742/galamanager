@@ -150,6 +150,14 @@ export function isoDateOnly(value) {
   return match ? match[1] : null;
 }
 
+export const KALK_STATUSES = [
+  'angebot_in_bearbeitung',
+  'angebot_abgegeben',
+  'auftrag_erhalten',
+  'auftrag_nicht_erhalten',
+];
+export const DEFAULT_KALK_STATUS = 'angebot_in_bearbeitung';
+
 export function normalizeKalkulation(row) {
   if (!row) return row;
   const bidder = row.bidder === null || row.bidder === undefined ? '' : String(row.bidder).trim();
@@ -159,6 +167,7 @@ export function normalizeKalkulation(row) {
     tender_date: isoDateOnly(row.tender_date),
     ansatz: normalizeStoredAnsatz(row.ansatz),
     vat_rate: Number(row.vat_rate) || 0,
+    status: KALK_STATUSES.includes(row.status) ? row.status : DEFAULT_KALK_STATUS,
   };
 }
 

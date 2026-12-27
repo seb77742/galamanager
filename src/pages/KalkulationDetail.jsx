@@ -33,6 +33,7 @@ import {
 } from '../lib/kalkulation.js';
 import { KalkulationsAnsatzPanel } from '../components/KalkulationAnsatz.jsx';
 import KalkulationPositionCalc from '../components/KalkulationPositionCalc.jsx';
+import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationPreisanfrage from '../components/KalkulationPreisanfrage.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
@@ -1385,6 +1386,7 @@ export default function KalkulationDetail() {
   const [materialQuellen, setMaterialQuellen] = useState([]);
   const [stockQuellen, setStockQuellen] = useState([]);
   const [deviceQuellen, setDeviceQuellen] = useState([]);
+  const [kataloge, setKataloge] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1430,8 +1432,9 @@ export default function KalkulationDetail() {
       api('/materials'),
       api('/stock-items'),
       api('/devices'),
+      api('/kalkulation/kataloge'),
     ])
-      .then(([d, s, a, ab, sp, m, st, dv]) => {
+      .then(([d, s, a, ab, sp, m, st, dv, kat]) => {
         if (!alive) return;
         setData(d);
         setStammdaten(s.items || []);
@@ -1441,6 +1444,7 @@ export default function KalkulationDetail() {
         setMaterialQuellen(m.materials || []);
         setStockQuellen(st.items || []);
         setDeviceQuellen(dv.devices || []);
+        setKataloge(kat.kataloge || []);
         setError('');
       })
       .catch((err) => {
@@ -1919,15 +1923,14 @@ export default function KalkulationDetail() {
         <div className="kalk-hero-main">
           <div className="project-top">
             <span className="project-number">{kalk.kalkulation_number}</span>
-            {project ? (
-              <span className="badge badge-green">
-                <span className="badge-dot" /> Auftrag
-              </span>
-            ) : (
-              <span className="badge badge-gray">
-                <span className="badge-dot" /> Vorkalkulation
-              </span>
-            )}
+            <KalkulationStatusSelect
+              kalkulationId={kalk.id}
+              value={kalk.status}
+              large
+              onChange={(next) =>
+                setData((d) => (d ? { ...d, kalkulation: { ...d.kalkulation, status: next } } : d))
+              }
+            />
           </div>
           <h2>{kalk.title}</h2>
           <div className="project-facts">
@@ -2498,6 +2501,7 @@ export default function KalkulationDetail() {
           materialQuellen={materialQuellen}
           stockQuellen={stockQuellen}
           deviceQuellen={deviceQuellen}
+          kataloge={kataloge}
           onSelectPosition={setCalcPositionId}
           onClose={() => setCalcPositionId(null)}
           onChanged={reload}

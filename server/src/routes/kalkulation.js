@@ -9,6 +9,7 @@ import {
   KALK_DOC_LABELS,
   KALK_ANSATZ_METHODS,
   KALK_DISTRIBUTIONS,
+  KALK_STATUSES,
   normalizeKalkulation,
   normalizeStoredAnsatz,
   defaultAnsatz,
@@ -626,6 +627,162 @@ router.delete('/stammdaten-positionen/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Kataloge (z. B. je Baustoffhändler / Lieferant) mit Materialien ---
+
+const KATALOG_ARTIKEL_COLUMNS =
+  'id, katalog_id, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
+
+function normalizeKatalogArtikel(row) {
+  return { ...row, unit_price: Number(row.unit_price) || 0 };
+}
+
+async function fetchKataloge(db = pool, katalogId = null) {
+  const kats = (
+    await db.query(
+      `SELECT k.id, k.name, k.note, k.created_by, cu.name AS created_by_name, k.created_at, k.updated_at
+         FROM kalkulation_kataloge k
+         LEFT JOIN users cu ON cu.id = k.created_by
+        ${katalogId ? 'WHERE k.id = $1' : ''}
+        ORDER BY k.name, k.id`,
+      katalogId ? [katalogId] : []
+    )
+  ).rows;
+  if (kats.length === 0) return [];
+  const artikel = (
+    await db.query(
+      `SELECT ${KATALOG_ARTIKEL_COLUMNS}
+         FROM kalkulation_katalog_artikel
+        WHERE katalog_id = ANY($1::int[])
+        ORDER BY sort_order, name, id`,
+      [kats.map((k) => k.id)]
+    )
+  ).rows.map(normalizeKatalogArtikel);
+  const byKatalog = new Map();
+  for (const a of artikel) {
+    if (!byKatalog.has(a.katalog_id)) byKatalog.set(a.katalog_id, []);
+    byKatalog.get(a.katalog_id).push(a);
+  }
+  return kats.map((k) => ({ ...k, artikel: byKatalog.get(k.id) || [] }));
+}
+
+function parseKatalogBody(body, existing = null) {
+  const b = body || {};
+  const name = clean(b.name !== undefined ? b.name : existing?.name);
+  if (!name) throw new HttpError(400, 'Bitte eine Bezeichnung für den Katalog angeben.');
+  if (name.length > 200) throw new HttpError(400, 'Die Bezeichnung des Katalogs ist zu lang.');
+  const note = clean(b.note !== undefined ? b.note : existing?.note);
+  if (note && note.length > 2000) throw new HttpError(400, 'Die Notiz des Katalogs ist zu lang.');
+  return { name, note };
+}
+
+function parseKatalogArtikelBody(body, existing = null) {
+  const b = body || {};
+  const article_no = clean(b.article_no !== undefined ? b.article_no : existing?.article_no);
+  if (article_no && article_no.length > 100) throw new HttpError(400, 'Die Artikelnummer ist zu lang.');
+  const name = clean(b.name !== undefined ? b.name : existing?.name);
+  if (!name) throw new HttpError(400, 'Bitte eine Materialbezeichnung angeben.');
+  if (name.length > 300) throw new HttpError(400, 'Die Materialbezeichnung ist zu lang.');
+  const unit = clean(b.unit !== undefined ? b.unit : existing?.unit);
+  if (!unit) throw new HttpError(400, 'Bitte eine Einheit angeben.');
+  if (unit.length > 30) throw new HttpError(400, 'Die Einheit ist zu lang.');
+  const unit_price = parsePrice(
+    b.unit_price !== undefined ? b.unit_price : existing?.unit_price,
+    'Der Preis des Katalogmaterials'
+  );
+  const note = clean(b.note !== undefined ? b.note : existing?.note);
+  if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz des Katalogmaterials ist zu lang.');
+  return { article_no, name, unit, unit_price, note };
+}
+
+router.get('/kataloge', async (req, res) => {
+  res.json({ kataloge: await fetchKataloge(pool) });
+});
+
+router.post('/kataloge', async (req, res) => {
+  const data = parseKatalogBody(req.body || {});
+  const { rows } = await pool.query(
+    'INSERT INTO kalkulation_kataloge (name, note, created_by) VALUES ($1,$2,$3) RETURNING id',
+    [data.name, data.note, req.user.id]
+  );
+  const [katalog] = await fetchKataloge(pool, rows[0].id);
+  res.status(201).json({ katalog });
+});
+
+router.put('/kataloge/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Katalog-ID ist ungültig.');
+  const existing = (await pool.query('SELECT * FROM kalkulation_kataloge WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Katalog nicht gefunden.');
+  const data = parseKatalogBody(req.body || {}, existing);
+  await pool.query(
+    'UPDATE kalkulation_kataloge SET name = $1, note = $2, updated_at = now() WHERE id = $3',
+    [data.name, data.note, id]
+  );
+  const [katalog] = await fetchKataloge(pool, id);
+  res.json({ katalog });
+});
+
+router.delete('/kataloge/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Katalog-ID ist ungültig.');
+  const { rowCount } = await pool.query('DELETE FROM kalkulation_kataloge WHERE id = $1', [id]);
+  if (!rowCount) throw new HttpError(404, 'Katalog nicht gefunden.');
+  res.json({ ok: true });
+});
+
+router.post('/kataloge/:id/artikel', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Katalog-ID ist ungültig.');
+  const existing = (await pool.query('SELECT id FROM kalkulation_kataloge WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Katalog nicht gefunden.');
+  const data = parseKatalogArtikelBody(req.body || {});
+  const { rows } = await pool.query(
+    `INSERT INTO kalkulation_katalog_artikel (katalog_id, article_no, name, unit, unit_price, note, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
+     RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+    [id, data.article_no, data.name, data.unit, data.unit_price, data.note]
+  );
+  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+  res.status(201).json({ artikel: normalizeKatalogArtikel(rows[0]) });
+});
+
+router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
+  const id = Number(req.params.id);
+  const artikelId = Number(req.params.artikelId);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(artikelId) || artikelId <= 0) {
+    throw new HttpError(400, 'Katalog- oder Artikel-ID ist ungültig.');
+  }
+  const existing = (
+    await pool.query('SELECT * FROM kalkulation_katalog_artikel WHERE id = $1 AND katalog_id = $2', [artikelId, id])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
+  const data = parseKatalogArtikelBody(req.body || {}, existing);
+  const { rows } = await pool.query(
+    `UPDATE kalkulation_katalog_artikel
+        SET article_no = $1, name = $2, unit = $3, unit_price = $4, note = $5, updated_at = now()
+      WHERE id = $6 AND katalog_id = $7
+      RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+    [data.article_no, data.name, data.unit, data.unit_price, data.note, artikelId, id]
+  );
+  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+  res.json({ artikel: normalizeKatalogArtikel(rows[0]) });
+});
+
+router.delete('/kataloge/:id/artikel/:artikelId', async (req, res) => {
+  const id = Number(req.params.id);
+  const artikelId = Number(req.params.artikelId);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(artikelId) || artikelId <= 0) {
+    throw new HttpError(400, 'Katalog- oder Artikel-ID ist ungültig.');
+  }
+  const { rowCount } = await pool.query(
+    'DELETE FROM kalkulation_katalog_artikel WHERE id = $1 AND katalog_id = $2',
+    [artikelId, id]
+  );
+  if (!rowCount) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
+  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+  res.json({ ok: true });
+});
+
 // --- Vorkalkulationen (Kopfdaten, Arbeitsbereich, Kalkulationsansatz) ---
 
 function legacyAnsatzFromBody(b) {
@@ -739,6 +896,7 @@ router.get('/', async (req, res) => {
       site_address: row.site_address,
       description: row.description,
       note: row.note,
+      status: kalk.status,
       project_id: row.project_id,
       project_number: row.project_number,
       project_name: row.linked_project_name,
@@ -2052,7 +2210,8 @@ router.post('/:id/auftrag', async (req, res) => {
 
     await client.query(
       `UPDATE kalkulationen
-          SET project_id = $1, auftrag_datum = (now() AT TIME ZONE 'Europe/Berlin')::date, updated_at = now()
+          SET project_id = $1, auftrag_datum = (now() AT TIME ZONE 'Europe/Berlin')::date,
+              status = 'auftrag_erhalten', updated_at = now()
         WHERE id = $2`,
       [projectId, id]
     );
@@ -2611,6 +2770,22 @@ router.get('/:id', async (req, res) => {
   const detail = await fetchKalkulationDetail(id);
   if (!detail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
   res.json(detail);
+});
+
+// Status der Kalkulation setzen: angebot_in_bearbeitung | angebot_abgegeben | auftrag_erhalten | auftrag_nicht_erhalten
+router.put('/:id/status', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  const status = clean(req.body?.status);
+  if (!KALK_STATUSES.includes(status)) {
+    throw new HttpError(400, 'Bitte einen gültigen Status auswählen.');
+  }
+  const { rows } = await pool.query(
+    'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
+    [status, id]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  res.json({ id: rows[0].id, status: rows[0].status });
 });
 
 router.put('/:id', async (req, res) => {

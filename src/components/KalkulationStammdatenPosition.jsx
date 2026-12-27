@@ -53,6 +53,7 @@ export default function StammdatenPositionFormModal({
   materialQuellen = [],
   stockQuellen = [],
   deviceQuellen = [],
+  kataloge = [],
   onClose,
   onSaved,
 }) {
@@ -78,8 +79,8 @@ export default function StammdatenPositionFormModal({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const externalQuellen = useMemo(
-    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen }),
-    [materialQuellen, stockQuellen, deviceQuellen]
+    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen, kataloge }),
+    [materialQuellen, stockQuellen, deviceQuellen, kataloge]
   );
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -97,6 +98,7 @@ export default function StammdatenPositionFormModal({
       : compForm.category === 'geraet'
         ? externalQuellen.geraet
         : [];
+  const categoryKataloge = compForm.category === 'material' ? externalQuellen.kataloge : [];
   const compCost = toNum(compForm.unit_cost);
   const compQty = toNum(compForm.quantity);
   const compValid =
@@ -151,7 +153,11 @@ export default function StammdatenPositionFormModal({
   function onPickStamm(e) {
     const value = e.target.value;
     if (isExternalStammdatenKey(value)) {
-      const ext = [...externalQuellen.material, ...externalQuellen.geraet].find((x) => x.key === value);
+      const ext = [
+        ...externalQuellen.material,
+        ...externalQuellen.geraet,
+        ...externalQuellen.kataloge.flatMap((g) => g.items),
+      ].find((x) => x.key === value);
       if (!ext) {
         setCompForm((f) => ({ ...f, stammdaten_id: '' }));
         return;
@@ -446,6 +452,16 @@ export default function StammdatenPositionFormModal({
                     ))}
                   </optgroup>
                 )}
+                {categoryKataloge.map((group) => (
+                  <optgroup key={group.katalog_id} label={`Katalog: ${group.name}`}>
+                    {group.items.map((ext) => (
+                      <option key={ext.key} value={ext.key}>
+                        {ext.article_no ? `${ext.article_no} · ` : ''}
+                        {ext.name} · {fmtEuroUnit(ext.price)} / {ext.unit}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
             </Field>
             <Field label="Bezeichnung" required className="span-2">
@@ -492,7 +508,7 @@ export default function StammdatenPositionFormModal({
               />
             </Field>
           </div>
-          {categoryStamm.length === 0 && categoryExternal.length === 0 && (
+          {categoryStamm.length === 0 && categoryExternal.length === 0 && categoryKataloge.length === 0 && (
             <p className="field-hint">
               Für die Kostenart "{catMeta.label}" sind noch keine Stammdaten angelegt - der Bestandteil kann manuell erfasst
               werden oder{' '}

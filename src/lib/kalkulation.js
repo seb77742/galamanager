@@ -198,6 +198,18 @@ export function calcComponent({ category, quantity, unitCost, ansatz, override =
   };
 }
 
+// Status einer Vorkalkulation / eines Angebots
+export const KALK_STATUS_OPTIONS = [
+  { value: 'angebot_in_bearbeitung', label: 'Angebot in Bearbeitung', tone: 'blue' },
+  { value: 'angebot_abgegeben', label: 'Angebot abgegeben', tone: 'amber' },
+  { value: 'auftrag_erhalten', label: 'Auftrag erhalten', tone: 'green' },
+  { value: 'auftrag_nicht_erhalten', label: 'Auftrag nicht erhalten', tone: 'red' },
+];
+
+export function kalkStatusMeta(status) {
+  return KALK_STATUS_OPTIONS.find((o) => o.value === status) || KALK_STATUS_OPTIONS[0];
+}
+
 export function customerAddress(a) {
   const line2 = [a?.zip, a?.city].filter(Boolean).join(' ');
   return [a?.street, line2].filter(Boolean).join('\n');
@@ -212,7 +224,12 @@ export function isExternalStammdatenKey(value) {
   return typeof value === 'string' && value.startsWith(EXTERNAL_STAMMDATEN_PREFIX);
 }
 
-export function buildExternalQuellen({ materialQuellen = [], stockQuellen = [], deviceQuellen = [] } = {}) {
+export function buildExternalQuellen({
+  materialQuellen = [],
+  stockQuellen = [],
+  deviceQuellen = [],
+  kataloge = [],
+} = {}) {
   const validPrice = (v) => v !== null && v !== undefined && String(v).trim() !== '';
   const material = [];
   const seenMat = new Set();
@@ -260,5 +277,34 @@ export function buildExternalQuellen({ materialQuellen = [], stockQuellen = [], 
       note: d?.note || '',
     });
   }
-  return { material, geraet };
+  // Katalog-Materialien (z. B. je Baustoffhändler), gruppiert nach Katalog
+  const katalogGroups = [];
+  const seenKatalog = new Set();
+  for (const k of kataloge) {
+    const items = [];
+    for (const a of k?.artikel || k?.articles || []) {
+      const name = String(a?.name || '').trim();
+      if (!name) continue;
+      const price = Number(a?.unit_price ?? a?.price);
+      if (!Number.isFinite(price)) continue;
+      const unit = String(a?.unit || '').trim();
+      const dedupe = `${k?.id}|${name.toLowerCase()}|${unit.toLowerCase()}|${price}`;
+      if (seenKatalog.has(dedupe)) continue;
+      seenKatalog.add(dedupe);
+      items.push({
+        key: `${EXTERNAL_STAMMDATEN_PREFIX}katalog-${a.id}`,
+        source: k?.name || 'Katalog',
+        name,
+        unit,
+        price,
+        article_no: a?.article_no || '',
+        note: a?.note || '',
+      });
+    }
+    if (items.length > 0) {
+      katalogGroups.push({ katalog_id: k?.id, name: k?.name || 'Katalog', items });
+    }
+  }
+
+  return { material, geraet, kataloge: katalogGroups };
 }

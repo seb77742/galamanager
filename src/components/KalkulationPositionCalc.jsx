@@ -61,6 +61,7 @@ export default function KalkulationPositionCalc({
   materialQuellen = [],
   stockQuellen = [],
   deviceQuellen = [],
+  kataloge = [],
   onSelectPosition,
   onClose,
   onChanged,
@@ -87,8 +88,8 @@ export default function KalkulationPositionCalc({
 
   const pickedSp = stammdatenPositionen.find((s) => String(s.id) === spId) || null;
   const externalQuellen = useMemo(
-    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen }),
-    [materialQuellen, stockQuellen, deviceQuellen]
+    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen, kataloge }),
+    [materialQuellen, stockQuellen, deviceQuellen, kataloge]
   );
 
   const posQtyValue = posForm.quantity.trim() === '' ? 0 : Number(String(posForm.quantity).replace(',', '.'));
@@ -193,7 +194,11 @@ export default function KalkulationPositionCalc({
   function onPickStamm(e) {
     const value = e.target.value;
     if (isExternalStammdatenKey(value)) {
-      const ext = [...externalQuellen.material, ...externalQuellen.geraet].find((x) => x.key === value);
+      const ext = [
+        ...externalQuellen.material,
+        ...externalQuellen.geraet,
+        ...externalQuellen.kataloge.flatMap((g) => g.items),
+      ].find((x) => x.key === value);
       if (!ext) {
         setForm((f) => ({ ...f, stammdaten_id: '' }));
         return;
@@ -252,6 +257,7 @@ export default function KalkulationPositionCalc({
       : form.category === 'geraet'
         ? externalQuellen.geraet
         : [];
+  const categoryKataloge = form.category === 'material' ? externalQuellen.kataloge : [];
 
   async function submitComponent(e) {
     e.preventDefault();
@@ -764,6 +770,16 @@ export default function KalkulationPositionCalc({
                     ))}
                   </optgroup>
                 )}
+                {categoryKataloge.map((group) => (
+                  <optgroup key={group.katalog_id} label={`Katalog: ${group.name}`}>
+                    {group.items.map((ext) => (
+                      <option key={ext.key} value={ext.key}>
+                        {ext.article_no ? `${ext.article_no} · ` : ''}
+                        {ext.name} · {fmtEuroUnit(ext.price)} / {ext.unit}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
             </Field>
             <Field label="Bezeichnung" required className="span-2">
@@ -813,7 +829,7 @@ export default function KalkulationPositionCalc({
               />
             </Field>
           </div>
-          {categoryStamm.length === 0 && categoryExternal.length === 0 && (
+          {categoryStamm.length === 0 && categoryExternal.length === 0 && categoryKataloge.length === 0 && (
             <p className="field-hint">
               Für die Kostenart „{catMeta.label}“ sind noch keine Stammdaten angelegt – die Position kann manuell erfasst
               werden oder{' '}

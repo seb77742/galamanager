@@ -39,6 +39,8 @@ import {
 import AnsatzFields from '../components/KalkulationAnsatz.jsx';
 import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosition.jsx';
 import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx';
+import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
+import KalkulationKataloge from '../components/KalkulationKataloge.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const CATEGORY_ICONS = {
@@ -461,6 +463,7 @@ export default function Kalkulation() {
   const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
   const [stammPositionen, setStammPositionen] = useState([]);
+  const [kataloge, setKataloge] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [materialQuellen, setMaterialQuellen] = useState([]);
   const [stockQuellen, setStockQuellen] = useState([]);
@@ -495,13 +498,15 @@ export default function Kalkulation() {
       api('/materials'),
       api('/stock-items'),
       api('/devices'),
+      api('/kalkulation/kataloge'),
     ])
-      .then(([k, s, a, sp, m, st, d]) => {
+      .then(([k, s, a, sp, m, st, d, kat]) => {
         if (!alive) return;
         setKalkulationen(k.kalkulationen || []);
         setStammdaten(s.items || []);
         setArbeitsbereiche(a.items || []);
         setStammPositionen(sp.items || []);
+        setKataloge(kat.kataloge || []);
         setMaterialQuellen(m.materials || []);
         setStockQuellen(st.items || []);
         setDeviceQuellen(d.devices || []);
@@ -764,15 +769,13 @@ export default function Kalkulation() {
                 <article key={k.id} className="card kalk-card">
                   <div className="kalk-card-head">
                     <span className="project-number">{k.kalkulation_number}</span>
-                    {k.project_id ? (
-                      <span className="badge badge-green">
-                        <span className="badge-dot" /> Auftrag
-                      </span>
-                    ) : (
-                      <span className="badge badge-gray">
-                        <span className="badge-dot" /> Vorkalkulation
-                      </span>
-                    )}
+                    <KalkulationStatusSelect
+                      kalkulationId={k.id}
+                      value={k.status}
+                      onChange={(next) =>
+                        setKalkulationen((list) => list.map((x) => (x.id === k.id ? { ...x, status: next } : x)))
+                      }
+                    />
                   </div>
                   <h3>
                     <Link to={`/kalkulation/${k.id}`} className="project-title-link">
@@ -1172,6 +1175,8 @@ export default function Kalkulation() {
               </div>
             )}
           </div>
+
+          <KalkulationKataloge kataloge={kataloge} onChanged={reload} />
         </>
       ) : tab === 'jahresplanung' && isAdmin ? (
         <KalkulationJahresplanung arbeitsbereiche={arbeitsbereiche} />
@@ -1301,6 +1306,7 @@ export default function Kalkulation() {
           materialQuellen={materialQuellen}
           stockQuellen={stockQuellen}
           deviceQuellen={deviceQuellen}
+          kataloge={kataloge}
           onClose={() => setStammPosModal(null)}
           onSaved={reload}
         />

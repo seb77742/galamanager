@@ -54,7 +54,7 @@ function buildEmailBody(kalk, pf, contactName = '') {
     `Guten Tag${contactName ? ` ${contactName}` : ''},`,
     '',
     `für das Projekt „${project}“ bitten wir Sie um Ihre Preisangabe (netto je Einheit) für die angefragten Positionen.`,
-    `Die Positionen finden Sie in der beigefügten Preisanfrage (PDF) sowie in der beigefügten GAEB-Datei (.x83). Bitte tragen Sie Einheitspreis und Gesamtpreis ein und senden Sie uns Ihre Rückmeldung${
+    `Bitte tragen Sie Einheitspreis und Gesamtpreis ein und senden Sie uns Ihre Rückmeldung${
       due ? ` bis zum ${due}` : ''
     }.`,
     '',

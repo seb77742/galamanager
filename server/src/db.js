@@ -506,11 +506,14 @@ CREATE TABLE IF NOT EXISTS kalkulation_positions (
   position_type TEXT NOT NULL DEFAULT 'normal',
   sort_order INTEGER NOT NULL DEFAULT 0,
   ansatz_override JSONB,
+  price_override NUMERIC(14,4),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_positions_kalk ON kalkulation_positions(kalkulation_id);
 CREATE INDEX IF NOT EXISTS idx_kalk_positions_title ON kalkulation_positions(title_id);
 ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS ansatz_override JSONB;
+-- Nachrüstung: manuell überschriebener EP netto je Einheit (leer = aus Bestandteilen kalkuliert)
+ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS price_override NUMERIC(14,4);
 
 -- Kalkulationsbestandteile je LV-Position (DATAflor-Teilleistungen): Menge (Mengen-/Zeitansatz je Einheit der LV-Position) und Einzelkosten
 CREATE TABLE IF NOT EXISTS kalkulation_components (

@@ -42,7 +42,7 @@ const STAMM_POSITION_COMPONENT_COLUMNS =
   'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const ARBEITSBEREICH_COLUMNS = 'id, number, name, method, distribution, settings, created_at, updated_at';
 const POSITION_COLUMNS =
-  'id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, ansatz_override, created_at';
+  'id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, ansatz_override, price_override, created_at';
 const COMPONENT_COLUMNS =
   'id, position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const TITLE_COLUMNS = 'id, kalkulation_id, parent_id, kind, title_no, name, sort_order, created_at';
@@ -70,7 +70,13 @@ function normalizeStammPositionComponent(row) {
 }
 
 function normalizePositionRow(row) {
-  return { ...row, quantity: Number(row.quantity) || 0, components: [] };
+  return {
+    ...row,
+    quantity: Number(row.quantity) || 0,
+    price_override:
+      row.price_override === null || row.price_override === undefined ? null : Number(row.price_override) || 0,
+    components: [],
+  };
 }
 
 function normalizeComponentRow(row) {
@@ -163,6 +169,8 @@ function flattenTreePositions(nodes, out = []) {
 }
 
 function calcHeader(calc) {
+  const price_adjustment_total = calc.price_adjustment_total || 0;
+  const component_net_total = calc.component_net_total || 0;
   return {
     method: calc.method,
     distribution: calc.distribution,
@@ -174,6 +182,8 @@ function calcHeader(calc) {
     surcharge_total: calc.surcharge_total,
     herstellkosten_total: calc.herstellkosten_total,
     selbstkosten_total: calc.selbstkosten_total,
+    component_net_total,
+    price_adjustment_total,
     net_total: calc.net_total,
     vat_rate: calc.vat_rate,
     vat_amount: calc.vat_amount,
@@ -1143,7 +1153,19 @@ function parsePositionBody(body, existing = null) {
   if (unit.length > 20) throw new HttpError(400, 'Die Einheit ist zu lang.');
   const position_type = b.position_type !== undefined ? clean(b.position_type) || 'normal' : existing?.position_type || 'normal';
   if (!POSITION_TYPES.includes(position_type)) throw new HttpError(400, 'Ungültige Positionsart.');
-  return { position_no, short_text, description, quantity: round2(quantity), unit, position_type };
+  // Optionaler manueller EP netto je Einheit (null/leer = aus Bestandteilen kalkulieren)
+  let price_override =
+    existing && existing.price_override !== null && existing.price_override !== undefined
+      ? Number(existing.price_override)
+      : null;
+  if (b.price_override !== undefined) {
+    if (b.price_override === null || b.price_override === '') {
+      price_override = null;
+    } else {
+      price_override = parsePrice(b.price_override, 'Der EP netto');
+    }
+  }
+  return { position_no, short_text, description, quantity: round2(quantity), unit, position_type, price_override };
 }
 
 router.post('/:id/positions', async (req, res) => {
@@ -1211,8 +1233,8 @@ router.post('/:id/positions', async (req, res) => {
     const sortOrder = Number(maxRes.rows[0].m) + 1;
     const { rows } = await client.query(
       `INSERT INTO kalkulation_positions (
-         kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${POSITION_COLUMNS}`,
+         kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, price_override)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${POSITION_COLUMNS}`,
       [
         kalkulationId,
         titleId,
@@ -1223,6 +1245,7 @@ router.post('/:id/positions', async (req, res) => {
         data.unit,
         data.position_type,
         sortOrder,
+        data.price_override,
       ]
     );
     const positionRow = rows[0];
@@ -1262,8 +1285,9 @@ router.put('/:id/positions/:positionId', async (req, res) => {
   const data = parsePositionBody(req.body || {}, existing);
   const { rows } = await pool.query(
     `UPDATE kalkulation_positions
-        SET position_no = $1, short_text = $2, description = $3, quantity = $4, unit = $5, position_type = $6
-      WHERE id = $7 AND kalkulation_id = $8 RETURNING ${POSITION_COLUMNS}`,
+        SET position_no = $1, short_text = $2, description = $3, quantity = $4, unit = $5, position_type = $6,
+            price_override = $7
+      WHERE id = $8 AND kalkulation_id = $9 RETURNING ${POSITION_COLUMNS}`,
     [
       data.position_no,
       data.short_text,
@@ -1271,6 +1295,7 @@ router.put('/:id/positions/:positionId', async (req, res) => {
       data.quantity,
       data.unit,
       data.position_type,
+      data.price_override,
       positionId,
       kalkulationId,
     ]

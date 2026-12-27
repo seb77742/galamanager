@@ -752,6 +752,110 @@ function KalkGaebExportModal({ kalkulation, onClose }) {
   );
 }
 
+// --- Direkt bearbeitbare Tabellenfelder (Menge, Einheit, EP netto, Titelbezeichnung) ---
+
+function formatInlineNumber(v) {
+  return v === null || v === undefined || v === '' ? '' : String(Number(v));
+}
+
+function InlineCellInput({
+  kind = 'text',
+  value,
+  onCommit,
+  disabled = false,
+  min,
+  step,
+  placeholder,
+  className = '',
+  list,
+  ariaLabel,
+  title,
+  size,
+  allowEmpty = false,
+}) {
+  const toDisplay = (v) => (kind === 'number' ? formatInlineNumber(v) : v === null || v === undefined ? '' : String(v));
+  const [draft, setDraft] = useState('');
+  const [focused, setFocused] = useState(false);
+  const skipCommitRef = useRef(false);
+  const shownValue = focused ? draft : toDisplay(value);
+
+  function commit() {
+    if (disabled) return;
+    if (kind === 'number') {
+      const raw = draft.trim();
+      const parsed = raw === '' ? null : Number(raw.replace(',', '.'));
+      if (parsed !== null && !Number.isFinite(parsed)) {
+        setDraft(formatInlineNumber(value));
+        return;
+      }
+      if (parsed === null) {
+        if (!allowEmpty) {
+          setDraft(formatInlineNumber(value));
+          return;
+        }
+        if (!(value === null || value === undefined || value === '')) onCommit(null);
+        return;
+      }
+      if (parsed < 0) {
+        setDraft(formatInlineNumber(value));
+        return;
+      }
+      const current = value === null || value === undefined || value === '' ? null : Number(value);
+      if (current !== null && Math.abs(parsed - current) < 1e-9) return;
+      onCommit(parsed);
+    } else {
+      const next = draft.trim();
+      const current = value === null || value === undefined ? '' : String(value);
+      if (next === current) return;
+      if (!next && !allowEmpty) return;
+      onCommit(next);
+    }
+  }
+
+  return (
+    <input
+      className={`kalk-inline-input ${kind === 'number' ? 'is-number' : ''} ${className}`}
+      type={kind === 'number' ? 'number' : 'text'}
+      inputMode={kind === 'number' ? 'decimal' : undefined}
+      min={min}
+      step={step}
+      value={shownValue}
+      placeholder={placeholder}
+      list={list}
+      size={size}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      title={title}
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={(e) => {
+        setFocused(true);
+        setDraft(toDisplay(value));
+        e.target.select?.();
+      }}
+      onBlur={() => {
+        if (skipCommitRef.current) {
+          skipCommitRef.current = false;
+          setFocused(false);
+          return;
+        }
+        const wasFocused = focused;
+        setFocused(false);
+        if (wasFocused) commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          skipCommitRef.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 // --- Gliederungspunkt mit Positionstabelle (wie im Projekt-Leistungsverzeichnis) ---
 
 function KalkTitleNode({
@@ -760,6 +864,7 @@ function KalkTitleNode({
   dragItem,
   dropTarget,
   moveBusy,
+  inlineBusyKey,
   onDragStartTitle,
   onDragStartPosition,
   onDragEnd,
@@ -769,6 +874,8 @@ function KalkTitleNode({
   onPositionDragOver,
   onPositionDragLeave,
   onPositionDrop,
+  onInlinePosition,
+  onInlineTitle,
   onAddPosition,
   onAddChild,
   onEditTitle,
@@ -817,7 +924,18 @@ function KalkTitleNode({
                 <span className="badge-dot" />
                 {LV_KIND_LABEL[node.kind] || 'Titel'}
               </span>
-              <h4>{node.name}</h4>
+              <h4 className="lv-title-edit">
+                <InlineCellInput
+                  kind="text"
+                  value={node.name}
+                  onCommit={(name) => onInlineTitle(node.id, name)}
+                  disabled={inlineBusyKey === `title-${node.id}` || moveBusy}
+                  className="kalk-inline-title"
+                  size={Math.min(46, Math.max(12, (node.name || '').length + 1))}
+                  ariaLabel="Titelbezeichnung"
+                  title="Titelbezeichnung direkt bearbeiten"
+                />
+              </h4>
               <span className="cell-sub">
                 {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
               </span>
@@ -875,6 +993,12 @@ function KalkTitleNode({
                   ]
                     .filter(Boolean)
                     .join(' ');
+                  const inlineBusy = inlineBusyKey === `pos-${it.id}`;
+                  const epValue = it.has_price_override
+                    ? it.price_override
+                    : it.calculated
+                      ? it.unit_price
+                      : null;
                   return (
                     <tr
                       key={it.id}
@@ -905,9 +1029,36 @@ function KalkTitleNode({
                       )}
                     </td>
                     <td className="num nowrap">
-                      <strong>{fmtNum(it.quantity, 2)}</strong>
+                      <InlineCellInput
+                        kind="number"
+                        min="0"
+                        step="0.01"
+                        value={it.quantity}
+                        onCommit={(qty) =>
+                          onInlinePosition(it.id, { quantity: qty }, 'Menge wurde aktualisiert.')
+                        }
+                        disabled={inlineBusy || moveBusy}
+                        className="kalk-inline-qty"
+                        ariaLabel="Menge"
+                        title="Menge direkt bearbeiten"
+                      />
                     </td>
-                    <td className="nowrap">{it.unit || '–'}</td>
+                    <td className="nowrap">
+                      <InlineCellInput
+                        kind="text"
+                        value={it.unit || ''}
+                        onCommit={(unit) =>
+                          onInlinePosition(it.id, { unit }, 'Einheit wurde aktualisiert.')
+                        }
+                        disabled={inlineBusy || moveBusy}
+                        className="kalk-inline-unit"
+                        list="kalk-inline-units"
+                        allowEmpty
+                        placeholder="–"
+                        ariaLabel="Einheit"
+                        title="Einheit direkt bearbeiten"
+                      />
+                    </td>
                     <td
                       className="num nowrap"
                       title="Kalkulierte Lohnstunden für die Gesamtmenge (LV-Menge × Lohnansatz je Einheit)"
@@ -929,9 +1080,19 @@ function KalkTitleNode({
                           <span className="badge badge-green">
                             <span className="badge-dot" /> kalkuliert
                           </span>
-                          <span className="cell-sub kalk-cell-sub">
-                            {it.component_count} {it.component_count === 1 ? 'Bestandteil' : 'Bestandteile'}
-                          </span>
+                          {it.component_count > 0 && (
+                            <span className="cell-sub kalk-cell-sub">
+                              {it.component_count} {it.component_count === 1 ? 'Bestandteil' : 'Bestandteile'}
+                            </span>
+                          )}
+                          {it.has_price_override && (
+                            <span
+                              className="cell-sub kalk-cell-sub kalk-ep-manual"
+                              title="EP netto ist manuell überschrieben – im EP-Feld leeren, um wieder aus Bestandteilen zu kalkulieren."
+                            >
+                              EP manuell
+                            </span>
+                          )}
                           {it.has_custom_ansatz && (
                             <span className="cell-sub kalk-cell-sub kalk-custom-badge" title="Abweichende Zuschläge je Position">
                               abw. Zuschläge
@@ -944,12 +1105,31 @@ function KalkTitleNode({
                         </span>
                       )}
                     </td>
-                    <td className="num nowrap">
-                      {it.calculated ? (
-                        fmtEuroUnit(it.unit_price)
-                      ) : (
-                        <span className="muted">–</span>
-                      )}
+                    <td className="num nowrap kalk-inline-ep-cell">
+                      <span className="kalk-inline-ep-wrap">
+                        <InlineCellInput
+                          kind="number"
+                          min="0"
+                          step="0.01"
+                          value={epValue}
+                          onCommit={(val) =>
+                            onInlinePosition(
+                              it.id,
+                              { price_override: val },
+                              val === null
+                                ? 'EP netto zurückgesetzt – wieder aus Bestandteilen kalkuliert.'
+                                : 'EP netto manuell übernommen.'
+                            )
+                          }
+                          disabled={inlineBusy || moveBusy}
+                          className="kalk-inline-ep"
+                          allowEmpty
+                          placeholder="–"
+                          ariaLabel="EP netto"
+                          title="EP netto direkt bearbeiten (Feld leeren = wieder aus Bestandteilen kalkulieren)"
+                        />
+                        <span className="kalk-inline-euro">€</span>
+                      </span>
                     </td>
                     <td className="num nowrap">
                       {it.calculated ? (
@@ -1019,6 +1199,9 @@ function KalkTitleNode({
               onPositionDragOver={onPositionDragOver}
               onPositionDragLeave={onPositionDragLeave}
               onPositionDrop={onPositionDrop}
+              inlineBusyKey={inlineBusyKey}
+              onInlinePosition={onInlinePosition}
+              onInlineTitle={onInlineTitle}
               onAddPosition={onAddPosition}
               onAddChild={onAddChild}
               onEditTitle={onEditTitle}
@@ -1070,6 +1253,7 @@ export default function KalkulationDetail() {
   const [dropTarget, setDropTarget] = useState(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [renumberBusy, setRenumberBusy] = useState(false);
+  const [inlineBusyKey, setInlineBusyKey] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -1315,6 +1499,36 @@ export default function KalkulationDetail() {
     const ti = sibs.findIndex((p) => p.id === pos.id);
     if (ti < 0) return;
     movePositionTo(item.id, titleNode.id, place === 'before' ? ti : ti + 1);
+  }
+
+  async function updatePositionInline(positionId, patch, successMessage) {
+    if (!kalk || inlineBusyKey) return;
+    setInlineBusyKey(`pos-${positionId}`);
+    try {
+      await api(`/kalkulation/${kalk.id}/positions/${positionId}`, { method: 'PUT', body: patch });
+      toast(successMessage || 'Position wurde aktualisiert.');
+      reload();
+    } catch (err) {
+      toast(err.message);
+      reload();
+    } finally {
+      setInlineBusyKey(null);
+    }
+  }
+
+  async function updateTitleInline(titleId, name) {
+    if (!kalk || inlineBusyKey) return;
+    setInlineBusyKey(`title-${titleId}`);
+    try {
+      await api(`/kalkulation/${kalk.id}/titles/${titleId}`, { method: 'PUT', body: { name } });
+      toast('Titel wurde aktualisiert.');
+      reload();
+    } catch (err) {
+      toast(err.message);
+      reload();
+    } finally {
+      setInlineBusyKey(null);
+    }
   }
 
   // --- Ordnungszahlen im LV manuell neu nummerieren ---
@@ -1723,6 +1937,11 @@ export default function KalkulationDetail() {
                     Lohnstunden <strong>{fmtNum(calc.lohn_hours, 2)} h</strong>
                   </span>
                 </p>
+                <datalist id="kalk-inline-units">
+                  {LV_UNITS.map((u) => (
+                    <option key={u} value={u} />
+                  ))}
+                </datalist>
                 <div className="lv-list">
                   {kalk.titles.map((node) => (
                     <KalkTitleNode
@@ -1741,6 +1960,9 @@ export default function KalkulationDetail() {
                       onPositionDragOver={handlePositionDragOver}
                       onPositionDragLeave={handlePositionDragLeave}
                       onPositionDrop={handlePositionDrop}
+                      inlineBusyKey={inlineBusyKey}
+                      onInlinePosition={updatePositionInline}
+                      onInlineTitle={updateTitleInline}
                       onAddPosition={(n) => setPositionModal({ title: n, position: null })}
                       onAddChild={(n) => setTitleModal({ title: null, parentId: n.id })}
                       onEditTitle={(n) => setTitleModal({ title: n, parentId: '' })}
@@ -1917,6 +2139,12 @@ export default function KalkulationDetail() {
                 <span>+ WuG (Wagnis und Gewinn)</span>
                 <span>{fmtEuro(calc.wug_total)}</span>
               </div>
+              {Math.abs(Number(calc.price_adjustment_total) || 0) >= 0.005 && (
+                <div className="kalk-price-adjust">
+                  <span>+/- Manuelle Preisänderung (EP-Override)</span>
+                  <span>{fmtEuro(calc.price_adjustment_total)}</span>
+                </div>
+              )}
               <div className="is-net">
                 <span>Kalkulationspreis netto</span>
                 <strong>{fmtEuro(calc.net_total)}</strong>

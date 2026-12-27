@@ -364,6 +364,14 @@ export default function KalkulationPositionCalc({
             <span className="badge badge-blue">
               <span className="badge-dot" /> {methodLabel}
             </span>
+            {position.has_price_override && (
+              <span
+                className="badge badge-amber"
+                title="EP netto ist im LV manuell überschrieben – im EP-Feld leeren, um wieder aus Bestandteilen zu kalkulieren."
+              >
+                <span className="badge-dot" /> EP manuell
+              </span>
+            )}
             <span
               className="kalk-pos-hours"
               title="Kalkulierte Lohnstunden für die Gesamtmenge (LV-Menge × Lohnansatz je Einheit)"

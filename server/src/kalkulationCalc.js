@@ -326,6 +326,9 @@ export function calcKalkulation(kalk, positions) {
     const quantity = Number(rawPos.quantity) || 0;
     const sums = { base: 0, bgk: 0, agk: 0, wug: 0, net: 0 };
     let lohnAnsatzHours = 0;
+    const hasPriceOverride =
+      rawPos.price_override !== null && rawPos.price_override !== undefined && rawPos.price_override !== '';
+    const priceOverride = hasPriceOverride ? round2(Number(rawPos.price_override) || 0) : null;
 
     // Bestandteile (Teilleistungen) kalkulieren EINE Einheit der LV-Position (Mengen = Mengen-/Zeitansatz je LE)
     const components = (rawPos.components || []).map((rawComp) => {
@@ -405,7 +408,10 @@ export function calcKalkulation(kalk, positions) {
     const bgk = round2(sums.bgk);
     const agk = round2(sums.agk);
     const wug = round2(sums.wug);
-    const unit_price = round2(sums.net);
+    const componentNet = round2(sums.net);
+    // EP netto: aus Bestandteilen kalkuliert oder manuell überschrieben (price_override)
+    const unit_price = hasPriceOverride ? priceOverride : componentNet;
+    const price_adjustment = round2(unit_price - componentNet);
     const herstellkosten = round2(einzelkosten + bgk);
     const selbstkosten = round2(herstellkosten + agk);
     const total_price = round2(quantity * unit_price);
@@ -413,15 +419,19 @@ export function calcKalkulation(kalk, positions) {
       ...position,
       ansatz_override: override,
       quantity,
+      price_override: hasPriceOverride ? priceOverride : null,
+      has_price_override: hasPriceOverride,
       components,
       component_count: components.length,
-      calculated: components.length > 0,
+      calculated: components.length > 0 || hasPriceOverride,
       has_custom_ansatz: Boolean(override),
       // Werte je Einheit der LV-Position (EP-Anteile)
       einzelkosten,
       bgk,
       agk,
       wug,
+      component_net: componentNet,
+      price_adjustment,
       zuschlag: round2(unit_price - einzelkosten),
       herstellkosten,
       selbstkosten,
@@ -460,11 +470,16 @@ export function calcKalkulation(kalk, positions) {
   const bgk_total = round2(categories.reduce((s, c) => s + c.bgk, 0));
   const agk_total = round2(categories.reduce((s, c) => s + c.agk, 0));
   const wug_total = round2(categories.reduce((s, c) => s + c.wug, 0));
-  const surcharge_total = round2(categories.reduce((s, c) => s + c.surcharge, 0));
+  const component_net_total = round2(categories.reduce((s, c) => s + c.net, 0));
   const herstellkosten_total = round2(base_total + bgk_total);
   const selbstkosten_total = round2(herstellkosten_total + agk_total);
   // Gesamtpreis aus den Positions-Gesamtpreisen (LV-Menge × EP netto) – LV/Auftrag/PDF sind exakt diese Summe
   const net_total = round2(calcPositions.reduce((s, p) => s + (Number(p.total_price) || 0), 0));
+  // Manuelle EP-Überschreibungen (price_override) als eigene Preisabweichung ausweisen
+  const price_adjustment_total = round2(net_total - component_net_total);
+  const surcharge_total = round2(
+    categories.reduce((s, c) => s + c.surcharge, 0) + price_adjustment_total
+  );
   const vat_rate = Number(k.vat_rate) || 0;
   const vat_amount = round2((net_total * vat_rate) / 100);
   const gross_total = round2(net_total + vat_amount);
@@ -509,6 +524,8 @@ export function calcKalkulation(kalk, positions) {
     surcharge_total,
     herstellkosten_total,
     selbstkosten_total,
+    component_net_total,
+    price_adjustment_total,
     net_total,
     vat_rate,
     vat_amount,

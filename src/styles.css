@@ -6053,3 +6053,106 @@ button.plan-item:hover {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* LV: Direkt bearbeitbare Felder (Titelbezeichnung, Menge, Einheit, EP netto) */
+
+h4.lv-title-edit {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.kalk-inline-input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.25;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.kalk-inline-input:hover:not(:disabled) {
+  border-color: var(--line);
+  background: #ffffff;
+}
+
+.kalk-inline-input:focus {
+  outline: none;
+  border-color: var(--brand-500);
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(42, 157, 99, 0.15);
+}
+
+.kalk-inline-input:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.kalk-inline-input.is-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.kalk-inline-input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.kalk-inline-input[type='number']::-webkit-inner-spin-button,
+.kalk-inline-input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.kalk-inline-qty {
+  width: 76px;
+  font-weight: 700;
+}
+
+.kalk-inline-unit {
+  width: 78px;
+}
+
+.kalk-inline-ep {
+  width: 86px;
+  font-weight: 700;
+}
+
+.kalk-inline-ep-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kalk-inline-euro {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.kalk-inline-title {
+  width: auto;
+  max-width: 100%;
+  margin: -2px 0 -2px -4px;
+  padding: 2px 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kalk-ep-manual {
+  color: #92400e !important;
+  font-weight: 600;
+}
+
+.kalk-inline-ep-cell {
+  min-width: 100px;
+}
+
+.kalk-price-adjust {
+  color: var(--ink-2);
+}

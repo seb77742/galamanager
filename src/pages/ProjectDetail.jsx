@@ -30,6 +30,7 @@ import {
   X,
   RotateCcw,
   LoaderCircle,
+  Gauge,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -37,6 +38,7 @@ import { api, qs } from '../lib/api.js';
 import { fmtDate, fmtDateLong, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate, projectProgress, todayISO } from '../lib/format.js';
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
+import ProjectCockpit from '../components/ProjectCockpit.jsx';
 import {
   Avatar,
   ConfirmDialog,
@@ -298,6 +300,44 @@ function CollapsibleCard({ section, icon, title, summary, actions, children }) {
       )}
     </section>
   );
+}
+
+// Zusammenfassung des Baustellen-Cockpits für die eingeklappte Kartenzeile
+function cockpitSummary(cockpit) {
+  if (!cockpit) return 'Soll/Ist-Stunden, Kosten und Deckungsbeitrag auf einen Blick';
+  const parts = [];
+  if (cockpit.result) {
+    parts.push(
+      <span key="db">
+        {cockpit.result.is_deckungsbeitrag ? 'DB' : 'Ergebnis'} <strong>{fmtEuro(cockpit.result.db)}</strong>
+        {cockpit.result.db_pct !== null ? ` (${fmtNum(cockpit.result.db_pct, 0)} %)` : ''}
+      </span>
+    );
+  }
+  if (cockpit.hours.planned > 0 || cockpit.hours.actual_contract > 0) {
+    parts.push(
+      <span key="h">
+        Stunden{' '}
+        <strong>
+          {fmtNum(cockpit.hours.actual_contract, 2)} / {fmtNum(cockpit.hours.planned, 2)} h
+        </strong>
+      </span>
+    );
+  }
+  if (cockpit.position_summary.over > 0) {
+    parts.push(
+      <span key="over" className="bc-neg">
+        {cockpit.position_summary.over} {cockpit.position_summary.over === 1 ? 'Position' : 'Positionen'} über Soll
+      </span>
+    );
+  }
+  if (!parts.length) return 'Soll/Ist-Stunden, Kosten und Deckungsbeitrag auf einen Blick';
+  return parts.map((part, i) => (
+    <span key={i}>
+      {i > 0 ? ' · ' : null}
+      {part}
+    </span>
+  ));
 }
 
 // Schalter für die Rapport-Kennzeichnung (Materialliste / Geräteliste)
@@ -995,12 +1035,25 @@ function LvHeaderModal({ projectId, header, onClose, onSaved }) {
   );
 }
 
-function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle, onDeleteTitle, onEditItem, onDeleteItem }) {
+function LvTitleNode({
+  node,
+  depth,
+  canPlan,
+  actualHoursByItem,
+  onAddItem,
+  onAddChild,
+  onEditTitle,
+  onDeleteTitle,
+  onEditItem,
+  onDeleteItem,
+}) {
   const items = node.items || [];
   const children = node.children || [];
   const titleTotal = lvSumTotal(items);
   const titleHasPrices = items.some(lvHasPrice);
   const titleHours = items.reduce((sum, it) => sum + (Number(it.hours) || 0), 0);
+  const titleActualHours =
+    Math.round(items.reduce((sum, it) => sum + (actualHoursByItem?.get(it.id) || 0), 0) * 100) / 100;
   const kindTone = LV_KIND_TONE[node.kind] || 'gray';
   return (
     <div className={`lv-node lv-depth-${Math.min(depth, 4)}`}>
@@ -1016,9 +1069,13 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
             <span className="cell-sub">
               {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
             </span>
-            {titleHours > 0 && (
-              <span className="cell-sub" title="Zur Verfügung stehende Stunden (aus der Vorkalkulation)">
-                · {fmtNum(titleHours, 2)} h
+            {(titleHours > 0 || titleActualHours > 0) && (
+              <span
+                className="cell-sub"
+                title="Soll-Stunden aus der Vorkalkulation / Ist-Stunden aus dem Bautagebuch"
+              >
+                · Soll {fmtNum(titleHours, 2)} h
+                {titleActualHours > 0 ? ` · Ist ${fmtNum(titleActualHours, 2)} h` : ''}
               </span>
             )}
             {canPlan && titleHasPrices && <span className="cell-sub">· {fmtEuro(titleTotal)}</span>}
@@ -1050,8 +1107,8 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
                   <th>Kurztext / Langtext</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
-                  <th className="num" title="Zur Verfügung stehende Stunden aus der Vorkalkulation">
-                    Stunden
+                  <th className="num" title="Soll-Stunden aus der Vorkalkulation / Ist-Stunden aus dem Bautagebuch">
+                    Stunden Soll / Ist
                   </th>
                   <th>Art</th>
                   {canPlan && <th className="num">Einheitspreis</th>}
@@ -1062,9 +1119,12 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
               <tbody>
                 {items.map((it) => {
                   const pt = POSITION_TYPE_MAP[it.position_type] || POSITION_TYPE_MAP.normal;
+                  const hasPlanHours = it.hours !== null && it.hours !== undefined;
+                  const actualHours = actualHoursByItem?.get(it.id) || 0;
+                  const hoursOver = hasPlanHours && actualHours > Number(it.hours) + 0.004;
                   return (
                     <tr key={it.id}>
-                      <td className="nowrap lv-pos">{it.position_no || '–'}</td>
+                      <td className="nowrap lv-pos">{it.position_no || '-'}</td>
                       <td className="lv-text-cell">
                         {it.short_text && <span className="lv-short">{it.short_text}</span>}
                         {it.description && (
@@ -1076,15 +1136,25 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
                       <td className="num nowrap">
                         <strong>{fmtNum(it.quantity, 2)}</strong>
                       </td>
-                      <td className="nowrap">{it.unit || '–'}</td>
+                      <td className="nowrap">{it.unit || '-'}</td>
                       <td className="num nowrap">
-                        {it.hours !== null && it.hours !== undefined ? (
-                          <span className="lv-hours-cell" title="Zur Verfügung stehende Stunden aus der Vorkalkulation">
-                            <strong>{fmtNum(it.hours, 2)}</strong> h
-                          </span>
-                        ) : (
-                          <span className="muted">–</span>
-                        )}
+                        <span className="lv-hours-pair">
+                          {hasPlanHours ? (
+                            <span className="lv-hours-cell" title="Soll-Stunden aus der Vorkalkulation">
+                              <strong>{fmtNum(it.hours, 2)}</strong> h
+                            </span>
+                          ) : (
+                            <span className="muted">-</span>
+                          )}
+                          {actualHours > 0 && (
+                            <span
+                              className={`lv-hours-ist ${hoursOver ? 'is-over' : 'is-ok'}`}
+                              title="Ist-Stunden (im Bautagebuch auf diese Position gebucht)"
+                            >
+                              Ist {fmtNum(actualHours, 2)} h
+                            </span>
+                          )}
+                        </span>
                       </td>
                       <td className="nowrap">
                         <span className={`badge badge-${pt.tone}`}>
@@ -1154,6 +1224,7 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
               node={child}
               depth={depth + 1}
               canPlan={canPlan}
+              actualHoursByItem={actualHoursByItem}
               onAddItem={onAddItem}
               onAddChild={onAddChild}
               onEditTitle={onEditTitle}
@@ -2647,6 +2718,34 @@ export default function ProjectDetail() {
   const [deviceDeleteBusy, setDeviceDeleteBusy] = useState(false);
   const [deviceDeleteError, setDeviceDeleteError] = useState('');
   const [rapportBusy, setRapportBusy] = useState(() => new Set());
+  // Baustellen-Cockpit (nur Admin/Bauleiter): Soll/Ist-Stunden, Kosten, Deckungsbeitrag
+  const [cockpit, setCockpit] = useState(null);
+  const [cockpitLoading, setCockpitLoading] = useState(true);
+  const [cockpitLoadError, setCockpitLoadError] = useState('');
+  const [cockpitPdfBusy, setCockpitPdfBusy] = useState('');
+  const [cockpitPdfError, setCockpitPdfError] = useState('');
+
+  useEffect(() => {
+    if (!canPlan) return undefined;
+    let alive = true;
+    api(`/projects/${id}/cockpit`)
+      .then((res) => {
+        if (!alive) return;
+        setCockpit(res);
+        setCockpitLoadError('');
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setCockpit(null);
+        setCockpitLoadError(err.message);
+      })
+      .finally(() => {
+        if (alive) setCockpitLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, canPlan, reloadKey]);
 
   useEffect(() => {
     let alive = true;
@@ -2713,6 +2812,56 @@ export default function ProjectDetail() {
   const lvHasPrices = useMemo(() => lvTreeHasPrices(lvTitles), [lvTitles]);
   const lvTotal = useMemo(() => lvTreeTotal(lvTitles), [lvTitles]);
   const lvHoursTotal = useMemo(() => lvTreeHours(lvTitles), [lvTitles]);
+
+  // Im Bautagebuch auf LV-Positionen gebuchte Ist-Stunden (für die Spalte Soll/Ist im Leistungsverzeichnis)
+  const lvActualHours = useMemo(() => {
+    const map = new Map();
+    for (const day of btDays) {
+      for (const a of day.allocations || []) {
+        if (!a.lv_item_id) continue;
+        const h = Number(a.hours) || 0;
+        map.set(a.lv_item_id, Math.round(((map.get(a.lv_item_id) || 0) + h) * 100) / 100);
+      }
+    }
+    return map;
+  }, [btDays]);
+
+  // Zeitvorgabeliste / Bedarfsliste als PDF herunterladen (nur Admin/Bauleiter)
+  async function downloadProjectPdf(kind) {
+    const label = kind === 'zeitvorgabe' ? 'Zeitvorgabeliste' : 'Bedarfsliste';
+    setCockpitPdfBusy(kind);
+    setCockpitPdfError('');
+    try {
+      const res = await fetch(`/api/projects/${id}/${kind}-pdf`, { credentials: 'include' });
+      if (!res.ok) {
+        let msg = `${label} konnte nicht erstellt werden (${res.status}).`;
+        try {
+          const d = await res.json();
+          if (d?.error) msg = d.error;
+        } catch {
+          // keine JSON-Fehlermeldung
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const m = /filename="([^"]+)"/.exec(cd);
+      const filename = m ? m[1] : `${label}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast(`${label} wurde erstellt und heruntergeladen.`);
+    } catch (err) {
+      setCockpitPdfError(err.message);
+    } finally {
+      setCockpitPdfBusy('');
+    }
+  }
 
   const btTotals = useMemo(() => {
     const t = { recorded: 0, allocated: 0, open: 0, over: 0, rapport: 0 };
@@ -2998,6 +3147,55 @@ export default function ProjectDetail() {
       </div>
 
       <ProjectWeather key={project.id} projectId={project.id} />
+
+      {canPlan && (
+        <CollapsibleCard
+          section="cockpit"
+          icon={<Gauge size={18} />}
+          title="Baustellen-Cockpit"
+          summary={cockpitSummary(cockpit)}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!cockpit || cockpitPdfBusy === 'zeitvorgabe'}
+                onClick={() => downloadProjectPdf('zeitvorgabe')}
+                title="Zeitvorgabeliste (LV-Positionen mit Zeitansatz und Soll-Stunden) als PDF herunterladen"
+              >
+                {cockpitPdfBusy === 'zeitvorgabe' ? (
+                  <LoaderCircle size={15} className="spin" />
+                ) : (
+                  <Download size={15} />
+                )}{' '}
+                Zeitvorgabeliste
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={!cockpit || !cockpit.kalkulation || cockpitPdfBusy === 'bedarfsliste'}
+                onClick={() => downloadProjectPdf('bedarfsliste')}
+                title={
+                  cockpit?.kalkulation
+                    ? 'Bedarfsliste (Material, Pflanzen, Geräte usw. aus der Vorkalkulation) als PDF herunterladen'
+                    : 'Erfordert eine mit dem Projekt verknüpfte Vorkalkulation'
+                }
+              >
+                {cockpitPdfBusy === 'bedarfsliste' ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}{' '}
+                Bedarfsliste
+              </button>
+            </>
+          }
+        >
+          <ProjectCockpit
+            cockpit={cockpit}
+            loading={cockpitLoading}
+            error={cockpitLoadError}
+            pdfError={cockpitPdfError}
+            onRetry={reload}
+          />
+        </CollapsibleCard>
+      )}
 
       <CollapsibleCard
         section="zeiten"
@@ -3746,6 +3944,7 @@ export default function ProjectDetail() {
                 node={t}
                 depth={0}
                 canPlan={canPlan}
+                actualHoursByItem={lvActualHours}
                 onAddItem={(node) => setItemModal({ title: node, item: null })}
                 onAddChild={(node) => setTitleModal({ title: null, parentId: node.id })}
                 onEditTitle={(node) => setTitleModal({ title: node })}

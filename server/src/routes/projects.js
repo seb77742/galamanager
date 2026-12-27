@@ -5,6 +5,8 @@ import { HttpError, clean, isValidDate, round2 } from '../utils.js';
 import { getProjectWeather, getProjectWeatherForDate, cityFromAddress } from '../weather.js';
 import { sendRapportPdf } from '../rapportPdf.js';
 import { sendBautagebuchPdf } from '../bautagebuchPdf.js';
+import { buildProjectCockpit, buildZeitvorgabeData, buildBedarfslisteData } from '../baustelle.js';
+import { sendZeitvorgabePdf, sendBedarfslistePdf } from '../baustellePdf.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -79,7 +81,34 @@ router.get('/:id/weather', async (req, res) => {
   res.json({ weather });
 });
 
-// Rapportarbeiten als PDF – je Tag ein eigener Tagesrapport (eigene Seite):
+// Baustellen-Cockpit: Stunden-Soll/Ist je LV-Position, kalkulierte vs. erfasste Kosten, Deckungsbeitrag/Ergebnis
+// Nur für Admin/Bauleiter (enthält Preise/Kalkulationsdaten)
+router.get('/:id/cockpit', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const cockpit = await buildProjectCockpit(Number(req.params.id));
+  res.json(cockpit);
+});
+
+// Zeitvorgabeliste als PDF: LV-Positionen mit Zeitansatz je Einheit und Soll-Stunden
+router.get('/:id/zeitvorgabe-pdf', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const data = await buildZeitvorgabeData(Number(req.params.id));
+  const userRow = (await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id])).rows[0];
+  sendZeitvorgabePdf(res, {
+    ...data,
+    generatedBy: userRow?.name || '',
+  });
+});
+
+// Bedarfsliste als PDF: aggregierte Material-/Pflanzen-/Geräte-/Sonstig-Bedarfe aus der Vorkalkulation
+router.get('/:id/bedarfsliste-pdf', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const data = await buildBedarfslisteData(Number(req.params.id));
+  const userRow = (await pool.query('SELECT name FROM users WHERE id = $1', [req.user.id])).rows[0];
+  sendBedarfslistePdf(res, {
+    ...data,
+    generatedBy: userRow?.name || '',
+  });
+});
+
+// Rapportarbeiten als PDF - je Tag ein eigener Tagesrapport (eigene Seite):
 // Rapportstunden des Tages (Bautagebuch) + am Tag verbuchtes Rapport-Material + am Tag verbuchte Rapport-Geräte.
 // Optional `?date=YYYY-MM-DD` für genau einen Tag.
 router.get('/:id/rapport-pdf', async (req, res) => {

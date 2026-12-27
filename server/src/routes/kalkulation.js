@@ -1836,12 +1836,12 @@ async function prepareEfbPdf(id) {
 
 router.get('/:id/efb-221', async (req, res) => {
   const input = await prepareEfbPdf(Number(req.params.id));
-  sendEfb221Pdf(res, input);
+  await sendEfb221Pdf(res, input);
 });
 
 router.get('/:id/efb-223', async (req, res) => {
   const input = await prepareEfbPdf(Number(req.params.id));
-  sendEfb223Pdf(res, input);
+  await sendEfb223Pdf(res, input);
 });
 
 // --- Projekt als Auftrag anlegen + LV/Angebot ins Projekt übernehmen ---

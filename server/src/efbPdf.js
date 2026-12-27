@@ -1,20 +1,13 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import PDFDocument from 'pdfkit';
+import { PDFDocument, StandardFonts, rgb, PDFName, PDFArray, PDFDict } from 'pdf-lib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
+const TEMPLATE_221 = fs.readFileSync(path.join(__dirname, 'assets', 'efb', '221.pdf'));
+const TEMPLATE_223 = fs.readFileSync(path.join(__dirname, 'assets', 'efb', '223.pdf'));
 
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#9aa8a0';
-const HEAD_BG = '#edf5ef';
-const BOX_BG = '#f4faf6';
-
-const LEFT = 40;
-const RIGHT = 555;
-const WIDTH = RIGHT - LEFT;
-const PAGE_BOTTOM = 782;
+const BLACK = rgb(0, 0, 0);
 
 const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfQty = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
@@ -22,7 +15,6 @@ const nfQty = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const fmtNum = (v) => nf2.format(Number(v) || 0);
 const fmtQty = (v) => nfQty.format(Number(v) || 0);
-const fmtPct = (v) => `${nf2.format(Number(v) || 0)} %`;
 
 function berlinDateString() {
   return new Intl.DateTimeFormat('de-DE', {
@@ -198,131 +190,6 @@ export function buildEfbData(kalkulation, calc) {
   };
 }
 
-// --- PDF-Hilfsfunktionen ---
-
-function createDoc(title) {
-  return new PDFDocument({
-    size: 'A4',
-    margins: { top: 30, left: LEFT, right: 40, bottom: 40 },
-    bufferPages: true,
-    info: { Title: title, Author: 'Galamanager' },
-  });
-}
-
-function drawFormTitle(doc, { formNo, formTitle, source, firstPage }) {
-  if (firstPage) {
-    doc.image(LOGO_PATH, LEFT, 28, { width: 115 });
-  }
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(17).text(formNo, LEFT, 28, { width: WIDTH, align: 'right' });
-  doc.font('Helvetica').fontSize(8.5).fillColor(INK).text(formTitle, LEFT, 50, { width: WIDTH, align: 'right' });
-  doc.fontSize(7).fillColor(MUTED).text(source, LEFT, 62, { width: WIDTH, align: 'right' });
-  return firstPage ? 84 : 80;
-}
-
-function drawCell(doc, x, y, w, h, rawCell, opts = {}) {
-  const c = typeof rawCell === 'string' || typeof rawCell === 'number' ? { text: String(rawCell) } : rawCell || {};
-  const fill = c.fill || opts.fill || '#ffffff';
-  doc.lineWidth(0.6);
-  doc.rect(x, y, w, h).fillAndStroke(fill, LINE);
-  const pad = c.pad ?? opts.pad ?? 3;
-  const align = c.align || opts.align || 'left';
-  if (c.title !== undefined) {
-    const titleSize = c.titleSize || 8;
-    doc.fillColor(c.color || INK).font('Helvetica-Bold').fontSize(titleSize);
-    const titleH = doc.heightOfString(String(c.title), { width: w - 2 * pad, align, lineGap: 0.4 });
-    doc.text(String(c.title), x + pad, y + pad, {
-      width: w - 2 * pad,
-      align,
-      height: Math.max(0, h - 2 * pad),
-      ellipsis: true,
-      lineGap: 0.4,
-    });
-    if (c.sub) {
-      const subY = y + pad + titleH + 1.5;
-      doc.fillColor(MUTED).font('Helvetica').fontSize(c.subSize || 6.6);
-      doc.text(String(c.sub), x + pad, subY, {
-        width: w - 2 * pad,
-        align,
-        height: Math.max(0, y + h - pad - subY),
-        ellipsis: true,
-        lineGap: 0.4,
-      });
-    }
-    return;
-  }
-  const bold = c.bold ?? opts.bold ?? false;
-  const size = c.size || opts.size || 7.5;
-  doc.fillColor(c.color || opts.color || INK).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
-  const text = String(c.text ?? '');
-  const textH = doc.heightOfString(text, { width: w - 2 * pad, align, lineGap: 0.5 });
-  const vAlign = c.valign || opts.valign;
-  const ty = vAlign === 'middle' && textH <= h - 2 * pad ? y + (h - textH) / 2 : y + pad;
-  doc.text(text, x + pad, ty, {
-    width: w - 2 * pad,
-    align,
-    height: h - 2 * pad,
-    ellipsis: true,
-    lineGap: 0.5,
-  });
-}
-
-function drawRow(doc, y, widths, cells, opts = {}) {
-  const h = opts.h ?? 22;
-  let x = opts.x ?? LEFT;
-  let col = 0;
-  for (const raw of cells) {
-    const c = typeof raw === 'string' || typeof raw === 'number' ? { text: String(raw) } : raw || {};
-    const span = c.span || 1;
-    const w = widths.slice(col, col + span).reduce((s, v) => s + v, 0);
-    if (w > 0) drawCell(doc, x, y, w, h, c, opts);
-    x += w;
-    col += span;
-  }
-  while (col < widths.length) {
-    drawCell(doc, x, y, widths[col], h, { text: '' }, opts);
-    x += widths[col];
-    col += 1;
-  }
-  return y + h;
-}
-
-function drawInfoField(doc, x, y, w, h, label, value) {
-  doc.lineWidth(0.6);
-  doc.rect(x, y, w, h).fillAndStroke('#ffffff', LINE);
-  doc.fillColor(MUTED).font('Helvetica').fontSize(7).text(label, x + 4, y + 4, { width: w - 8, lineBreak: false });
-  if (value) {
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text(String(value), x + 4, y + 16, {
-      width: w - 8,
-      height: h - 19,
-      ellipsis: true,
-      lineGap: 1,
-    });
-  }
-}
-
-function drawInfoRow(doc, y, h, fields) {
-  let x = LEFT;
-  for (const f of fields) {
-    drawInfoField(doc, x, y, f.w, h, f.label, f.value);
-    x += f.w;
-  }
-  return y + h;
-}
-
-function addFooters(doc, footerLabel) {
-  const range = doc.bufferedPageRange();
-  for (let i = 0; i < range.count; i++) {
-    doc.switchToPage(range.start + i);
-    const oldBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    doc.lineWidth(0.5).moveTo(LEFT, 800).lineTo(RIGHT, 800).strokeColor(LINE).stroke();
-    doc.fillColor(MUTED).font('Helvetica').fontSize(7);
-    doc.text(`${footerLabel} · Galamanager`, LEFT, 807, { width: WIDTH - 70, align: 'left', lineBreak: false });
-    doc.text(`Seite ${i + 1} von ${range.count}`, RIGHT - 70, 807, { width: 70, align: 'right', lineBreak: false });
-    doc.page.margins.bottom = oldBottom;
-  }
-}
-
 function methodLabel(kalkulation) {
   const a = kalkulation.ansatz || {};
   const method = a.method === 'zuschlag2' ? 'Zuschlagskalkulation 2' : 'Zuschlagskalkulation 1';
@@ -330,457 +197,360 @@ function methodLabel(kalkulation) {
   return `${method} / ${dist}`;
 }
 
-// --- EFB 221 ---
+// --- Text-Overlay auf den amtlichen VHB-Formblättern (Stand 2023) ---
 
-function drawEfb221Page1(doc, kalkulation, data, ctx) {
-  const yStart = drawFormTitle(doc, {
-    formNo: '221',
-    formTitle: '(Preisermittlung bei Zuschlagskalkulation)',
-    source: 'VHB-Bund-Ausgabe 2008',
-    firstPage: true,
-  });
-  let y = yStart;
-  y = drawInfoRow(doc, y, 40, [
-    { label: 'Bieter', value: ctx.bieter, w: 245 },
-    { label: 'Vergabenummer', value: kalkulation.tender_number || '', w: 120 },
-    { label: 'Datum', value: ctx.dateStr, w: 150 },
-  ]);
-  y = drawInfoRow(doc, y, 36, [{ label: 'Baumaßnahme', value: kalkulation.title || '', w: WIDTH }]);
-  y = drawInfoRow(doc, y, 36, [
-    {
-      label: 'Angebot für',
-      value: [kalkulation.client_name, kalkulation.site_address].filter(Boolean).join(' · '),
-      w: WIDTH,
-    },
-  ]);
-
-  y += 12;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(10).text('Angaben zur Kalkulation mit vorbestimmten Zuschlägen', LEFT, y);
-  y += 16;
-
-  const cols1 = [26, 351, 64, 74];
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      { text: '1', bold: true },
-      { text: 'Angaben über den Verrechnungslohn', bold: true },
-      { text: 'Zuschlag\n%', bold: true, align: 'center' },
-      { text: '€/h', bold: true, align: 'center' },
-    ],
-    { h: 26, fill: HEAD_BG }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.1',
-      {
-        title: 'Mittellohn ML',
-        sub: 'einschl. Lohnzulagen u. Lohnerhöhung, wenn keine Lohngleitklausel vereinbart wird',
-      },
-      '',
-      { text: data.ml > 0 ? fmtNum(data.ml) : '–', align: 'right', bold: true },
-    ],
-    { h: 30 }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.2',
-      {
-        title: 'Lohnzusatzkosten',
-        sub: 'Sozialkosten, Soziallöhne und lohnbezogene Kosten, als Zuschlag auf ML',
-      },
-      { text: fmtPct(data.lohnzusatzPct), align: 'right' },
-      '',
-    ],
-    { h: 30 }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.3',
-      {
-        title: 'Lohnnebenkosten',
-        sub: 'Auslösungen, Fahrgelder, als Zuschlag auf ML',
-      },
-      { text: fmtPct(data.lohnnebenPct), align: 'right' },
-      '',
-    ],
-    { h: 30 }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.4',
-      { title: 'Kalkulationslohn KL', sub: '(Summe 1.1 bis 1.3)' },
-      '',
-      { text: data.kl > 0 ? fmtNum(data.kl) : '–', align: 'right', bold: true, fill: BOX_BG },
-    ],
-    { h: 26 }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.5',
-      { title: 'Zuschlag auf Kalkulationslohn', sub: '(aus Zeile 2.4, Spalte 1)' },
-      { text: fmtPct(data.zuschlagLohnPct), align: 'right' },
-      '',
-    ],
-    { h: 26 }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols1,
-    [
-      '1.6',
-      { title: 'Verrechnungslohn VL', sub: '(Summe 1.4 und 1.5, VL im Formblatt 223 berücksichtigen)' },
-      '',
-      { text: data.vl > 0 ? fmtNum(data.vl) : '–', align: 'right', bold: true, fill: BOX_BG },
-    ],
-    { h: 30 }
-  );
-
-  y += 12;
-  const g = data.groups;
-  const cols2 = [26, 174, 63, 63, 63, 63, 63];
-  y = drawRow(doc, y, cols2, [
-    { text: '2', bold: true },
-    { text: 'Zuschläge auf die Einzelkosten der Teilleistungen = unmittelbare Herstellungskosten', bold: true, span: 6 },
-  ], { h: 21, fill: HEAD_BG });
-  y = drawRow(
-    doc,
-    y,
-    cols2,
-    [
-      '',
-      { text: 'Zuschläge in % auf', align: 'right', size: 6.8, valign: 'middle' },
-      { text: 'Lohn', bold: true, align: 'center', valign: 'middle' },
-      { text: 'Stoffkosten', bold: true, align: 'center', valign: 'middle' },
-      { text: 'Geräte-\nkosten', bold: true, align: 'center', valign: 'middle' },
-      { text: 'Sonstige Kos-\nten', bold: true, align: 'center', valign: 'middle' },
-      { text: 'Nachunter-\nnehmer-\nleistungen', bold: true, align: 'center', valign: 'middle', size: 6.6 },
-    ],
-    { h: 32 }
-  );
-  const groupOrder = ['lohn', 'stoff', 'geraet', 'sonstige', 'nachunternehmer'];
-  const surchargeRows = [
-    ['2.1', 'Baustellengemeinkosten', 'bgkPct'],
-    ['2.2', 'Allgemeine Geschäftskosten', 'agkPct'],
-    ['2.3', 'Wagnis und Gewinn', 'wugPct'],
-    ['2.4', 'Gesamtzuschläge', 'totalPct'],
-  ];
-  for (const [no, label, key] of surchargeRows) {
-    const totalRow = no === '2.4';
-    y = drawRow(
-      doc,
-      y,
-      cols2,
-      [
-        { text: no, bold: totalRow },
-        { text: label, bold: totalRow },
-        ...groupOrder.map((k) => ({ text: fmtPct(g[k][key]), align: 'right', bold: totalRow })),
-      ],
-      { h: 21, fill: totalRow ? BOX_BG : '#ffffff' }
-    );
-  }
-  y += 8;
-  doc
-    .fillColor(MUTED)
-    .font('Helvetica')
-    .fontSize(6.8)
-    .text(
-      'Die Zuschläge werden als effektive Prozentsätze auf die Einzelkosten der jeweiligen Kostenart aus der Vorkalkulation übernommen (auch bei Zuschlagskalkulation 2 und abweichenden Positionszuschlägen).',
-      LEFT,
-      y,
-      { width: WIDTH }
+function cleanWinAnsi(value) {
+  return String(value ?? '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, ' ')
+    .replace(/[\u2010\u2011]/g, '-')
+    .replace(
+      /[^\n\x20-\x7E\u00A0-\u00FF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]/g,
+      ''
     );
 }
 
-function drawEfb221Page2(doc, kalkulation, data, ctx) {
-  doc.addPage();
-  const yStart = drawFormTitle(doc, {
-    formNo: '221',
-    formTitle: '(Preisermittlung bei Zuschlagskalkulation)',
-    source: 'VHB-Bund-Ausgabe 2008',
-    firstPage: false,
-  });
-  let y = yStart + 2;
-  const g = data.groups;
-  const cols3 = [26, 225, 86, 82, 96];
-  y = drawRow(doc, y, cols3, [
-    { text: '3.', bold: true },
-    { text: 'Ermittlung der Angebotssumme', bold: true, span: 4 },
-  ], { h: 20, fill: HEAD_BG });
-  y = drawRow(
-    doc,
-    y,
-    cols3,
-    [
-      '',
-      '',
-      {
-        text: 'Einzelkosten der Teilleistungen = unmittelbare Herstellungskosten\n€',
-        bold: true,
-        align: 'center',
-        size: 6.8,
-      },
-      { text: 'Gesamtzuschläge\ngem. 2.4\n%', bold: true, align: 'center', size: 6.8 },
-      { text: 'Angebotssumme\n€', bold: true, align: 'center', size: 6.8 },
-    ],
-    { h: 46, fill: BOX_BG }
-  );
-  y = drawRow(
-    doc,
-    y,
-    cols3,
-    [
-      '3.1',
-      {
-        title: 'Eigene Lohnkosten',
-        sub: `Verrechnungslohn (1.6) × Gesamtstunden: ${data.vl > 0 ? `${fmtNum(data.vl)} €/h` : '–'} × ${fmtNum(
-          data.totalHours
-        )} h`,
-      },
-      { text: fmtNum(g.lohn.base), align: 'right' },
-      { text: fmtPct(g.lohn.totalPct), align: 'right' },
-      { text: fmtNum(g.lohn.net), align: 'right', bold: true },
-    ],
-    { h: 34 }
-  );
-  const rows3 = [
-    ['3.2', 'Stoffkosten', '(einschl. Kosten für Hilfsstoffe)', g.stoff],
-    ['3.3', 'Gerätekosten', '(einschließlich Kosten für Energie und Betriebsstoffe)', g.geraet],
-    ['3.4', 'Sonstige Kosten', '(vom Bieter zu erläutern)', g.sonstige],
-    ['3.5', 'Nachunternehmerleistungen', '', g.nachunternehmer],
-  ];
-  for (const [no, title, sub, grp] of rows3) {
-    y = drawRow(
-      doc,
-      y,
-      cols3,
-      [
-        no,
-        sub ? { title, sub } : { title },
-        { text: fmtNum(grp.base), align: 'right' },
-        { text: fmtPct(grp.totalPct), align: 'right' },
-        { text: fmtNum(grp.net), align: 'right', bold: true },
-      ],
-      { h: sub ? 30 : 24 }
-    );
+function fitSingleLine(text, font, maxWidth, maxSize, minSize = 6) {
+  let s = cleanWinAnsi(text).replace(/\s+/g, ' ').trim();
+  let size = maxSize;
+  while (size > minSize && font.widthOfTextAtSize(s, size) > maxWidth) size -= 0.25;
+  if (font.widthOfTextAtSize(s, size) > maxWidth) {
+    while (s.length > 1 && font.widthOfTextAtSize(`${s}...`, size) > maxWidth) s = s.slice(0, -1);
+    s = `${s}...`;
   }
-  y = drawRow(
-    doc,
-    y,
-    cols3,
-    [
-      '',
-      { text: 'Angebotssumme ohne Umsatzsteuer', bold: true },
-      { text: fmtNum(data.ektTotal), align: 'right', bold: true },
-      '',
-      { text: fmtNum(data.netTotal), align: 'right', bold: true, fill: BOX_BG },
-    ],
-    { h: 27, fill: BOX_BG }
-  );
+  return { text: s, size };
+}
 
-  y += 16;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text('eventuelle Erläuterungen des Bieters:', LEFT, y);
-  y += 14;
-  const notes = [
-    `Automatisch erstellt aus der Vorkalkulation ${kalkulation.kalkulation_number} „${kalkulation.title}“ am ${ctx.dateStr}.`,
-    `Kalkulationsverfahren: ${methodLabel(kalkulation)}${ctx.arbeitsbereichName ? ` · Arbeitsbereich ${ctx.arbeitsbereichName}` : ' · Standardansatz'}.`,
-    'Zuordnung der Teilleistungen: Stoffkosten = Material + Pflanze; Sonstige Kosten = Sonstiges + Entsorgung; Nachunternehmerleistungen = Fremdleistung.',
-    'Mittellohn ML = gewichteter durchschnittlicher Lohnansatz der Lohnbestandteile; Lohnzusatzkosten und Lohnnebenkosten werden in dieser Kalkulation nicht separat ausgewiesen (0 %).',
-    `Alle Beträge netto ohne Umsatzsteuer (USt. ${fmtPct(data.vatRate)}).`,
-  ];
-  doc.font('Helvetica').fontSize(7.5);
-  const notesH = Math.max(70, doc.heightOfString(notes.join('\n'), { width: WIDTH - 12, lineGap: 2 }) + 12);
-  doc.lineWidth(0.6).rect(LEFT, y, WIDTH, notesH).fillAndStroke('#ffffff', LINE);
-  doc.fillColor(INK).font('Helvetica').fontSize(7.5).text(notes.join('\n'), LEFT + 6, y + 6, {
-    width: WIDTH - 12,
-    lineGap: 2,
+function wrapLines(text, font, size, maxWidth, maxLines = Infinity) {
+  const clean = cleanWinAnsi(text);
+  const lines = [];
+  for (const para of clean.split('\n')) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let cur = '';
+    for (const word of words) {
+      const test = cur ? `${cur} ${word}` : word;
+      if (font.widthOfTextAtSize(test, size) <= maxWidth) {
+        cur = test;
+        continue;
+      }
+      if (cur) {
+        lines.push(cur);
+        cur = '';
+      }
+      if (font.widthOfTextAtSize(word, size) <= maxWidth) {
+        cur = word;
+      } else {
+        let part = '';
+        for (const ch of word) {
+          if (font.widthOfTextAtSize(part + ch, size) <= maxWidth) part += ch;
+          else {
+            if (part) lines.push(part);
+            part = ch;
+          }
+        }
+        cur = part;
+      }
+    }
+    if (cur) lines.push(cur);
+  }
+  if (lines.length > maxLines) {
+    const out = lines.slice(0, maxLines);
+    let last = out[maxLines - 1] || '';
+    while (last && font.widthOfTextAtSize(`${last}...`, size) > maxWidth) last = last.slice(0, -1);
+    out[maxLines - 1] = `${last}...`;
+    return out;
+  }
+  return lines;
+}
+
+function drawBoxText(
+  page,
+  text,
+  font,
+  { x, y, w, h, padX = 3, align = 'left', size = 10, minSize = 6, valign = 'middle' }
+) {
+  const innerWidth = Math.max(1, w - 2 * padX);
+  const fitted = fitSingleLine(text, font, innerWidth, size, minSize);
+  if (!fitted.text) return;
+  const width = font.widthOfTextAtSize(fitted.text, fitted.size);
+  let tx = x + padX;
+  if (align === 'right') tx = x + w - padX - width;
+  else if (align === 'center') tx = x + (w - width) / 2;
+  const ty = valign === 'middle' ? y + (h - fitted.size * 0.72) / 2 : y + padX;
+  page.drawText(fitted.text, { x: tx, y: ty, size: fitted.size, font, color: BLACK });
+}
+
+function drawCellNumber(page, font, text, xLeft, xRight, yBottom, yTop, opts = {}) {
+  drawBoxText(page, text, font, {
+    x: xLeft,
+    y: yBottom,
+    w: xRight - xLeft,
+    h: yTop - yBottom,
+    padX: opts.padX ?? 4,
+    align: 'right',
+    size: opts.size ?? 9.5,
+    minSize: opts.minSize ?? 6.5,
   });
+}
+
+function drawHeader(page, fonts, values) {
+  // Kopfzeilenfelder laut VHB-Formblatt (Stand 2023)
+  drawBoxText(page, values.bieter, fonts.bold, {
+    x: 64.1,
+    y: 731.5,
+    w: 340.6 - 64.1,
+    h: 748.6 - 731.5,
+    padX: 2.5,
+    align: 'left',
+    size: 9.5,
+    minSize: 7,
+  });
+  drawBoxText(page, values.vergabenummer, fonts.bold, {
+    x: 341.1,
+    y: 731.5,
+    w: 469.9 - 341.1,
+    h: 748.6 - 731.5,
+    padX: 2.5,
+    align: 'left',
+    size: 9.5,
+    minSize: 7,
+  });
+  drawBoxText(page, values.datum, fonts.bold, {
+    x: 470.5,
+    y: 731.5,
+    w: 559.7 - 470.5,
+    h: 748.6 - 731.5,
+    padX: 2.5,
+    align: 'left',
+    size: 9.5,
+    minSize: 7,
+  });
+
+  // Baumaßnahme: zwei Zeilen im Feld zwischen y=680 und y=731.5
+  const maxTitleWidth = 495.6 - 5;
+  let titleSize = 9.5;
+  let titleLines = wrapLines(values.baumassnahme, fonts.bold, titleSize, maxTitleWidth);
+  while (titleLines.length > 2 && titleSize > 7) {
+    titleSize -= 0.25;
+    titleLines = wrapLines(values.baumassnahme, fonts.bold, titleSize, maxTitleWidth);
+  }
+  if (titleLines.length > 2) titleLines = wrapLines(values.baumassnahme, fonts.bold, titleSize, maxTitleWidth, 2);
+  titleLines.slice(0, 2).forEach((line, i) => {
+    page.drawText(line, { x: 66.5, y: i === 0 ? 701.5 : 684.5, size: titleSize, font: fonts.bold, color: BLACK });
+  });
+
+  // Leistung: einzeiliges Feld zwischen y=639.8 und y=680
+  drawBoxText(page, values.leistung, fonts.bold, {
+    x: 64.1,
+    y: 640.6,
+    w: 495.6,
+    h: 18.4,
+    padX: 2.5,
+    align: 'left',
+    size: 9.5,
+    minSize: 6.5,
+  });
+}
+
+function removeFormFields(pdfDoc) {
+  // AcroForm-Felder samt Widget-Annotationen entfernen (die Bedruckung/Struktur der Formularseiten bleibt unverändert)
+  for (const page of pdfDoc.getPages()) {
+    const annots = page.node.lookup(PDFName.of('Annots'));
+    if (!(annots instanceof PDFArray)) continue;
+    const keep = [];
+    for (let i = 0; i < annots.size(); i++) {
+      const ref = annots.get(i);
+      const obj = pdfDoc.context.lookup(ref);
+      const subtype = obj instanceof PDFDict ? obj.lookup(PDFName.of('Subtype')) : null;
+      if (!(subtype instanceof PDFName) || subtype.asString() !== '/Widget') keep.push(ref);
+    }
+    if (keep.length) page.node.set(PDFName.of('Annots'), pdfDoc.context.obj(keep));
+    else page.node.delete(PDFName.of('Annots'));
+  }
+  if (pdfDoc.catalog.get(PDFName.of('AcroForm'))) pdfDoc.catalog.delete(PDFName.of('AcroForm'));
+}
+
+function baseHeaderValues(kalkulation) {
+  return {
+    bieter: kalkulation.bidder || 'abel. – Ihr Landschaftsgärtner',
+    vergabenummer: kalkulation.tender_number || '',
+    datum: berlinDateString(),
+    baumassnahme: kalkulation.title || '',
+    leistung: kalkulation.description || kalkulation.title || 'Leistungsverzeichnis',
+  };
+}
+
+// --- EFB 221 ---
+
+async function buildEfb221Pdf({ kalkulation, calc, arbeitsbereichName = null }) {
+  const data = buildEfbData(kalkulation, calc);
+  const dateStr = berlinDateString();
+  const pdfDoc = await PDFDocument.load(TEMPLATE_221);
+  removeFormFields(pdfDoc);
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fonts = { font, bold };
+  const pages = pdfDoc.getPages();
+  const page1 = pages[0];
+  const page2 = pages[1];
+
+  drawHeader(page1, fonts, baseHeaderValues(kalkulation));
+
+  // Abschnitt 1: Verrechnungslohn
+  drawCellNumber(page1, font, fmtNum(data.ml), 495.7, 560.0, 541.6, 573.2);
+  drawCellNumber(page1, font, fmtNum(data.lohnzusatzPct), 440.5, 495.7, 509.9, 541.6);
+  drawCellNumber(page1, font, fmtNum(data.lohnnebenPct), 440.5, 495.7, 478.5, 509.9);
+  drawCellNumber(page1, font, fmtNum(data.kl), 495.7, 560.0, 447.1, 478.5);
+  drawCellNumber(page1, font, fmtNum(data.zuschlagLohnPct), 440.5, 495.7, 415.7, 447.1);
+  drawCellNumber(page1, font, fmtNum(data.vl), 495.7, 560.0, 384.3, 415.7);
+
+  // Abschnitt 2: Zuschläge (2.3 ist im Formblatt durchgestrichen und bleibt unverändert)
+  const g = data.groups;
+  const groupOrder = ['lohn', 'stoff', 'geraet', 'sonstige', 'nachunternehmer'];
+  const colEdges = [233.8, 293.6, 357.9, 422.2, 495.7, 560.0];
+  const drawSurchargeRow = (yBottom, yTop, values) => {
+    groupOrder.forEach((key, i) => {
+      drawCellNumber(page1, font, values(key), colEdges[i], colEdges[i + 1], yBottom, yTop);
+    });
+  };
+  drawSurchargeRow(266.0, 288.8, (k) => fmtNum(g[k].bgkPct));
+  drawSurchargeRow(243.1, 266.0, (k) => fmtNum(g[k].agkPct));
+  // Wagnis und Gewinn: im Kalkulationsansatz eine gemeinsame Quote -> Zeile 2.3.1 (Gewinn), 2.3.2/2.3.3 = 0
+  drawSurchargeRow(197.3, 220.1, (k) => fmtNum(g[k].wugPct));
+  drawSurchargeRow(174.4, 197.3, () => fmtNum(0));
+  drawSurchargeRow(151.2, 174.4, () => fmtNum(0));
+  drawSurchargeRow(127.8, 151.2, (k) => fmtNum(g[k].totalPct));
+
+  // Seite 2: Ermittlung der Angebotssumme
+  // 3.1 Eigene Lohnkosten: Verrechnungslohn und Gesamtstunden auf der zweiten Zeile neben dem vorgedruckten "x";
+  // die Angebotssumme (VL x Gesamtstunden) steht in der Spalte Angebotssumme der zweiten Zeile (erste Zeile ist im Formblatt ausgekreuzt).
+  const vlText = `${fmtNum(data.vl)} €/h`;
+  const vlWidth = font.widthOfTextAtSize(vlText, 8.5);
+  page2.drawText(vlText, { x: 207 - vlWidth, y: 637.3, size: 8.5, font, color: BLACK });
+  page2.drawText(`${fmtNum(data.totalHours)} h`, { x: 226, y: 637.3, size: 8.5, font, color: BLACK });
+  drawCellNumber(page2, font, fmtNum(g.lohn.net), 468.3, 559.7, 621.5, 653.2, { size: 9.5 });
+
+  const p2rows = [
+    [589.9, 621.5, g.stoff],
+    [552.1, 589.9, g.geraet],
+    [520.4, 552.1, g.sonstige],
+    [489.5, 520.4, g.nachunternehmer],
+  ];
+  for (const [yBottom, yTop, grp] of p2rows) {
+    drawCellNumber(page2, font, fmtNum(grp.base), 312.1, 412.7, yBottom, yTop);
+    drawCellNumber(page2, font, fmtNum(grp.totalPct), 413.2, 467.8, yBottom, yTop);
+    drawCellNumber(page2, font, fmtNum(grp.net), 468.3, 559.7, yBottom, yTop);
+  }
+  drawCellNumber(page2, font, fmtNum(data.netTotal), 468.3, 559.7, 459.1, 489.5, { size: 10 });
+
+  // Erläuterungen des Bieters (Zeilen im vorgedruckten Kasten, y=423.1 bis 85.1, Zeilenabstand 26)
+  const notes = [
+    `Automatisch erstellt aus der Vorkalkulation ${kalkulation.kalkulation_number} „${kalkulation.title}“ am ${dateStr}; Verfahren: ${methodLabel(
+      kalkulation
+    )}${arbeitsbereichName ? ` · Arbeitsbereich ${arbeitsbereichName}` : ' · Standardansatz'}.`,
+    'Zuordnung der Teilleistungen: Stoffkosten = Material + Pflanze; Sonstige Kosten = Sonstiges + Entsorgung; Nachunternehmerleistungen = Fremdleistung.',
+    'Mittellohn ML = gewichteter durchschnittlicher Lohnansatz der Lohnbestandteile; Lohnzusatzkosten und Lohnnebenkosten werden nicht separat ausgewiesen (0 %).',
+    'Wagnis und Gewinn gemäß Kalkulationsansatz zusammengefasst in Zeile 2.3.1 (2.3.2 und 2.3.3 = 0 %). Alle Beträge netto ohne Umsatzsteuer.',
+  ];
+  const noteLines = [];
+  for (const note of notes) {
+    for (const line of wrapLines(note, font, 6.6, 490)) noteLines.push(line);
+  }
+  noteLines.slice(0, 13).forEach((line, i) => {
+    page2.drawText(line, { x: 66.5, y: 406.8 - i * 26, size: 6.6, font, color: BLACK });
+  });
+
+  return { bytes: await pdfDoc.save(), data };
 }
 
 // --- EFB 223 ---
 
-function drawEfb223TableHeader(doc, y) {
-  const cols = [42, 149, 36, 34, 38, 42, 42, 42, 42, 48];
-  let ny = drawRow(
-    doc,
-    y,
-    cols,
-    [
-      { text: '', span: 5 },
-      {
-        text: 'Teilkosten einschl. Zuschläge in € (ohne Umsatzsteuer) je Mengeneinheit',
-        span: 5,
-        bold: true,
-        align: 'center',
-        size: 6.6,
-      },
-    ],
-    { h: 24, valign: 'middle' }
-  );
-  ny = drawRow(
-    doc,
-    ny,
-    cols,
-    [
-      { text: 'OZ\ndes LV', bold: true, align: 'center' },
-      { text: 'Kurzbezeichnung d. Teilleistung', bold: true, align: 'left' },
-      { text: 'Menge', bold: true, align: 'center' },
-      { text: 'Mengen-\neinheit', bold: true, align: 'center' },
-      { text: 'Zeit-\nansatz', bold: true, align: 'center' },
-      { text: 'Löhne', bold: true, align: 'center' },
-      { text: 'Stoffe', bold: true, align: 'center' },
-      { text: 'Geräte', bold: true, align: 'center' },
-      { text: 'Sonstiges', bold: true, align: 'center' },
-      { text: 'Angebotener\nEinheitspreis\n(Sp. 6+7+8+9)', bold: true, align: 'center', size: 6.4 },
-    ],
-    { h: 34, fill: HEAD_BG, size: 6.8, valign: 'middle' }
-  );
-  ny = drawRow(
-    doc,
-    ny,
-    cols,
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].map((n) => ({
-      text: n,
-      align: 'center',
-      size: 6.5,
-      color: MUTED,
-    })),
-    { h: 11, fill: BOX_BG }
-  );
-  return { y: ny, cols };
-}
-
-function drawEfb223TableRow(doc, y, cols, pos) {
-  const short = (pos.short_text || pos.description || '').split('\n')[0].trim();
-  doc.font('Helvetica').fontSize(7.2);
-  const textH = doc.heightOfString(short || '–', { width: cols[1] - 6, lineGap: 0.5 });
-  const h = Math.max(18, Math.min(52, textH + 7));
-  const cells = [
-    { text: pos.position_no || '–', align: 'left', size: 7.2 },
-    { text: short || '–', align: 'left', size: 7.2 },
-    { text: fmtQty(pos.quantity), align: 'right', size: 7.2 },
-    { text: pos.unit || '–', align: 'center', size: 7.2 },
-    { text: pos.calculated && pos.hoursPerUnit > 0 ? `${fmtNum(pos.hoursPerUnit)} h` : '–', align: 'right', size: 7.2 },
-    { text: pos.calculated ? fmtNum(pos.lohnNetPerUnit) : '–', align: 'right', size: 7.2 },
-    { text: pos.calculated ? fmtNum(pos.stoffNetPerUnit) : '–', align: 'right', size: 7.2 },
-    { text: pos.calculated ? fmtNum(pos.geraetNetPerUnit) : '–', align: 'right', size: 7.2 },
-    { text: pos.calculated ? fmtNum(pos.sonstigesNetPerUnit) : '–', align: 'right', size: 7.2 },
-    {
-      text: pos.calculated ? fmtNum(pos.angebotenerEP) : '–',
-      align: 'right',
-      size: 7.2,
-      bold: pos.calculated,
-    },
-  ];
-  return drawRow(doc, y, cols, cells, { h, valign: 'middle' });
-}
-
-function drawEfb223(doc, kalkulation, data, ctx) {
-  const yStart = drawFormTitle(doc, {
-    formNo: '223',
-    formTitle: '(Aufgliederung der Einheitspreise)',
-    source: 'VHB Bayern – Stand August 2012',
-    firstPage: true,
-  });
-  let y = yStart;
-  y = drawInfoRow(doc, y, 40, [
-    { label: 'Bieter', value: ctx.bieter, w: 245 },
-    { label: 'Vergabenummer', value: kalkulation.tender_number || '', w: 120 },
-    { label: 'Datum', value: ctx.dateStr, w: 150 },
-  ]);
-  y = drawInfoRow(doc, y, 36, [{ label: 'Baumaßnahme', value: kalkulation.title || '', w: WIDTH }]);
-  y = drawInfoRow(doc, y, 36, [
-    {
-      label: 'Leistung',
-      value: kalkulation.description || kalkulation.title || 'Leistungsverzeichnis',
-      w: WIDTH,
-    },
-  ]);
-  y += 12;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(10).text('Aufgliederung der Einheitspreise', LEFT, y);
-  y += 16;
-
-  let header = drawEfb223TableHeader(doc, y);
-  y = header.y;
-  const cols = header.cols;
-  for (const pos of data.positions) {
-    doc.font('Helvetica').fontSize(7.2);
-    const textH = doc.heightOfString((pos.short_text || pos.description || '–').split('\n')[0], {
-      width: cols[1] - 6,
-      lineGap: 0.5,
-    });
-    const rowH = Math.max(18, Math.min(52, textH + 7));
-    if (y + rowH > PAGE_BOTTOM - 80) {
-      doc.addPage();
-      const contY = drawFormTitle(doc, {
-        formNo: '223',
-        formTitle: '(Aufgliederung der Einheitspreise)',
-        source: 'VHB Bayern – Stand August 2012',
-        firstPage: false,
-      });
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('Fortsetzung der Aufgliederung der Einheitspreise', LEFT, contY);
-      header = drawEfb223TableHeader(doc, contY + 12);
-      y = header.y;
-    }
-    y = drawEfb223TableRow(doc, y, cols, pos);
-  }
-  if (data.positions.length === 0) {
-    y = drawRow(doc, y, cols, [{ text: 'Keine Positionen im Leistungsverzeichnis vorhanden.', span: 10 }], { h: 22 });
-  }
-
-  y += 12;
-  const notes = [
-    '1  Die Ordnungszahlen werden vom Auftraggeber vorgegeben.',
-    '2  Der Zeitansatz ist bei allen Teilleistungen anzugeben, unabhängig davon, ob sie der Auftragnehmer oder ein Nachunternehmer erbringt.',
-    '3  Sofern der zugrunde gelegte Verrechnungslohn nicht mit den Angaben in den Formblättern 221 oder 222 übereinstimmt, hat der Bieter dies offenzulegen.',
-    '4  Für Gerätekosten einschl. der Betriebsstoffkosten, soweit diese den Einzelkosten der angegebenen Ordnungszahlen zugerechnet worden sind.',
-    `Automatisch erstellt aus der Vorkalkulation ${kalkulation.kalkulation_number} „${kalkulation.title}“ am ${ctx.dateStr}. Zeitansatz = Lohnstunden je Mengeneinheit; Löhne/Stoffe/Geräte/Sonstiges = Teilleistungen inkl. Zuschläge je Mengeneinheit; Nachunternehmerleistungen sind in Sonstiges enthalten.`,
-  ];
-  doc.font('Helvetica').fontSize(6.8);
-  const notesH = doc.heightOfString(notes.join('\n'), { width: WIDTH, lineGap: 1.5 });
-  if (y + notesH + 12 > PAGE_BOTTOM) {
-    doc.addPage();
-    y = drawFormTitle(doc, {
-      formNo: '223',
-      formTitle: '(Aufgliederung der Einheitspreise)',
-      source: 'VHB Bayern – Stand August 2012',
-      firstPage: false,
-    });
-  }
-  doc.lineWidth(0.5).moveTo(LEFT, y + 2).lineTo(LEFT + 160, y + 2).strokeColor(INK).stroke();
-  doc.fillColor(MUTED).font('Helvetica').fontSize(6.8).text(notes.join('\n'), LEFT, y + 8, {
-    width: WIDTH,
-    lineGap: 1.5,
-  });
-}
-
-// --- Öffentliche Funktionen ---
-
-function prepareContext(kalkulation, calc) {
+async function buildEfb223Pdf({ kalkulation, calc }) {
   const data = buildEfbData(kalkulation, calc);
-  const ctx = {
-    bieter: kalkulation.bidder || 'abel. – Ihr Landschaftsgärtner',
-    dateStr: berlinDateString(),
-    arbeitsbereichName: null,
-  };
-  return { data, ctx };
+  const outDoc = await PDFDocument.create();
+  const font = await outDoc.embedFont(StandardFonts.Helvetica);
+  const bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
+  const fonts = { font, bold };
+
+  const rowsY = [
+    565.0, 536.2, 507.3, 478.4, 449.6, 420.7, 391.9, 363.1, 334.2, 305.3, 276.5, 247.6, 218.8, 190.0, 161.1, 132.2,
+  ];
+  const colsX = [63.8, 121.7, 229.2, 272.2, 302.7, 339.5, 376.2, 413.0, 458.9, 497.2, 560.0];
+  const positions = data.positions;
+  const chunks = [];
+  for (let i = 0; i < positions.length; i += 15) chunks.push(positions.slice(i, i + 15));
+  if (chunks.length === 0) chunks.push([]);
+
+  const headerValues = baseHeaderValues(kalkulation);
+  for (const chunk of chunks) {
+    const tpl = await PDFDocument.load(TEMPLATE_223);
+    removeFormFields(tpl);
+    const [copied] = await outDoc.copyPages(tpl, [0]);
+    const page = outDoc.addPage(copied);
+    drawHeader(page, fonts, headerValues);
+
+    chunk.forEach((pos, rowIndex) => {
+      const yTop = rowsY[rowIndex];
+      const yBottom = rowsY[rowIndex + 1];
+      // Die amtlichen Formularfelder liegen in den Zeilen 1–4 oberhalb der Zeilenmitte; Text dort zentriert einsetzen
+      const centerY = yTop - 10.9;
+
+      const short = (pos.short_text || pos.description || '').split('\n')[0].trim();
+      // Spalte 1: OZ
+      drawBoxText(page, pos.position_no || '', font, {
+        x: colsX[0],
+        y: centerY - 7,
+        w: colsX[1] - colsX[0],
+        h: 14,
+        padX: 4,
+        align: 'left',
+        size: 8.5,
+        minSize: 6.5,
+      });
+      // Spalte 2: Kurzbezeichnung (ein- oder zweizeilig, in der Zeile zentriert)
+      let nameSize = 8.5;
+      let nameLines = wrapLines(short, font, nameSize, colsX[2] - colsX[1] - 6);
+      while (nameLines.length > 2 && nameSize > 6.5) {
+        nameSize -= 0.25;
+        nameLines = wrapLines(short, font, nameSize, colsX[2] - colsX[1] - 6);
+      }
+      if (nameLines.length > 2) nameLines = wrapLines(short, font, nameSize, colsX[2] - colsX[1] - 6, 2);
+      const lineHeight = nameSize * 1.2;
+      const blockH = nameLines.length * lineHeight;
+      const firstBaseline = yBottom + (yTop - yBottom - blockH) / 2 + blockH - nameSize * 0.85;
+      nameLines.forEach((line, i) => {
+        page.drawText(line, { x: colsX[1] + 3, y: firstBaseline - i * lineHeight, size: nameSize, font, color: BLACK });
+      });
+
+      const drawCell = (colIndex, text, opts = {}) => {
+        drawBoxText(page, text, opts.bold ? bold : font, {
+          x: colsX[colIndex],
+          y: centerY - 7,
+          w: colsX[colIndex + 1] - colsX[colIndex],
+          h: 14,
+          padX: opts.padX ?? 3,
+          align: opts.align ?? 'right',
+          size: opts.size ?? 8.8,
+          minSize: 6.2,
+        });
+      };
+      drawCell(2, fmtQty(pos.quantity));
+      drawCell(3, pos.unit || '', { align: 'center', padX: 1, size: 8 });
+      drawCell(4, pos.calculated && pos.hoursPerUnit > 0 ? fmtNum(pos.hoursPerUnit) : '');
+      drawCell(5, pos.calculated ? fmtNum(pos.lohnNetPerUnit) : '');
+      drawCell(6, pos.calculated ? fmtNum(pos.stoffNetPerUnit) : '');
+      drawCell(7, pos.calculated ? fmtNum(pos.geraetNetPerUnit) : '');
+      drawCell(8, pos.calculated ? fmtNum(pos.sonstigesNetPerUnit) : '');
+      drawCell(9, pos.calculated ? fmtNum(pos.angebotenerEP) : '', { padX: 4, size: 9 });
+    });
+  }
+
+  return { bytes: await outDoc.save(), data };
 }
 
 export function efbPdfFilename(form, kalkulation) {
@@ -788,31 +558,28 @@ export function efbPdfFilename(form, kalkulation) {
   return `EFB_${form}_${num}.pdf`;
 }
 
-export function sendEfb221Pdf(res, { kalkulation, calc, arbeitsbereichName = null }) {
-  const { data, ctx } = prepareContext(kalkulation, calc);
-  ctx.arbeitsbereichName = arbeitsbereichName;
-  const filename = efbPdfFilename('221', kalkulation);
-  const doc = createDoc(`EFB 221 · ${kalkulation.kalkulation_number}`);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Cache-Control', 'no-store');
-  doc.pipe(res);
-  drawEfb221Page1(doc, kalkulation, data, ctx);
-  drawEfb221Page2(doc, kalkulation, data, ctx);
-  addFooters(doc, `EFB 221 – Preisermittlung bei Zuschlagskalkulation · Vorkalkulation ${kalkulation.kalkulation_number}`);
-  doc.end();
+export async function generateEfb221Pdf(input) {
+  return buildEfb221Pdf(input);
 }
 
-export function sendEfb223Pdf(res, { kalkulation, calc, arbeitsbereichName = null }) {
-  const { data, ctx } = prepareContext(kalkulation, calc);
-  ctx.arbeitsbereichName = arbeitsbereichName;
-  const filename = efbPdfFilename('223', kalkulation);
-  const doc = createDoc(`EFB 223 · ${kalkulation.kalkulation_number}`);
+export async function generateEfb223Pdf(input) {
+  return buildEfb223Pdf(input);
+}
+
+export async function sendEfb221Pdf(res, input) {
+  const { bytes } = await buildEfb221Pdf(input);
+  const filename = efbPdfFilename('221', input.kalkulation);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Cache-Control', 'no-store');
-  doc.pipe(res);
-  drawEfb223(doc, kalkulation, data, ctx);
-  addFooters(doc, `EFB 223 – Aufgliederung der Einheitspreise · Vorkalkulation ${kalkulation.kalkulation_number}`);
-  doc.end();
+  res.send(Buffer.from(bytes));
+}
+
+export async function sendEfb223Pdf(res, input) {
+  const { bytes } = await buildEfb223Pdf(input);
+  const filename = efbPdfFilename('223', input.kalkulation);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(Buffer.from(bytes));
 }

@@ -1648,11 +1648,6 @@ export default function KalkulationDetail() {
             <div className="card-head card-head-wrap">
               <div>
                 <h3>Leistungsverzeichnis</h3>
-                <p>
-                  Gliederung wie im Projekt (Los / Titel / Untertitel) mit GAEB-Import und -Export; Positionen werden
-                  nach DATAflor über Teilleistungen aus den Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze,
-                  Entsorgung, Fremdleistung) und die Zuschlagssätze BGK/AGK/WuG kalkuliert.
-                </p>
               </div>
               <div className="card-head-actions">
                 <button

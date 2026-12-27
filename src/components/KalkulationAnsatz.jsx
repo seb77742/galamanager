@@ -438,11 +438,7 @@ export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
             <ChevronDown size={18} />
           </span>
           <span className="kalk-ansatz-heading">
-            <h3>Kalkulationsansatz (DATAflor)</h3>
-            <p>
-              Arbeitsbereich als Kalkulationsgrundlage und LV-Ansatz: Verfahren (Zuschlagskalkulation 1 oder 2), BGK/AGK/WuG,
-              Pflanzenpreise und Deckungsbeitrag – je LV individuell anpassbar.
-            </p>
+            <h3>Kalkulationsansatz</h3>
           </span>
         </button>
         <div className="card-head-actions kalk-ansatz-summary">

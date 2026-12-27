@@ -6020,3 +6020,36 @@ button.plan-item:hover {
   color: var(--brand-800);
   font-size: 15px;
 }
+
+/* Dokumente: EFB-Formblätter (221 / 223) */
+
+.kalk-efb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.kalk-efb-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.kalk-efb-info strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.kalk-efb-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

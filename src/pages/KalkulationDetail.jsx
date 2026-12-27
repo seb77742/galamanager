@@ -1425,6 +1425,45 @@ export default function KalkulationDetail() {
     }
   }
 
+  async function downloadEfb(form) {
+    if (!kalk) return;
+    const label = form === 'efb221' ? 'EFB 221' : 'EFB 223';
+    setDocBusy(form);
+    setDocError('');
+    try {
+      const res = await fetch(`/api/kalkulation/${kalk.id}/${form === 'efb221' ? 'efb-221' : 'efb-223'}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        let msg = `${label} konnte nicht erstellt werden (${res.status}).`;
+        try {
+          const d = await res.json();
+          if (d?.error) msg = d.error;
+        } catch {
+          // keine JSON-Fehlermeldung
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const m = /filename="([^"]+)"/.exec(cd);
+      const filename = m ? m[1] : `EFB_${form === 'efb221' ? '221' : '223'}_${kalk.kalkulation_number}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast(`${label} wurde erstellt und heruntergeladen.`);
+    } catch (err) {
+      setDocError(err.message);
+    } finally {
+      setDocBusy('');
+    }
+  }
+
   async function confirmAuftrag() {
     if (!kalk) return;
     setAuftragBusy(true);
@@ -1766,6 +1805,35 @@ export default function KalkulationDetail() {
                   </div>
                 );
               })}
+            </div>
+            <div className="kalk-efb-row">
+              <div className="kalk-efb-info">
+                <strong>EFB-Formblätter</strong>
+                <span className="cell-sub">
+                  EFB 221 (Preisermittlung bei Zuschlagskalkulation) und EFB 223 (Aufgliederung der Einheitspreise) –
+                  automatisch aus dieser Kalkulation ausgefüllt, jederzeit abrufbar.
+                </span>
+              </div>
+              <div className="kalk-efb-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => downloadEfb('efb221')}
+                  disabled={Boolean(docBusy) || positionCount === 0}
+                  title="EFB 221 – Preisermittlung bei Zuschlagskalkulation als PDF ausgeben"
+                >
+                  {docBusy === 'efb221' ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />} EFB 221
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => downloadEfb('efb223')}
+                  disabled={Boolean(docBusy) || positionCount === 0}
+                  title="EFB 223 – Aufgliederung der Einheitspreise als PDF ausgeben"
+                >
+                  {docBusy === 'efb223' ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />} EFB 223
+                </button>
+              </div>
             </div>
             {docError && <div className="alert alert-error kalk-doc-error">{docError}</div>}
           </section>

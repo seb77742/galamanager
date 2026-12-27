@@ -19,6 +19,7 @@ import {
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
 import { sendKalkulationPdf, generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
+import { sendEfb221Pdf, sendEfb223Pdf } from '../efbPdf.js';
 
 const router = Router();
 // Kalkulation ist ausschließlich für Admin und Bauleiter – Mitarbeiter sehen den Bereich nicht (auch nicht über die API)
@@ -1813,6 +1814,34 @@ router.get('/:id/pdf', async (req, res) => {
   const document = await ensureKalkulationDocument(id, docType);
   const calc = { ...detail.kalkulation.calc, positions: detail.kalkulation.positions };
   sendKalkulationPdf(res, { kalkulation: detail.kalkulation, calc, document, docType });
+});
+
+// --- EFB-Formblätter (221 Preisermittlung bei Zuschlagskalkulation, 223 Aufgliederung der Einheitspreise) ---
+
+async function prepareEfbPdf(id) {
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  const detail = await fetchKalkulationDetail(id);
+  if (!detail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  if (detail.kalkulation.positions.length === 0) {
+    throw new HttpError(409, 'Bitte zuerst Positionen im Leistungsverzeichnis anlegen, bevor ein EFB ausgegeben wird.');
+  }
+  const calc = { ...detail.kalkulation.calc, positions: detail.kalkulation.positions };
+  let arbeitsbereichName = null;
+  if (detail.kalkulation.arbeitsbereich_id) {
+    const ab = await fetchArbeitsbereich(detail.kalkulation.arbeitsbereich_id);
+    if (ab) arbeitsbereichName = `${ab.number} · ${ab.name}`;
+  }
+  return { kalkulation: detail.kalkulation, calc, arbeitsbereichName };
+}
+
+router.get('/:id/efb-221', async (req, res) => {
+  const input = await prepareEfbPdf(Number(req.params.id));
+  sendEfb221Pdf(res, input);
+});
+
+router.get('/:id/efb-223', async (req, res) => {
+  const input = await prepareEfbPdf(Number(req.params.id));
+  sendEfb223Pdf(res, input);
 });
 
 // --- Projekt als Auftrag anlegen + LV/Angebot ins Projekt übernehmen ---

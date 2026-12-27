@@ -21,7 +21,15 @@ import {
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
 import { fmtDate, fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js';
-import { KALK_CATEGORIES, KALK_CATEGORY_MAP, KALK_DOCS, KALK_UNITS, customerAddress } from '../lib/kalkulation.js';
+import {
+  KALK_CATEGORY_MAP,
+  KALK_DOCS,
+  KALK_UNITS,
+  KALK_ANSATZ_METHODS,
+  customerAddress,
+} from '../lib/kalkulation.js';
+import { KalkulationsAnsatzPanel } from '../components/KalkulationAnsatz.jsx';
+import KalkulationPositionCalc from '../components/KalkulationPositionCalc.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const LV_KINDS = [
@@ -194,97 +202,6 @@ function KalkulationHeaderModal({ kalkulation, customers, onClose, onSaved }) {
         </div>
       </form>
     </Modal>
-  );
-}
-
-// --- Zuschlagssätze der Vorkalkulation ---
-
-function SurchargePanel({ kalk, onSaved }) {
-  const toast = useToast();
-  const [surcharges, setSurcharges] = useState(() =>
-    Object.fromEntries(KALK_CATEGORIES.map((c) => [c.key, String(kalk[c.surchargeField] ?? 0)]))
-  );
-  const [vatRate, setVatRate] = useState(() => String(kalk.vat_rate ?? 19));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function save(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const body = {
-        title: kalk.title,
-        client_name: kalk.client_name || '',
-        client_address: kalk.client_address || '',
-        site_address: kalk.site_address || '',
-        description: kalk.description || '',
-        note: kalk.note || '',
-        vat_rate: vatRate,
-      };
-      for (const c of KALK_CATEGORIES) body[c.surchargeField] = surcharges[c.key] ?? '';
-      await api(`/kalkulation/${kalk.id}`, { method: 'PUT', body });
-      toast('Zuschlagssätze wurden gespeichert.');
-      onSaved();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="card" onSubmit={save}>
-      <div className="card-head">
-        <div>
-          <h3>Zuschlagskalkulation</h3>
-          <p>Differenzierte Zuschlagssätze je Kostenart in Prozent auf die Einzelkosten.</p>
-        </div>
-      </div>
-      <div className="kalk-surcharge-list">
-        {KALK_CATEGORIES.map((c) => (
-          <label key={c.key} className="kalk-surcharge-row">
-            <span className="kalk-surcharge-name">
-              <span className={`kalk-cat-dot tone-${c.tone}`} />
-              {c.label}
-            </span>
-            <span className="kalk-surcharge-input">
-              <input
-                type="number"
-                min="0"
-                max="1000"
-                step="0.1"
-                value={surcharges[c.key] ?? ''}
-                onChange={(e) => setSurcharges((s) => ({ ...s, [c.key]: e.target.value }))}
-                aria-label={`Zuschlag ${c.label} in Prozent`}
-              />
-              <span>%</span>
-            </span>
-          </label>
-        ))}
-        <label className="kalk-surcharge-row kalk-vat-row">
-          <span className="kalk-surcharge-name">Umsatzsteuer</span>
-          <span className="kalk-surcharge-input">
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="0.1"
-              value={vatRate}
-              onChange={(e) => setVatRate(e.target.value)}
-              aria-label="Umsatzsteuer in Prozent"
-            />
-            <span>%</span>
-          </span>
-        </label>
-      </div>
-      {error && <div className="alert alert-error kalk-panel-alert">{error}</div>}
-      <div className="form-actions kalk-panel-actions">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-          {busy ? 'Speichern …' : 'Zuschlagssätze speichern'}
-        </button>
-      </div>
-    </form>
   );
 }
 
@@ -501,7 +418,8 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
         </Field>
         <p className="field-hint">
           Die Preise werden nicht hier eingetragen, sondern anschließend über <strong>Kalkulieren</strong> aus den
-          Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges) und den Zuschlagssätzen berechnet.
+          Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) und dem Kalkulationsansatz
+          (BGK, AGK, WuG) berechnet.
         </p>
         {error && <div className="alert alert-error">{error}</div>}
         <div className="form-actions">
@@ -518,397 +436,6 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
 }
 
 // --- LV-Position mit Stammdaten kalkulieren (Bestandteile + Kalkulation) ---
-
-const EMPTY_COMPONENT_FORM = {
-  category: 'lohn',
-  stammdaten_id: '',
-  description: '',
-  quantity: '1',
-  unit: '',
-  unit_cost: '',
-};
-
-function PositionCalcModal({ kalkulation, position, stammdaten, onClose, onChanged }) {
-  const toast = useToast();
-  const [form, setForm] = useState(EMPTY_COMPONENT_FORM);
-  const [editingId, setEditingId] = useState(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [deletingComp, setDeletingComp] = useState(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
-
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  function resetForm() {
-    setEditingId(null);
-    setForm(EMPTY_COMPONENT_FORM);
-    setError('');
-  }
-
-  function onChangeCategory(e) {
-    const next = e.target.value;
-    setForm((f) => {
-      const st = f.stammdaten_id ? stammdaten.find((s) => String(s.id) === f.stammdaten_id) : null;
-      return { ...f, category: next, stammdaten_id: st && st.category === next ? f.stammdaten_id : '' };
-    });
-  }
-
-  function onPickStamm(e) {
-    const value = e.target.value;
-    const s = stammdaten.find((x) => String(x.id) === value);
-    if (!s) {
-      setForm((f) => ({ ...f, stammdaten_id: '' }));
-      return;
-    }
-    setForm((f) => ({
-      ...f,
-      category: s.category,
-      stammdaten_id: value,
-      description: s.name,
-      unit: s.unit,
-      unit_cost: String(s.unit_price),
-      quantity: f.quantity === '' ? '1' : f.quantity,
-    }));
-  }
-
-  function startEdit(comp) {
-    setEditingId(comp.id);
-    setError('');
-    setForm({
-      category: comp.category,
-      stammdaten_id: comp.stammdaten_id ? String(comp.stammdaten_id) : '',
-      description: comp.description || '',
-      quantity: String(comp.quantity ?? ''),
-      unit: comp.unit || '',
-      unit_cost: String(comp.unit_cost ?? ''),
-    });
-  }
-
-  const catMeta = KALK_CATEGORY_MAP[form.category] || KALK_CATEGORIES[0];
-  const pct = Number(kalkulation[catMeta.surchargeField]) || 0;
-  const cost = Number(String(form.unit_cost).replace(',', '.'));
-  const qty = Number(String(form.quantity).replace(',', '.'));
-  const epSale = Number.isFinite(cost) ? Math.round(cost * (1 + pct / 100) * 10000) / 10000 : null;
-  const baseCost = Number.isFinite(cost) && Number.isFinite(qty) ? Math.round(qty * cost * 100) / 100 : null;
-  const netCost = epSale !== null && Number.isFinite(qty) ? Math.round(qty * epSale * 100) / 100 : null;
-  const categoryStamm = stammdaten.filter((s) => s.category === form.category);
-
-  async function submitComponent(e) {
-    e.preventDefault();
-    setError('');
-    if (!form.description.trim()) return setError('Bitte eine Bezeichnung angeben.');
-    if (!Number.isFinite(qty) || qty < 0) return setError('Bitte eine gültige Menge angeben (0 oder größer).');
-    if (!Number.isFinite(cost) || cost < 0) return setError('Bitte gültige Einzelkosten angeben (0 oder größer).');
-    setBusy(true);
-    try {
-      const body = {
-        category: form.category,
-        stammdaten_id: form.stammdaten_id || null,
-        description: form.description,
-        quantity: form.quantity,
-        unit: form.unit,
-        unit_cost: form.unit_cost,
-      };
-      if (editingId) {
-        await api(`/kalkulation/${kalkulation.id}/positions/${position.id}/components/${editingId}`, {
-          method: 'PUT',
-          body,
-        });
-        toast('Bestandteil wurde aktualisiert.');
-      } else {
-        await api(`/kalkulation/${kalkulation.id}/positions/${position.id}/components`, { method: 'POST', body });
-        toast('Bestandteil wurde hinzugefügt.');
-      }
-      resetForm();
-      onChanged();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmDeleteComponent() {
-    if (!deletingComp) return;
-    setDeleteBusy(true);
-    setDeleteError('');
-    try {
-      await api(`/kalkulation/${kalkulation.id}/positions/${position.id}/components/${deletingComp.id}`, {
-        method: 'DELETE',
-      });
-      toast('Bestandteil wurde entfernt.');
-      if (editingId === deletingComp.id) resetForm();
-      setDeletingComp(null);
-      onChanged();
-    } catch (err) {
-      setDeleteError(err.message);
-    } finally {
-      setDeleteBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <Modal
-        title={`Position kalkulieren${position.position_no ? ` · ${position.position_no}` : ''}`}
-        subtitle={position.short_text || (position.description || '').split('\n')[0] || 'LV-Position'}
-        onClose={busy || deleteBusy ? undefined : onClose}
-        size="xl"
-      >
-        <div className="kalk-pos-head">
-          {position.description && position.description !== position.short_text && (
-            <p className="kalk-pos-desc">{position.description}</p>
-          )}
-          <div className="kalk-pos-facts">
-            <span>
-              Menge <strong>{fmtNum(position.quantity, 2)}</strong> {position.unit || ''}
-            </span>
-            <PositionTypeBadge type={position.position_type} />
-            {position.calculated ? (
-              <span className="badge badge-green">
-                <span className="badge-dot" /> kalkuliert
-              </span>
-            ) : (
-              <span className="badge badge-amber">
-                <span className="badge-dot" /> noch nicht kalkuliert
-              </span>
-            )}
-          </div>
-          <div className="kalk-pos-stats">
-            <div>
-              <span>Einzelkosten</span>
-              <strong>{fmtEuro(position.einzelkosten)}</strong>
-            </div>
-            <div>
-              <span>Zuschläge</span>
-              <strong>{fmtEuro(position.zuschlag)}</strong>
-            </div>
-            <div>
-              <span>Netto (GP)</span>
-              <strong>{fmtEuro(position.netto)}</strong>
-            </div>
-            <div>
-              <span>EP netto</span>
-              <strong>{position.calculated ? fmtEuroUnit(position.unit_price) : '–'}</strong>
-              <span className="cell-sub">= Netto ÷ Menge (4 Stellen)</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="kalk-comp-section">
-          <h4>Kalkulationsbestandteile</h4>
-          {position.components.length === 0 ? (
-            <p className="field-hint kalk-comp-empty">
-              Noch keine Bestandteile – die Position ist noch nicht kalkuliert. Füge unten Stammdaten (Lohn, Material,
-              Gerät, Pflanze, Fremdunternehmer oder Sonstiges) hinzu.
-            </p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table kalk-comp-table">
-                <thead>
-                  <tr>
-                    <th>Kostenart</th>
-                    <th>Bezeichnung</th>
-                    <th className="num">Menge</th>
-                    <th>Einheit</th>
-                    <th className="num">EP Einzelkosten</th>
-                    <th className="num">Zuschlag</th>
-                    <th className="num">EP Verkauf</th>
-                    <th className="num">Netto</th>
-                    <th className="actions-col">Aktionen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {position.components.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <CategoryBadge category={c.category} />
-                      </td>
-                      <td className="kalk-item-desc">{c.description}</td>
-                      <td className="num nowrap">{fmtNum(c.quantity, 2)}</td>
-                      <td>{c.unit || '–'}</td>
-                      <td className="num nowrap">{fmtEuroUnit(c.unit_cost)}</td>
-                      <td className="num nowrap">
-                        {fmtNum(c.surcharge_pct, 2)} %
-                        <span className="cell-sub kalk-cell-sub">{fmtEuro(c.surcharge_amount)}</span>
-                      </td>
-                      <td className="num nowrap">{fmtEuroUnit(c.unit_price)}</td>
-                      <td className="num nowrap">
-                        <strong>{fmtEuro(c.net_price)}</strong>
-                      </td>
-                      <td className="actions-col">
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Bestandteil bearbeiten"
-                            onClick={() => startEdit(c)}
-                            disabled={busy}
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Bestandteil entfernen"
-                            onClick={() => {
-                              setDeleteError('');
-                              setDeletingComp(c);
-                            }}
-                            disabled={busy}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <form className="kalk-comp-form" onSubmit={submitComponent}>
-          <h4>{editingId ? 'Bestandteil bearbeiten' : 'Bestandteil hinzufügen'}</h4>
-          <p className="field-hint">
-            Mengen gelten für die gesamte LV-Position (nicht je Einheit). Der Zuschlag der Kostenart ({fmtNum(pct, 2)} %)
-            wird automatisch angewendet.
-          </p>
-          <div className="form-grid form-grid-2">
-            <Field label="Kostenart" required>
-              <select value={form.category} onChange={onChangeCategory} disabled={busy}>
-                {KALK_CATEGORIES.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label} · Zuschlag {fmtNum(Number(kalkulation[c.surchargeField]) || 0, 2)} %
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Aus Stammdaten" hint="übernimmt Bezeichnung, Einheit und Preis – danach frei änderbar">
-              <select value={form.stammdaten_id} onChange={onPickStamm} disabled={busy}>
-                <option value="">– manuell / ohne Stammdaten –</option>
-                {categoryStamm.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {fmtEuroUnit(s.unit_price)} / {s.unit}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Bezeichnung" required className="span-2">
-              <input
-                value={form.description}
-                onChange={set('description')}
-                placeholder="z. B. Facharbeiter GaLaBau oder Leistung"
-                disabled={busy}
-                required
-              />
-            </Field>
-            <Field label="Menge (gesamt)" required>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.quantity}
-                onChange={set('quantity')}
-                disabled={busy}
-                required
-              />
-            </Field>
-            <Field label="Einheit" required>
-              <input
-                value={form.unit}
-                onChange={set('unit')}
-                list="kalk-comp-units"
-                placeholder="z. B. h, m², Stück"
-                disabled={busy}
-              />
-              <datalist id="kalk-comp-units">
-                {LV_UNITS.map((u) => (
-                  <option key={u} value={u} />
-                ))}
-              </datalist>
-            </Field>
-            <Field label="Einzelkosten (netto je Einheit)" required className="span-2">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.unit_cost}
-                onChange={set('unit_cost')}
-                placeholder="z. B. 32,00"
-                disabled={busy}
-                required
-              />
-            </Field>
-          </div>
-          {categoryStamm.length === 0 && (
-            <p className="field-hint">
-              Für die Kostenart „{catMeta.label}“ sind noch keine Stammdaten angelegt – die Position kann manuell
-              erfasst werden oder{' '}
-              <Link to="/kalkulation?tab=stammdaten" className="inline-link">
-                Stammdaten pflegen
-              </Link>
-              .
-            </p>
-          )}
-          <div className="kalk-item-preview">
-            <div>
-              <span>Zuschlag {catMeta.label}</span>
-              <strong>{fmtNum(pct, 2)} %</strong>
-            </div>
-            <div>
-              <span>Einzelkosten</span>
-              <strong>{baseCost === null || !Number.isFinite(baseCost) ? '–' : fmtEuro(baseCost)}</strong>
-            </div>
-            <div>
-              <span>EP Verkauf je Einheit</span>
-              <strong>{epSale === null ? '–' : fmtEuroUnit(epSale)}</strong>
-            </div>
-            <div>
-              <span>Verkaufspreis netto</span>
-              <strong>{netCost === null || !Number.isFinite(netCost) ? '–' : fmtEuro(netCost)}</strong>
-            </div>
-          </div>
-          {error && <div className="alert alert-error">{error}</div>}
-          <div className="form-actions kalk-comp-actions">
-            {editingId && (
-              <button type="button" className="btn btn-ghost" onClick={resetForm} disabled={busy}>
-                Bearbeiten abbrechen
-              </button>
-            )}
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Speichern …' : editingId ? 'Bestandteil speichern' : 'Bestandteil hinzufügen'}
-            </button>
-          </div>
-        </form>
-
-        <div className="form-actions kalk-comp-close">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy || deleteBusy}>
-            Schließen
-          </button>
-        </div>
-      </Modal>
-
-      {deletingComp && (
-        <ConfirmDialog
-          title="Bestandteil entfernen?"
-          confirmLabel="Bestandteil entfernen"
-          busy={deleteBusy}
-          error={deleteError}
-          onCancel={() => setDeletingComp(null)}
-          onConfirm={confirmDeleteComponent}
-        >
-          <p>
-            Soll der Bestandteil <strong>„{deletingComp.description}“</strong> entfernt werden?
-          </p>
-          <p className="muted">Die Position wird danach neu kalkuliert.</p>
-        </ConfirmDialog>
-      )}
-    </>
-  );
-}
 
 // --- GAEB-Import (wie Projektdetails) ---
 
@@ -1219,6 +746,11 @@ function KalkTitleNode({
                           <span className="cell-sub kalk-cell-sub">
                             {it.component_count} {it.component_count === 1 ? 'Bestandteil' : 'Bestandteile'}
                           </span>
+                          {it.has_custom_ansatz && (
+                            <span className="cell-sub kalk-cell-sub kalk-custom-badge" title="Abweichende Zuschläge je Position">
+                              abw. Zuschläge
+                            </span>
+                          )}
                         </>
                       ) : (
                         <span className="badge badge-amber">
@@ -1309,6 +841,7 @@ export default function KalkulationDetail() {
   const [data, setData] = useState(null);
   const [stammdaten, setStammdaten] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -1340,12 +873,14 @@ export default function KalkulationDetail() {
       api(`/kalkulation/${id}`),
       api('/kalkulation/stammdaten'),
       api('/addresses?type=kunde'),
+      api('/kalkulation/arbeitsbereiche'),
     ])
-      .then(([d, s, a]) => {
+      .then(([d, s, a, ab]) => {
         if (!alive) return;
         setData(d);
         setStammdaten(s.items || []);
         setCustomers(a.addresses || []);
+        setArbeitsbereiche(ab.items || []);
         setError('');
       })
       .catch((err) => {
@@ -1635,6 +1170,13 @@ export default function KalkulationDetail() {
         </div>
       )}
 
+      <KalkulationsAnsatzPanel
+        key={`${kalk.id}-${kalk.updated_at || ''}`}
+        kalk={kalk}
+        arbeitsbereiche={arbeitsbereiche}
+        onSaved={reload}
+      />
+
       <div className="kalk-work-grid">
         <div className="kalk-col-main">
           <section className="card">
@@ -1643,7 +1185,8 @@ export default function KalkulationDetail() {
                 <h3>Leistungsverzeichnis</h3>
                 <p>
                   Gliederung wie im Projekt (Los / Titel / Untertitel) mit GAEB-Import und -Export; Positionen werden
-                  über Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges) kalkuliert.
+                  nach DATAflor über Teilleistungen aus den Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze,
+                  Entsorgung, Fremdleistung) und die Zuschlagssätze BGK/AGK/WuG kalkuliert.
                 </p>
               </div>
               <div className="card-head-actions">
@@ -1771,18 +1314,24 @@ export default function KalkulationDetail() {
         </div>
 
         <aside className="kalk-col-side">
-          <SurchargePanel key={`${kalk.id}-${kalk.updated_at || ''}`} kalk={kalk} onSaved={reload} />
-
           <section className="card kalk-calc-card">
-            <div className="card-head">
+            <div className="card-head card-head-wrap">
               <div>
-                <h3>Kalkulation</h3>
-                <p>Einzelkosten + Zuschlag je Kostenart = Verkaufspreis netto</p>
+                <h3>Preisermittlung</h3>
+                <p>
+                  {calc.method === 'zuschlag2'
+                    ? 'Zuschlagskalkulation 2: EKT + BGK = HK; + AGK = SK; + WuG = Kalkulationspreis'
+                    : 'Zuschlagskalkulation 1: EKT + BGK + AGK + WuG = Kalkulationspreis'}
+                </p>
               </div>
+              <span className="badge badge-blue">
+                <span className="badge-dot" />
+                {KALK_ANSATZ_METHODS.find(([v]) => v === calc.method)?.[1] || calc.method}
+              </span>
             </div>
             {usedCategories.length === 0 ? (
               <p className="field-hint">
-                Noch keine kalkulierten Positionen – füge bei einer LV-Position Bestandteile aus den Stammdaten hinzu.
+                Noch keine kalkulierten Positionen – füge bei einer LV-Position Teilleistungen aus den Stammdaten hinzu.
               </p>
             ) : (
               <div className="table-wrap">
@@ -1790,9 +1339,11 @@ export default function KalkulationDetail() {
                   <thead>
                     <tr>
                       <th>Kostenart</th>
-                      <th className="num">Einzelkosten</th>
-                      <th className="num">Zuschlag</th>
-                      <th className="num">Verkauf netto</th>
+                      <th className="num">EKT</th>
+                      <th className="num">BGK</th>
+                      <th className="num">AGK</th>
+                      <th className="num">WuG</th>
+                      <th className="num">Netto</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1802,10 +1353,9 @@ export default function KalkulationDetail() {
                           <CategoryBadge category={c.category} />
                         </td>
                         <td className="num nowrap">{fmtEuro(c.base)}</td>
-                        <td className="num nowrap">
-                          {fmtNum(c.surcharge_pct, 2)} %
-                          <span className="cell-sub kalk-cell-sub">{fmtEuro(c.surcharge)}</span>
-                        </td>
+                        <td className="num nowrap">{fmtEuro(c.bgk)}</td>
+                        <td className="num nowrap">{fmtEuro(c.agk)}</td>
+                        <td className="num nowrap">{fmtEuro(c.wug)}</td>
                         <td className="num nowrap">
                           <strong>{fmtEuro(c.net)}</strong>
                         </td>
@@ -1823,15 +1373,31 @@ export default function KalkulationDetail() {
             )}
             <div className="kalk-summary">
               <div>
-                <span>Einzelkosten gesamt</span>
+                <span>EKT (Einzelkosten der Teilleistungen)</span>
                 <span>{fmtEuro(calc.base_total)}</span>
               </div>
               <div>
-                <span>Zuschläge gesamt</span>
-                <span>{fmtEuro(calc.surcharge_total)}</span>
+                <span>+ BGK (Baustellengemeinkosten)</span>
+                <span>{fmtEuro(calc.bgk_total)}</span>
+              </div>
+              <div>
+                <span>= Herstellkosten (HK)</span>
+                <strong>{fmtEuro(calc.herstellkosten_total)}</strong>
+              </div>
+              <div>
+                <span>+ AGK (Allgemeine Geschäftskosten)</span>
+                <span>{fmtEuro(calc.agk_total)}</span>
+              </div>
+              <div>
+                <span>= Selbstkosten (SK)</span>
+                <strong>{fmtEuro(calc.selbstkosten_total)}</strong>
+              </div>
+              <div>
+                <span>+ WuG (Wagnis und Gewinn)</span>
+                <span>{fmtEuro(calc.wug_total)}</span>
               </div>
               <div className="is-net">
-                <span>Netto Verkaufspreis</span>
+                <span>Kalkulationspreis netto</span>
                 <strong>{fmtEuro(calc.net_total)}</strong>
               </div>
               <div>
@@ -1844,6 +1410,67 @@ export default function KalkulationDetail() {
               </div>
             </div>
           </section>
+
+          {calc.method === 'zuschlag1' && calc.db && (
+            <section className="card kalk-db-card">
+              <div className="card-head">
+                <div>
+                  <h3>Deckungsbeitragsrechnung</h3>
+                  <p>Umsatz − Herstellkosten = DB; DB − Fixkosten (AGK) bzw. Soll-/Ziel-DB = Ergebnis</p>
+                </div>
+              </div>
+              <div className="kalk-summary kalk-db-summary">
+                <div>
+                  <span>Umsatz (Kalkulationspreis netto)</span>
+                  <span>{fmtEuro(calc.db.umsatz)}</span>
+                </div>
+                <div>
+                  <span>− Herstellkosten (EKT + BGK)</span>
+                  <span>{fmtEuro(calc.db.herstellkosten)}</span>
+                </div>
+                <div className="is-net">
+                  <span>= Deckungsbeitrag (DB)</span>
+                  <strong>{fmtEuro(calc.db.deckungsbeitrag)}</strong>
+                </div>
+                <div>
+                  <span>− Fixkosten (AGK) {fmtNum(calc.db.fixkosten_pct_umsatz, 2)} % vom Umsatz</span>
+                  <span>{fmtEuro(calc.db.fixkosten)}</span>
+                </div>
+                <div className={calc.db.ergebnis_fixkosten >= 0 ? 'kalk-db-pos' : 'kalk-db-neg'}>
+                  <span>= Gewinn/Verlust nach Fixkosten</span>
+                  <strong>{fmtEuro(calc.db.ergebnis_fixkosten)}</strong>
+                </div>
+                <div>
+                  <span>Baustellenstunden (Lohn)</span>
+                  <span>{fmtNum(calc.db.baustellenstunden, 2)} Std.</span>
+                </div>
+                <div>
+                  <span>− Soll-DB {fmtNum(calc.db.soll_db_std, 2)} €/Std. × Stunden</span>
+                  <span>{fmtEuro(calc.db.soll_db_ergebnis)}</span>
+                </div>
+                <div>
+                  <span>− Ziel-DB {fmtNum(calc.db.ziel_db_std, 2)} €/Std. × Stunden</span>
+                  <span>{fmtEuro(calc.db.ziel_db_ergebnis)}</span>
+                </div>
+                {calc.db.ziel_db_stunden !== null && (
+                  <div>
+                    <span>Stunden bis Ziel-DB (DB ÷ Ziel-DB/Std.)</span>
+                    <span>{fmtNum(calc.db.ziel_db_stunden, 2)} Std.</span>
+                  </div>
+                )}
+                {calc.db.soll_db_stunden !== null && (
+                  <div>
+                    <span>Stunden bis Soll-DB (DB ÷ Soll-DB/Std.)</span>
+                    <span>{fmtNum(calc.db.soll_db_stunden, 2)} Std.</span>
+                  </div>
+                )}
+              </div>
+              <p className="field-hint">
+                Soll-DB/Std. deckt alle Kosten; Ziel-DB/Std. enthält zusätzlich das Gewinnziel. Die Fixkosten (AGK) werden –
+                wie in DATAflor – in % vom Umsatz vom Deckungsbeitrag abgezogen.
+              </p>
+            </section>
+          )}
         </aside>
       </div>
 
@@ -1878,7 +1505,7 @@ export default function KalkulationDetail() {
       )}
 
       {calcPosition && (
-        <PositionCalcModal
+        <KalkulationPositionCalc
           kalkulation={kalk}
           position={calcPosition}
           stammdaten={stammdaten}

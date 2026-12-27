@@ -23,7 +23,17 @@ import {
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
 import { fmtEuro, fmtEuroUnit, fmtTimestampDate } from '../lib/format.js';
-import { KALK_CATEGORIES, KALK_CATEGORY_MAP, KALK_UNITS, customerAddress } from '../lib/kalkulation.js';
+import {
+  KALK_CATEGORIES,
+  KALK_CATEGORY_MAP,
+  KALK_UNITS,
+  KALK_ANSATZ_METHODS,
+  KALK_DISTRIBUTIONS,
+  customerAddress,
+  defaultAnsatz,
+  normalizeAnsatz,
+} from '../lib/kalkulation.js';
+import AnsatzFields from '../components/KalkulationAnsatz.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const CATEGORY_ICONS = {
@@ -31,17 +41,33 @@ const CATEGORY_ICONS = {
   material: Package,
   geraet: Wrench,
   pflanze: Sprout,
+  entsorgung: Trash2,
   fremdunternehmer: Handshake,
   sonstiges: Layers,
 };
 
+function ansatzSummary(ab) {
+  const a = normalizeAnsatz({ ...ab.settings, method: ab.method, distribution: ab.distribution });
+  if (a.method === 'zuschlag1') {
+    if (a.distribution === 'gleich') {
+      return `Z1 gleich · BGK ${a.gleich.bgk} % · AGK ${a.gleich.agk} % · WuG ${a.gleich.wug} %`;
+    }
+    const lohn = (Number(a.bgk.lohn_geraete) || 0) + (Number(a.bgk.lohn_rest) || 0);
+    return `Z1 ungleich · BGK Lohn ${lohn} % · Material ${a.bgk.material} % · Gerät ${a.bgk.geraet} % · AGK ${a.agk.lohn} % · WuG ${a.wug.lohn} %`;
+  }
+  return `Z2 ${a.distribution === 'gleich' ? 'gleich' : 'ungleich'} · BGK Lohn ${(Number(a.bgk.lohn_geraete) || 0) + (Number(a.bgk.lohn_rest) || 0)} % · AGK ${a.agk_pct} % HK · WuG ${a.wug_pct} % SK`;
+}
+
 // --- Neue Vorkalkulation anlegen ---
 
-function KalkulationFormModal({ onClose }) {
+function KalkulationFormModal({ onClose, arbeitsbereiche = [] }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState('');
+  const [arbeitsbereichId, setArbeitsbereichId] = useState(() =>
+    arbeitsbereiche[0] ? String(arbeitsbereiche[0].id) : ''
+  );
   const [form, setForm] = useState({
     title: '',
     client_name: '',
@@ -81,7 +107,10 @@ function KalkulationFormModal({ onClose }) {
     if (!form.title.trim()) return setError('Bitte eine Bezeichnung angeben.');
     setBusy(true);
     try {
-      const res = await api('/kalkulation', { method: 'POST', body: form });
+      const res = await api('/kalkulation', {
+        method: 'POST',
+        body: { ...form, arbeitsbereich_id: arbeitsbereichId || null },
+      });
       toast('Vorkalkulation wurde angelegt.');
       navigate(`/kalkulation/${res.kalkulation.id}`);
       onClose();
@@ -109,6 +138,26 @@ function KalkulationFormModal({ onClose }) {
               autoFocus
               required
             />
+          </Field>
+          <Field
+            label="Arbeitsbereich (Kalkulationsgrundlage)"
+            hint="DATAflor-Arbeitsbereich mit Verfahren, Zuschlagssätzen und Pflanzen-/DB-Parametern – im LV später anpassbar."
+            className="span-2"
+          >
+            <select
+              value={arbeitsbereichId}
+              onChange={(e) => setArbeitsbereichId(e.target.value)}
+              disabled={arbeitsbereiche.length === 0}
+            >
+              <option value="">
+                {arbeitsbereiche.length === 0 ? 'Kein Arbeitsbereich vorhanden – Standardansatz' : 'Standardansatz (ohne Arbeitsbereich)'}
+              </option>
+              {arbeitsbereiche.map((ab) => (
+                <option key={ab.id} value={ab.id}>
+                  {ab.number} · {ab.name}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field
             label="Kunde wählen"
@@ -156,6 +205,83 @@ function KalkulationFormModal({ onClose }) {
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Wird angelegt …' : 'Vorkalkulation anlegen'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// --- Arbeitsbereich (DATAflor-Kalkulationsgrundlage) erfassen / bearbeiten ---
+
+function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
+  const toast = useToast();
+  const isEdit = Boolean(item);
+  const [form, setForm] = useState({ number: item?.number || '', name: item?.name || '' });
+  const [ansatz, setAnsatz] = useState(() =>
+    item
+      ? normalizeAnsatz({ ...item.settings, method: item.method, distribution: item.distribution })
+      : defaultAnsatz('zuschlag1')
+  );
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!form.number.trim()) return setError('Bitte eine Arbeitsbereich-Nummer angeben.');
+    if (!form.name.trim()) return setError('Bitte eine Bezeichnung angeben.');
+    setBusy(true);
+    try {
+      const body = {
+        number: form.number,
+        name: form.name,
+        method: ansatz.method,
+        distribution: ansatz.distribution,
+        settings: ansatz,
+      };
+      if (isEdit) {
+        await api(`/kalkulation/arbeitsbereiche/${item.id}`, { method: 'PUT', body });
+        toast('Arbeitsbereich wurde aktualisiert.');
+      } else {
+        await api('/kalkulation/arbeitsbereiche', { method: 'POST', body });
+        toast('Arbeitsbereich wurde angelegt.');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isEdit ? 'Arbeitsbereich bearbeiten' : 'Neuer Arbeitsbereich'}
+      subtitle="DATAflor-Kalkulationsgrundlage: Verfahren, Zuschlagssätze, Pflanzen und Deckungsbeitrag"
+      onClose={busy ? undefined : onClose}
+      size="xl"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="form-grid form-grid-2">
+          <Field label="Arbeitsbereich-Nr." required>
+            <input value={form.number} onChange={set('number')} placeholder="z. B. AB-01" autoFocus required />
+          </Field>
+          <Field label="Bezeichnung" required>
+            <input value={form.name} onChange={set('name')} placeholder="z. B. GaLaBau, Dachbegrünung, Pflege" required />
+          </Field>
+        </div>
+        <AnsatzFields ansatz={ansatz} onChange={setAnsatz} disabled={busy} />
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Arbeitsbereich anlegen'}
           </button>
         </div>
       </form>
@@ -273,9 +399,13 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
 export default function Kalkulation() {
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState(() => (searchParams.get('tab') === 'stammdaten' ? 'stammdaten' : 'kalkulationen'));
+  const [tab, setTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return t === 'stammdaten' || t === 'arbeitsbereiche' ? t : 'kalkulationen';
+  });
   const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
+  const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -286,18 +416,21 @@ export default function Kalkulation() {
 
   const [kalkModalOpen, setKalkModalOpen] = useState(false);
   const [stammModal, setStammModal] = useState(null);
+  const [abModal, setAbModal] = useState(null);
   const [deletingKalk, setDeletingKalk] = useState(null);
   const [deletingStamm, setDeletingStamm] = useState(null);
+  const [deletingAb, setDeletingAb] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api('/kalkulation'), api('/kalkulation/stammdaten')])
-      .then(([k, s]) => {
+    Promise.all([api('/kalkulation'), api('/kalkulation/stammdaten'), api('/kalkulation/arbeitsbereiche')])
+      .then(([k, s, a]) => {
         if (!alive) return;
         setKalkulationen(k.kalkulationen || []);
         setStammdaten(s.items || []);
+        setArbeitsbereiche(a.items || []);
         setError('');
       })
       .catch((err) => {
@@ -380,6 +513,22 @@ export default function Kalkulation() {
     }
   }
 
+  async function confirmDeleteAb() {
+    if (!deletingAb) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await api(`/kalkulation/arbeitsbereiche/${deletingAb.id}`, { method: 'DELETE' });
+      toast(`Arbeitsbereich „${deletingAb.name}“ wurde gelöscht.`);
+      setDeletingAb(null);
+      reload();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   if (loading) return <Loading />;
 
   return (
@@ -400,6 +549,14 @@ export default function Kalkulation() {
           onClick={() => setTab('stammdaten')}
         >
           Stammdaten
+        </button>
+        <button
+          type="button"
+          className={`view-switch-btn ${tab === 'arbeitsbereiche' ? 'is-active' : ''}`}
+          aria-pressed={tab === 'arbeitsbereiche'}
+          onClick={() => setTab('arbeitsbereiche')}
+        >
+          Arbeitsbereiche
         </button>
       </div>
 
@@ -440,7 +597,7 @@ export default function Kalkulation() {
                 title={kalkulationen.length === 0 ? 'Noch keine Vorkalkulationen' : 'Keine Vorkalkulationen gefunden'}
                 text={
                   kalkulationen.length === 0
-                    ? 'Erstelle eine Vorkalkulation mit differenzierter Zuschlagskalkulation auf Basis deiner Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges).'
+                    ? 'Erstelle eine Vorkalkulation nach DATAflor (Zuschlagskalkulation 1/2) auf Basis deiner Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) und Arbeitsbereiche.'
                     : 'Passe die Suche an, um andere Vorkalkulationen zu sehen.'
                 }
                 action={
@@ -536,7 +693,7 @@ export default function Kalkulation() {
             </div>
           )}
         </>
-      ) : (
+      ) : tab === 'stammdaten' ? (
         <>
           <div className="page-toolbar">
             <div className="search-box">
@@ -579,8 +736,8 @@ export default function Kalkulation() {
               <div>
                 <h3>Kalkulations-Stammdaten</h3>
                 <p>
-                  Grundlage für die Vorkalkulation: Lohn, Material, Gerät, Pflanze, Fremdunternehmer und Sonstiges – mit
-                  Einheit und Preis (netto je Einheit).
+                  Grundlage für die Vorkalkulation (DATAflor-Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
+                  Entsorgung und Fremdleistung – mit Einheit und Preis (netto je Einheit).
                 </p>
               </div>
             </div>
@@ -675,9 +832,112 @@ export default function Kalkulation() {
             )}
           </div>
         </>
+      ) : (
+        <>
+          <div className="page-toolbar">
+            <span className="toolbar-count">
+              {arbeitsbereiche.length} {arbeitsbereiche.length === 1 ? 'Arbeitsbereich' : 'Arbeitsbereiche'}
+            </span>
+            <div className="spacer" />
+            <button type="button" className="btn btn-primary" onClick={() => setAbModal({ item: null })}>
+              <Plus size={17} /> Neuer Arbeitsbereich
+            </button>
+          </div>
+          <div className="card">
+            <div className="card-head card-head-wrap">
+              <div>
+                <h3>Arbeitsbereiche (DATAflor)</h3>
+                <p>
+                  Kalkulationsgrundlage je Tätigkeitsfeld (z. B. GaLaBau, Dachbegrünung, Pflege): Kalkulationsverfahren
+                  (Zuschlagskalkulation 1/2), Verteilung, Zuschlagssätze BGK/AGK/WuG, Pflanzenpreise und
+                  Deckungsbeitrags-Parameter. Neue Vorkalkulationen übernehmen den gewählten Arbeitsbereich als Ansatz.
+                </p>
+              </div>
+            </div>
+            {arbeitsbereiche.length === 0 ? (
+              <EmptyState
+                icon={Calculator}
+                title="Noch keine Arbeitsbereiche"
+                text="Lege einen Arbeitsbereich als Kalkulationsgrundlage an – z. B. GaLaBau mit Zuschlagskalkulation 1."
+                action={
+                  <button type="button" className="btn btn-primary" onClick={() => setAbModal({ item: null })}>
+                    <Plus size={17} /> Neuer Arbeitsbereich
+                  </button>
+                }
+              />
+            ) : (
+              <div className="table-wrap">
+                <table className="table table-arbeitsbereiche">
+                  <thead>
+                    <tr>
+                      <th>Nr.</th>
+                      <th>Bezeichnung</th>
+                      <th>Verfahren</th>
+                      <th>Verteilung</th>
+                      <th>Zuschlagssätze</th>
+                      <th className="actions-col">Aktionen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {arbeitsbereiche.map((ab) => (
+                      <tr key={ab.id}>
+                        <td className="nowrap">
+                          <span className="project-number">{ab.number}</span>
+                        </td>
+                        <td>
+                          <strong>{ab.name}</strong>
+                        </td>
+                        <td className="nowrap">
+                          {KALK_ANSATZ_METHODS.find(([v]) => v === ab.method)?.[1] || ab.method}
+                        </td>
+                        <td className="nowrap">
+                          {KALK_DISTRIBUTIONS.find(([v]) => v === ab.distribution)?.[1] || ab.distribution}
+                        </td>
+                        <td>{ansatzSummary(ab)}</td>
+                        <td className="actions-col">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Arbeitsbereich bearbeiten"
+                              onClick={() => setAbModal({ item: ab })}
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title="Arbeitsbereich löschen"
+                              onClick={() => {
+                                setDeleteError('');
+                                setDeletingAb(ab);
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
-      {kalkModalOpen && <KalkulationFormModal onClose={() => setKalkModalOpen(false)} />}
+      {kalkModalOpen && (
+        <KalkulationFormModal onClose={() => setKalkModalOpen(false)} arbeitsbereiche={arbeitsbereiche} />
+      )}
+
+      {abModal && (
+        <ArbeitsbereichFormModal
+          item={abModal.item}
+          onClose={() => setAbModal(null)}
+          onSaved={reload}
+        />
+      )}
 
       {stammModal && (
         <StammdatenFormModal
@@ -723,6 +983,24 @@ export default function Kalkulation() {
             {KALK_CATEGORY_MAP[deletingStamm.category]?.label || deletingStamm.category}) gelöscht werden?
           </p>
           <p className="muted">Bereits angelegte Vorkalkulationen behalten ihre Werte.</p>
+        </ConfirmDialog>
+      )}
+
+      {deletingAb && (
+        <ConfirmDialog
+          title="Arbeitsbereich löschen?"
+          confirmLabel="Arbeitsbereich löschen"
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => setDeletingAb(null)}
+          onConfirm={confirmDeleteAb}
+        >
+          <p>
+            Soll der Arbeitsbereich <strong>„{deletingAb.name}“</strong> ({deletingAb.number}) gelöscht werden?
+          </p>
+          <p className="muted">
+            Vorkalkulationen, die auf diesem Arbeitsbereich basieren, behalten ihren gespeicherten Kalkulationsansatz.
+          </p>
         </ConfirmDialog>
       )}
     </div>

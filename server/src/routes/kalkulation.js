@@ -3,11 +3,16 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import {
-  KALK_CATEGORIES,
   KALK_CATEGORY_KEYS,
   KALK_DOC_TYPES,
   KALK_DOC_PREFIX,
+  KALK_ANSATZ_METHODS,
+  KALK_DISTRIBUTIONS,
   normalizeKalkulation,
+  normalizeStoredAnsatz,
+  defaultAnsatz,
+  parseAnsatzInput,
+  parsePositionOverride,
   calcKalkulation,
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
@@ -30,8 +35,9 @@ const KALK_SELECT = `
 `;
 
 const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, created_at, updated_at';
+const ARBEITSBEREICH_COLUMNS = 'id, number, name, method, distribution, settings, created_at, updated_at';
 const POSITION_COLUMNS =
-  'id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, created_at';
+  'id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, ansatz_override, created_at';
 const COMPONENT_COLUMNS =
   'id, position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const TITLE_COLUMNS = 'id, kalkulation_id, parent_id, kind, title_no, name, sort_order, created_at';
@@ -149,9 +155,16 @@ function flattenTreePositions(nodes, out = []) {
 
 function calcHeader(calc) {
   return {
+    method: calc.method,
+    distribution: calc.distribution,
     categories: calc.categories,
     base_total: calc.base_total,
+    bgk_total: calc.bgk_total,
+    agk_total: calc.agk_total,
+    wug_total: calc.wug_total,
     surcharge_total: calc.surcharge_total,
+    herstellkosten_total: calc.herstellkosten_total,
+    selbstkosten_total: calc.selbstkosten_total,
     net_total: calc.net_total,
     vat_rate: calc.vat_rate,
     vat_amount: calc.vat_amount,
@@ -159,6 +172,20 @@ function calcHeader(calc) {
     position_count: calc.position_count,
     calculated_position_count: calc.calculated_position_count,
     open_position_count: calc.open_position_count,
+    lohn_hours: calc.lohn_hours,
+    db: calc.db,
+  };
+}
+
+function normalizeArbeitsbereich(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    settings: {
+      ...normalizeStoredAnsatz(row.settings),
+      method: KALK_ANSATZ_METHODS.includes(row.method) ? row.method : 'zuschlag1',
+      distribution: KALK_DISTRIBUTIONS.includes(row.distribution) ? row.distribution : 'ungleich',
+    },
   };
 }
 
@@ -209,13 +236,93 @@ async function touchKalkulation(db, id) {
   await db.query('UPDATE kalkulationen SET updated_at = now() WHERE id = $1', [id]);
 }
 
-// --- Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges) ---
+// --- Arbeitsbereiche (DATAflor: Kalkulationsgrundlage mit Zuschlagssätzen, Pflanzen- und DB-Parametern) ---
+
+function parseArbeitsbereichBody(body, existing = null) {
+  const b = body || {};
+  const number = clean(b.number !== undefined ? b.number : existing?.number);
+  if (!number) throw new HttpError(400, 'Bitte eine Arbeitsbereich-Nummer angeben.');
+  if (number.length > 30) throw new HttpError(400, 'Die Arbeitsbereich-Nummer ist zu lang.');
+  const name = clean(b.name !== undefined ? b.name : existing?.name);
+  if (!name) throw new HttpError(400, 'Bitte eine Bezeichnung für den Arbeitsbereich angeben.');
+  if (name.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
+  const method = clean(b.method !== undefined ? b.method : existing?.method) || 'zuschlag1';
+  if (!KALK_ANSATZ_METHODS.includes(method)) {
+    throw new HttpError(400, 'Bitte das Kalkulationsverfahren wählen (Zuschlagskalkulation 1 oder 2).');
+  }
+  const distribution = clean(b.distribution !== undefined ? b.distribution : existing?.distribution) || 'ungleich';
+  if (!KALK_DISTRIBUTIONS.includes(distribution)) {
+    throw new HttpError(400, 'Bitte die Verteilung wählen (gleichbelastend oder ungleichbelastend).');
+  }
+  const base = existing ? normalizeStoredAnsatz(existing.settings) : defaultAnsatz(method);
+  const settingsInput =
+    b.settings && typeof b.settings === 'object' ? { ...b.settings, method, distribution } : { ...defaultAnsatz(method), method, distribution };
+  const settings = parseAnsatzInput(settingsInput, base);
+  return { number, name, method, distribution, settings };
+}
+
+async function fetchArbeitsbereich(id, db = pool) {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const row = (await db.query(`SELECT ${ARBEITSBEREICH_COLUMNS} FROM kalkulation_arbeitsbereiche WHERE id = $1`, [id])).rows[0];
+  return normalizeArbeitsbereich(row) || null;
+}
+
+router.get('/arbeitsbereiche', async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT ${ARBEITSBEREICH_COLUMNS} FROM kalkulation_arbeitsbereiche ORDER BY number, id`
+  );
+  res.json({ items: rows.map(normalizeArbeitsbereich) });
+});
+
+router.post('/arbeitsbereiche', async (req, res) => {
+  const data = parseArbeitsbereichBody(req.body || {});
+  const dup = await pool.query('SELECT 1 FROM kalkulation_arbeitsbereiche WHERE lower(number) = lower($1)', [data.number]);
+  if (dup.rowCount > 0) throw new HttpError(409, 'Diese Arbeitsbereich-Nummer ist bereits vergeben.');
+  const { rows } = await pool.query(
+    `INSERT INTO kalkulation_arbeitsbereiche (number, name, method, distribution, settings, created_by)
+     VALUES ($1,$2,$3,$4,$5::jsonb,$6) RETURNING ${ARBEITSBEREICH_COLUMNS}`,
+    [data.number, data.name, data.method, data.distribution, JSON.stringify(data.settings), req.user.id]
+  );
+  res.status(201).json({ item: normalizeArbeitsbereich(rows[0]) });
+});
+
+router.put('/arbeitsbereiche/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await fetchArbeitsbereich(id);
+  if (!existing) throw new HttpError(404, 'Arbeitsbereich nicht gefunden.');
+  const data = parseArbeitsbereichBody(req.body || {}, existing);
+  const dup = await pool.query(
+    'SELECT 1 FROM kalkulation_arbeitsbereiche WHERE lower(number) = lower($1) AND id <> $2',
+    [data.number, id]
+  );
+  if (dup.rowCount > 0) throw new HttpError(409, 'Diese Arbeitsbereich-Nummer ist bereits vergeben.');
+  const { rows } = await pool.query(
+    `UPDATE kalkulation_arbeitsbereiche
+        SET number = $1, name = $2, method = $3, distribution = $4, settings = $5::jsonb, updated_at = now()
+      WHERE id = $6 RETURNING ${ARBEITSBEREICH_COLUMNS}`,
+    [data.number, data.name, data.method, data.distribution, JSON.stringify(data.settings), id]
+  );
+  res.json({ item: normalizeArbeitsbereich(rows[0]) });
+});
+
+router.delete('/arbeitsbereiche/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Arbeitsbereich-ID ist ungültig.');
+  const { rowCount } = await pool.query('DELETE FROM kalkulation_arbeitsbereiche WHERE id = $1', [id]);
+  if (!rowCount) throw new HttpError(404, 'Arbeitsbereich nicht gefunden.');
+  res.json({ ok: true });
+});
+
+// --- Stammdaten (DATAflor-Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) ---
 
 function parseStammdatenBody(body) {
   const b = body || {};
   const category = clean(b.category);
   if (!KALK_CATEGORY_KEYS.includes(category)) {
-    throw new HttpError(400, 'Bitte eine gültige Kostenart wählen (Lohn, Material, Gerät, Pflanze, Fremdunternehmer oder Sonstiges).');
+    throw new HttpError(
+      400,
+      'Bitte eine gültige Kostenart wählen (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung oder Fremdleistung).'
+    );
   }
   const name = clean(b.name);
   if (!name) throw new HttpError(400, 'Bitte eine Bezeichnung angeben.');
@@ -240,7 +347,7 @@ router.get('/stammdaten', async (req, res) => {
   }
   const { rows } = await pool.query(
     `SELECT ${STAMMDATEN_COLUMNS} FROM kalkulation_stammdaten ${where}
-      ORDER BY array_position(ARRAY['lohn','material','geraet','pflanze','fremdunternehmer','sonstiges'], category), name, id`,
+      ORDER BY array_position(ARRAY['lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'], category), name, id`,
     params
   );
   res.json({ items: rows.map(normalizeStammdaten) });
@@ -276,9 +383,47 @@ router.delete('/stammdaten/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-// --- Vorkalkulationen (Kopfdaten, Zuschlagssätze) ---
+// --- Vorkalkulationen (Kopfdaten, Arbeitsbereich, Kalkulationsansatz DATAflor) ---
 
-function parseKalkBody(body, existing = null) {
+function legacyAnsatzFromBody(b) {
+  const a = defaultAnsatz('zuschlag1');
+  a.distribution = 'ungleich';
+  a.bgk = {
+    lohn_geraete: 0,
+    lohn_rest: parseNumberInput(b.surcharge_lohn) || 0,
+    geraet: parseNumberInput(b.surcharge_geraet) || 0,
+    material: parseNumberInput(b.surcharge_material) || 0,
+    sonstiges: parseNumberInput(b.surcharge_sonstiges) || 0,
+    pflanze: parseNumberInput(b.surcharge_pflanze) || 0,
+    entsorgung: 0,
+    fremdunternehmer: parseNumberInput(b.surcharge_fremdunternehmer) || 0,
+  };
+  a.agk = Object.fromEntries(KALK_CATEGORY_KEYS.map((k) => [k, 0]));
+  a.wug = Object.fromEntries(KALK_CATEGORY_KEYS.map((k) => [k, 0]));
+  a.agk_pct = 0;
+  a.wug_pct = 0;
+  a.fixkosten_pct_umsatz = 0;
+  a.soll_db_std = 0;
+  a.ziel_db_std = 0;
+  return a;
+}
+
+function hasLegacySurchargeFields(b) {
+  return ['surcharge_lohn', 'surcharge_material', 'surcharge_geraet', 'surcharge_pflanze', 'surcharge_fremdunternehmer', 'surcharge_sonstiges'].some(
+    (key) => b[key] !== undefined
+  );
+}
+
+async function resolveArbeitsbereichId(rawId) {
+  if (rawId === undefined || rawId === null || rawId === '') return null;
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Arbeitsbereich ist ungültig.');
+  const ab = await fetchArbeitsbereich(id);
+  if (!ab) throw new HttpError(400, 'Arbeitsbereich nicht gefunden.');
+  return ab;
+}
+
+function parseKalkBody(body, existing = null, ansatz = null) {
   const b = body || {};
   const title = clean(b.title);
   if (!title) throw new HttpError(400, 'Bitte eine Bezeichnung angeben.');
@@ -296,21 +441,13 @@ function parseKalkBody(body, existing = null) {
     description: text('description', 2000, 'Die Beschreibung'),
     note: text('note', 2000, 'Die Hinweise'),
   };
-  for (const c of KALK_CATEGORIES) {
-    const raw =
-      b[c.surchargeField] !== undefined ? b[c.surchargeField] : existing ? existing[c.surchargeField] : c.defaultSurcharge;
-    const n = parseNumberInput(raw);
-    if (!Number.isFinite(n) || n < 0 || n > 1000) {
-      throw new HttpError(400, `Der Zuschlag für ${c.label} muss zwischen 0 und 1000 % liegen.`);
-    }
-    out[c.surchargeField] = round2(n);
-  }
   const rawVat = b.vat_rate !== undefined ? b.vat_rate : existing ? existing.vat_rate : 19;
   const vat = parseNumberInput(rawVat);
   if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
     throw new HttpError(400, 'Der Umsatzsteuersatz muss zwischen 0 und 100 % liegen.');
   }
   out.vat_rate = round2(vat);
+  out.ansatz = ansatz || (existing ? normalizeStoredAnsatz(existing.ansatz) : defaultAnsatz());
   return out;
 }
 
@@ -345,24 +482,42 @@ router.get('/', async (req, res) => {
       auftrag_datum: row.auftrag_datum,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      arbeitsbereich_id: row.arbeitsbereich_id,
+      method: calc.method,
+      distribution: calc.distribution,
       item_count: calc.position_count,
       position_count: calc.position_count,
       calculated_count: calc.calculated_position_count,
       open_count: calc.open_position_count,
       component_count: componentCount,
       base_total: calc.base_total,
+      bgk_total: calc.bgk_total,
+      agk_total: calc.agk_total,
+      wug_total: calc.wug_total,
       surcharge_total: calc.surcharge_total,
+      herstellkosten_total: calc.herstellkosten_total,
+      selbstkosten_total: calc.selbstkosten_total,
       net_total: calc.net_total,
       vat_rate: calc.vat_rate,
       vat_amount: calc.vat_amount,
       gross_total: calc.gross_total,
+      lohn_hours: calc.lohn_hours,
     };
   });
   res.json({ kalkulationen });
 });
 
 router.post('/', async (req, res) => {
-  const data = parseKalkBody(req.body || {});
+  const b = req.body || {};
+  const ab = await resolveArbeitsbereichId(b.arbeitsbereich_id);
+  const base = ab
+    ? { ...normalizeStoredAnsatz(ab.settings), method: ab.method, distribution: ab.distribution }
+    : defaultAnsatz();
+  let ansatz;
+  if (b.ansatz !== undefined) ansatz = parseAnsatzInput(b.ansatz, base);
+  else if (hasLegacySurchargeFields(b)) ansatz = parseAnsatzInput(legacyAnsatzFromBody(b), defaultAnsatz());
+  else ansatz = base;
+  const data = parseKalkBody(b, null, ansatz);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -370,9 +525,8 @@ router.post('/', async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO kalkulationen (
          kalkulation_number, title, client_name, client_address, site_address, description, note,
-         surcharge_lohn, surcharge_material, surcharge_geraet, surcharge_pflanze, surcharge_fremdunternehmer,
-         surcharge_sonstiges, vat_rate, currency, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'EUR',$15) RETURNING id`,
+         vat_rate, currency, arbeitsbereich_id, ansatz, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EUR',$9,$10::jsonb,$11) RETURNING id`,
       [
         number,
         data.title,
@@ -381,13 +535,9 @@ router.post('/', async (req, res) => {
         data.site_address,
         data.description,
         data.note,
-        data.surcharge_lohn,
-        data.surcharge_material,
-        data.surcharge_geraet,
-        data.surcharge_pflanze,
-        data.surcharge_fremdunternehmer,
-        data.surcharge_sonstiges,
         data.vat_rate,
+        ab ? ab.id : null,
+        JSON.stringify(data.ansatz),
         req.user.id,
       ]
     );
@@ -598,6 +748,34 @@ router.delete('/:id/positions/:positionId', async (req, res) => {
     [positionId, kalkulationId]
   );
   if (!rowCount) throw new HttpError(404, 'Position nicht gefunden.');
+  await touchKalkulation(pool, kalkulationId);
+  res.json({ ok: true });
+});
+
+// Abweichende Zuschläge einer Position (DATAflor: Kalkulationsansatz der Position) speichern / zurücksetzen
+router.put('/:id/positions/:positionId/ansatz', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const positionId = Number(req.params.positionId);
+  const kalkRow = await requireKalkulation(kalkulationId);
+  await requirePosition(pool, kalkulationId, positionId);
+  const override = parsePositionOverride(req.body || {}, kalkRow.ansatz);
+  await pool.query(
+    'UPDATE kalkulation_positions SET ansatz_override = $1::jsonb WHERE id = $2 AND kalkulation_id = $3',
+    [JSON.stringify(override), positionId, kalkulationId]
+  );
+  await touchKalkulation(pool, kalkulationId);
+  res.json({ ansatz_override: override });
+});
+
+router.delete('/:id/positions/:positionId/ansatz', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const positionId = Number(req.params.positionId);
+  await requireKalkulation(kalkulationId);
+  await requirePosition(pool, kalkulationId, positionId);
+  await pool.query(
+    'UPDATE kalkulation_positions SET ansatz_override = NULL WHERE id = $1 AND kalkulation_id = $2',
+    [positionId, kalkulationId]
+  );
   await touchKalkulation(pool, kalkulationId);
   res.json({ ok: true });
 });
@@ -1108,13 +1286,23 @@ router.get('/:id', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const existing = await requireKalkulation(id);
-  const data = parseKalkBody(req.body || {}, existing);
+  const b = req.body || {};
+  const baseAnsatz = normalizeStoredAnsatz(existing.ansatz);
+  let ansatz;
+  if (b.ansatz !== undefined) ansatz = parseAnsatzInput(b.ansatz, baseAnsatz);
+  else if (hasLegacySurchargeFields(b)) ansatz = parseAnsatzInput(legacyAnsatzFromBody(b), defaultAnsatz());
+  else ansatz = baseAnsatz;
+  let arbeitsbereichId = existing.arbeitsbereich_id;
+  if (b.arbeitsbereich_id !== undefined) {
+    const ab = await resolveArbeitsbereichId(b.arbeitsbereich_id);
+    arbeitsbereichId = ab ? ab.id : null;
+  }
+  const data = parseKalkBody(b, existing, ansatz);
   await pool.query(
     `UPDATE kalkulationen
         SET title = $1, client_name = $2, client_address = $3, site_address = $4, description = $5, note = $6,
-            surcharge_lohn = $7, surcharge_material = $8, surcharge_geraet = $9, surcharge_pflanze = $10,
-            surcharge_fremdunternehmer = $11, surcharge_sonstiges = $12, vat_rate = $13, updated_at = now()
-      WHERE id = $14`,
+            vat_rate = $7, arbeitsbereich_id = $8, ansatz = $9::jsonb, updated_at = now()
+      WHERE id = $10`,
     [
       data.title,
       data.client_name,
@@ -1122,13 +1310,9 @@ router.put('/:id', async (req, res) => {
       data.site_address,
       data.description,
       data.note,
-      data.surcharge_lohn,
-      data.surcharge_material,
-      data.surcharge_geraet,
-      data.surcharge_pflanze,
-      data.surcharge_fremdunternehmer,
-      data.surcharge_sonstiges,
       data.vat_rate,
+      arbeitsbereichId,
+      JSON.stringify(data.ansatz),
       id,
     ]
   );

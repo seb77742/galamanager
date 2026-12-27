@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { defaultAnsatz, KALK_CATEGORY_KEYS } from './kalkulationCalc.js';
 
 // --- Typ-Parser: numeric/int8 als Number, date als 'YYYY-MM-DD'-String ---
 pg.types.setTypeParser(1700, (v) => parseFloat(v));
@@ -412,10 +413,23 @@ CREATE TABLE IF NOT EXISTS bautagebuch_notes (
   PRIMARY KEY (project_id, date)
 );
 
--- Kalkulation: Stammdaten (Lohn, Material, Gerät, Pflanze, Fremdunternehmer, Sonstiges)
+-- Kalkulation (DATAflor): Arbeitsbereiche als Kalkulationsgrundlage (Verfahren, Zuschlagssätze, Pflanzen, DB-Parameter)
+CREATE TABLE IF NOT EXISTS kalkulation_arbeitsbereiche (
+  id SERIAL PRIMARY KEY,
+  number TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  method TEXT NOT NULL DEFAULT 'zuschlag1' CHECK (method IN ('zuschlag1','zuschlag2')),
+  distribution TEXT NOT NULL DEFAULT 'ungleich' CHECK (distribution IN ('gleich','ungleich')),
+  settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Kalkulation: Stammdaten (DATAflor-Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung)
 CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
   id SERIAL PRIMARY KEY,
-  category TEXT NOT NULL CHECK (category IN ('lohn','material','geraet','pflanze','fremdunternehmer','sonstiges')),
+  category TEXT NOT NULL CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer')),
   name TEXT NOT NULL,
   unit TEXT NOT NULL DEFAULT '',
   unit_price NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
@@ -425,6 +439,10 @@ CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_stammdaten_category ON kalkulation_stammdaten(category);
+-- Nachrüstung DATAflor: Kostenart Entsorgung
+ALTER TABLE kalkulation_stammdaten DROP CONSTRAINT IF EXISTS kalkulation_stammdaten_category_check;
+ALTER TABLE kalkulation_stammdaten ADD CONSTRAINT kalkulation_stammdaten_category_check
+  CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
 
 -- Vorkalkulationen: differenzierte Zuschlagssätze je Kostenart, USt., Kunde/Objekt, optional verknüpftes Projekt (Auftrag)
 CREATE TABLE IF NOT EXISTS kalkulationen (
@@ -455,6 +473,9 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS bidder TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_number TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS phase TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'EUR';
+-- Nachrüstung DATAflor: Arbeitsbereich und Kalkulationsansatz des LV (JSONB: Verfahren, Verteilung, BGK/AGK/WuG, Pflanzen, DB)
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS ansatz JSONB;
 
 -- Leistungsverzeichnis der Vorkalkulation: Gliederungsebenen (Los / Titel / Untertitel) als Baum
 CREATE TABLE IF NOT EXISTS kalkulation_titles (
@@ -482,16 +503,18 @@ CREATE TABLE IF NOT EXISTS kalkulation_positions (
   unit TEXT NOT NULL DEFAULT '',
   position_type TEXT NOT NULL DEFAULT 'normal',
   sort_order INTEGER NOT NULL DEFAULT 0,
+  ansatz_override JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_positions_kalk ON kalkulation_positions(kalkulation_id);
 CREATE INDEX IF NOT EXISTS idx_kalk_positions_title ON kalkulation_positions(title_id);
+ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS ansatz_override JSONB;
 
--- Kalkulationsbestandteile je LV-Position: Stammdaten/Kostenart mit Menge (gesamt für die Position) und Einzelkosten
+-- Kalkulationsbestandteile je LV-Position (DATAflor-Teilleistungen): Menge (gesamt für die Position) und Einzelkosten
 CREATE TABLE IF NOT EXISTS kalkulation_components (
   id SERIAL PRIMARY KEY,
   position_id INTEGER NOT NULL REFERENCES kalkulation_positions(id) ON DELETE CASCADE,
-  category TEXT NOT NULL CHECK (category IN ('lohn','material','geraet','pflanze','fremdunternehmer','sonstiges')),
+  category TEXT NOT NULL CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer')),
   stammdaten_id INTEGER REFERENCES kalkulation_stammdaten(id) ON DELETE SET NULL,
   description TEXT NOT NULL,
   quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
@@ -501,6 +524,9 @@ CREATE TABLE IF NOT EXISTS kalkulation_components (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_components_pos ON kalkulation_components(position_id);
+ALTER TABLE kalkulation_components DROP CONSTRAINT IF EXISTS kalkulation_components_category_check;
+ALTER TABLE kalkulation_components ADD CONSTRAINT kalkulation_components_category_check
+  CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
 
 -- Ausgegebene PDF-Dokumente je Vorkalkulation (Nummer und Datum bleiben stabil) + Nummernkreise
 CREATE TABLE IF NOT EXISTS kalkulation_documents (
@@ -857,7 +883,7 @@ async function seedKalkulationStammdaten(client) {
     ['pflanze', 'Rollrasen', 'm²', 6.8, 'inkl. Verlegung nicht enthalten'],
     ['fremdunternehmer', 'Erdarbeiten Subunternehmer', 'h', 55.0, 'Maschine und Fahrer'],
     ['fremdunternehmer', 'Pflasterarbeiten Subunternehmer', 'm²', 24.0, 'Verlegung durch Nachunternehmer'],
-    ['sonstiges', 'Entsorgung Bauschutt', 'm³', 35.0, 'inkl. Container'],
+    ['entsorgung', 'Entsorgung Bauschutt', 'm³', 35.0, 'inkl. Container'],
     ['sonstiges', 'Baustelle einrichten', 'pauschal', 450.0, 'Beschilderung, Absicherung'],
     ['sonstiges', 'Kleinmaterial', 'pauschal', 1.0, 'Schrauben, Kleber, Verbrauchsmaterial'],
   ];
@@ -868,6 +894,50 @@ async function seedKalkulationStammdaten(client) {
     );
   }
   console.log('Kalkulations-Stammdaten wurden angelegt.');
+}
+
+// Nachrüstung DATAflor: vorhandene Vorkalkulationen erhalten einen Kalkulationsansatz (bisherige Zuschläge
+// werden als BGK je Kostenart im Verfahren Zuschlagskalkulation 1 / ungleichbelastend übernommen).
+async function migrateKalkulationAnsatz(client) {
+  const rows = (await client.query('SELECT * FROM kalkulationen WHERE ansatz IS NULL')).rows;
+  for (const row of rows) {
+    const a = defaultAnsatz('zuschlag1');
+    a.distribution = 'ungleich';
+    a.bgk = {
+      lohn_geraete: 0,
+      lohn_rest: Number(row.surcharge_lohn) || 0,
+      geraet: Number(row.surcharge_geraet) || 0,
+      material: Number(row.surcharge_material) || 0,
+      sonstiges: Number(row.surcharge_sonstiges) || 0,
+      pflanze: Number(row.surcharge_pflanze) || 0,
+      entsorgung: 0,
+      fremdunternehmer: Number(row.surcharge_fremdunternehmer) || 0,
+    };
+    a.agk = Object.fromEntries(KALK_CATEGORY_KEYS.map((k) => [k, 0]));
+    a.wug = Object.fromEntries(KALK_CATEGORY_KEYS.map((k) => [k, 0]));
+    a.agk_pct = 0;
+    a.wug_pct = 0;
+    a.fixkosten_pct_umsatz = 0;
+    a.soll_db_std = 0;
+    a.ziel_db_std = 0;
+    await client.query('UPDATE kalkulationen SET ansatz = $1::jsonb WHERE id = $2', [JSON.stringify(a), row.id]);
+  }
+  // Bisherige Entsorgungs-Stammdaten in die DATAflor-Kostenart Entsorgung umbuchen (nur Beispiel-Stammdaten)
+  await client.query(
+    "UPDATE kalkulation_stammdaten SET category = 'entsorgung' WHERE name = 'Entsorgung Bauschutt' AND category = 'sonstiges' AND created_by IS NULL"
+  );
+}
+
+// DATAflor-Arbeitsbereich als Kalkulationsgrundlage einmalig anlegen
+async function seedKalkulationArbeitsbereiche(client) {
+  const { rows } = await client.query('SELECT COUNT(*)::int AS c FROM kalkulation_arbeitsbereiche');
+  if (Number(rows[0].c) > 0) return;
+  await client.query(
+    `INSERT INTO kalkulation_arbeitsbereiche (number, name, method, distribution, settings)
+     VALUES ('AB-01', 'GaLaBau', 'zuschlag1', 'ungleich', $1::jsonb)`,
+    [JSON.stringify(defaultAnsatz('zuschlag1'))]
+  );
+  console.log('Arbeitsbereich AB-01 (GaLaBau) wurde angelegt.');
 }
 
 // Frühere flache Kalkulationspositionen (kalkulation_items) in das LV der Vorkalkulation übernehmen
@@ -929,6 +999,7 @@ export async function initDb() {
   try {
     await client.query(SCHEMA);
     await migrateLegacyKalkulationItems(client);
+    await migrateKalkulationAnsatz(client);
     const { rows } = await client.query('SELECT COUNT(*) AS c FROM users');
     if (rows[0].c === 0) {
       await client.query('BEGIN');
@@ -941,6 +1012,7 @@ export async function initDb() {
       }
     }
     await seedKalkulationStammdaten(client);
+    await seedKalkulationArbeitsbereiche(client);
   } finally {
     client.release();
   }

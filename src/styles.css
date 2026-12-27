@@ -5229,3 +5229,210 @@ button.plan-item:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------- Kalkulation nach DATAflor: Arbeitsbereiche & Kalkulationsansatz ---------- */
+
+.kalk-ansatz-card {
+  margin-bottom: 16px;
+}
+
+.kalk-ab-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.kalk-ab-select {
+  flex: 1 1 280px;
+  margin-bottom: 0;
+}
+
+.kalk-ab-apply {
+  flex: 0 0 auto;
+  height: 40px;
+}
+
+.kalk-ab-vat {
+  flex: 0 0 150px;
+}
+
+.kalk-ansatz-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kalk-ansatz-fields .field {
+  margin-bottom: 0;
+}
+
+.kalk-ansatz-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.kalk-ansatz-section-title {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.kalk-ansatz-table {
+  margin-bottom: 4px;
+}
+
+.kalk-ansatz-table th,
+.kalk-ansatz-table td {
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+
+.kalk-ansatz-table td:first-child {
+  min-width: 140px;
+}
+
+.kalk-ansatz-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kalk-ansatz-rate input {
+  width: 78px;
+  padding: 6px 8px;
+  text-align: right;
+  font-size: 13px;
+}
+
+.kalk-ansatz-rate span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.kalk-ansatz-split {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.kalk-ansatz-split label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.kalk-ansatz-split input {
+  width: 82px;
+  padding: 6px 8px;
+  text-align: right;
+  font-size: 13px;
+}
+
+.kalk-ansatz-split em {
+  padding-bottom: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kalk-work-grid {
+  grid-template-columns: minmax(0, 1fr) 430px;
+}
+
+.kalk-pos-stats.is-dataflor {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kalk-pos-ansatz {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kalk-pos-ansatz summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 650;
+  list-style: none;
+}
+
+.kalk-pos-ansatz summary::-webkit-details-marker {
+  display: none;
+}
+
+.kalk-pos-ansatz-form {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.kalk-pos-ansatz-actions {
+  margin-top: 10px;
+  padding-top: 0;
+}
+
+.kalk-item-preview-dataflor {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kalk-custom-badge {
+  color: #92400e;
+  font-weight: 600;
+}
+
+.kalk-calc-table th,
+.kalk-calc-table td {
+  padding: 7px 5px;
+  font-size: 12.5px;
+}
+
+.kalk-db-card .card-head {
+  margin-bottom: 8px;
+}
+
+.kalk-db-summary .kalk-db-pos strong {
+  color: var(--brand-800);
+}
+
+.kalk-db-summary .kalk-db-neg strong {
+  color: #b91c1c;
+}
+
+.table-arbeitsbereiche td {
+  vertical-align: middle;
+  font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  .kalk-pos-stats.is-dataflor,
+  .kalk-item-preview-dataflor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kalk-ab-apply {
+    width: 100%;
+  }
+}

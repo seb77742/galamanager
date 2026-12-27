@@ -21,6 +21,11 @@ const STATUS_LABELS = {
   angebot: 'Angebot erhalten',
 };
 
+function bidderDisplayName(kalk) {
+  const raw = String(kalk?.bidder || 'Sebastian Abel').trim();
+  return raw.split(',')[0].trim() || 'Sebastian Abel';
+}
+
 function toDateDe(value) {
   if (!value) return '';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
@@ -46,7 +51,7 @@ function buildEmailBody(kalk, pf, contactName = '') {
       ...(due ? ['', `Antwortfrist: ${due}`] : []),
       '',
       'Mit freundlichen Grüßen',
-      kalk.bidder || 'Sebastian Abel',
+      bidderDisplayName(kalk),
     ].join('\n');
   }
   const project = pf.project_name || kalk.project_name || kalk.title || '';
@@ -62,7 +67,7 @@ function buildEmailBody(kalk, pf, contactName = '') {
     ...(due ? ['', `Antwortfrist: ${due}`] : []),
     '',
     'Mit freundlichen Grüßen',
-    kalk.bidder || 'Sebastian Abel',
+    bidderDisplayName(kalk),
   ].join('\n');
 }
 

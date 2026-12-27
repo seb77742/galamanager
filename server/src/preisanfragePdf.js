@@ -1,7 +1,12 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { DEFAULT_BIDDER } from './kalkulationCalc.js';
 
 // PDFs für Preisanfragen (Blankett ohne Preise) und Preisspiegel (Lieferantenvergleich)
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
 
 const GREEN = '#14532d';
 const INK = '#152a1e';
@@ -55,19 +60,25 @@ function defaultMessage(kalkulation, preisanfrage, contactName = '') {
   ].join('\n');
 }
 
+// Name des Bieters ohne nachfolgende Anschrift (Straße, Hausnummer, PLZ, Ort)
+function bidderName(kalkulation) {
+  const raw = String(kalkulation?.bidder || DEFAULT_BIDDER).trim();
+  return raw.split(',')[0].trim() || 'Sebastian Abel';
+}
+
 export function preisanfrageEmailText(kalkulation, preisanfrage, supplier) {
   const contactName = supplier?.contact_name ? String(supplier.contact_name).trim() : '';
   if (!preisanfrage.message) {
     const lines = [defaultMessage(kalkulation, preisanfrage, contactName)];
     const due = fmtDateDe(preisanfrage.due_date);
     if (due) lines.push('', `Antwortfrist: ${due}`);
-    lines.push('', 'Mit freundlichen Grüßen', kalkulation.bidder || DEFAULT_BIDDER);
+    lines.push('', 'Mit freundlichen Grüßen', bidderName(kalkulation));
     return lines.join('\n');
   }
   const lines = [`Guten Tag${contactName ? ` ${contactName}` : ''},`, '', String(preisanfrage.message).trim()];
   const due = fmtDateDe(preisanfrage.due_date);
   if (due) lines.push('', `Antwortfrist: ${due}`);
-  lines.push('', 'Mit freundlichen Grüßen', kalkulation.bidder || DEFAULT_BIDDER);
+  lines.push('', 'Mit freundlichen Grüßen', bidderName(kalkulation));
   return lines.join('\n');
 }
 
@@ -84,9 +95,16 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
   const WIDTH = RIGHT - LEFT;
   const PAGE_BOTTOM = 760;
 
-  // Absender (Bieter) oben links
-  doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-  doc.text(String(kalkulation.bidder || DEFAULT_BIDDER), LEFT, 48, { width: 270, lineGap: 1 });
+  // Absender (Bieter) oben links: Name + Logo, ohne Anschrift
+  const sender = bidderName(kalkulation);
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5);
+  doc.text(sender, LEFT, 46.5, { lineBreak: false });
+  try {
+    const nameWidth = doc.widthOfString(sender);
+    doc.image(LOGO_PATH, LEFT + nameWidth + 8, 43.5, { height: 17 });
+  } catch {
+    // Logo-Datei nicht verfügbar – Name bleibt stehen
+  }
 
   // Titel rechts
   doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(21).text('PREISANFRAGE', 315, 46, { width: 230, align: 'right' });
@@ -221,7 +239,7 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
   doc.fillColor(INK).font('Helvetica').fontSize(9.5);
   doc.text('Mit freundlichen Grüßen', LEFT, y);
   doc.y += 3;
-  doc.font('Helvetica-Bold').text(String(kalkulation.bidder || DEFAULT_BIDDER), LEFT, doc.y + 2, { width: WIDTH });
+  doc.font('Helvetica-Bold').text(bidderName(kalkulation), LEFT, doc.y + 2, { width: WIDTH });
 }
 
 export function generatePreisanfragePdfBuffer(input) {

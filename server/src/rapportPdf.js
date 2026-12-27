@@ -328,10 +328,11 @@ function renderDay(doc, { project, day, generatedBy }) {
   ty = sectionHeading(doc, ty, 'Rapportstunden');
   const hourRows = day.hours.map((h) => {
     const lv = h.kind === 'lv';
+    const lvRef = [h.position_no, h.position_title].filter(Boolean).join(' · ');
     return [
       fmtDateParts(h.date),
-      lv ? 'LV-Position' : 'Nicht vertraglich',
-      lv ? [h.position_no, h.position_title].filter(Boolean).join(' · ') || 'LV-Position' : h.description || '',
+      lv ? (lvRef ? 'LV-Position' : 'Vertragsarbeit') : 'Nicht vertraglich',
+      lv ? lvRef || h.description || 'Vertragsarbeit' : h.description || '',
       h.created_by_name || '–',
       `${fmtHours(h.hours)} h`,
     ];

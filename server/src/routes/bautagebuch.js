@@ -75,22 +75,38 @@ async function parseAllocationBody(body, excludeId = null) {
   let description = null;
 
   if (kind === 'lv') {
-    lv_item_id = Number(body.lv_item_id);
-    if (!Number.isInteger(lv_item_id) || lv_item_id <= 0) {
-      throw new HttpError(400, 'Bitte eine LV-Position auswählen.');
+    const rawLvItemId = body.lv_item_id;
+    const hasLvItemId =
+      rawLvItemId !== undefined &&
+      rawLvItemId !== null &&
+      String(rawLvItemId).trim() !== '' &&
+      Number(rawLvItemId) > 0;
+    if (hasLvItemId) {
+      lv_item_id = Number(rawLvItemId);
+      if (!Number.isInteger(lv_item_id) || lv_item_id <= 0) {
+        throw new HttpError(400, 'Bitte eine LV-Position auswählen.');
+      }
+      const it = (
+        await pool.query(
+          `SELECT i.id, i.position_no, i.short_text, i.description
+             FROM lv_items i
+             JOIN lv_titles t ON t.id = i.title_id
+            WHERE i.id = $1 AND t.project_id = $2`,
+          [lv_item_id, project_id]
+        )
+      ).rows[0];
+      if (!it) throw new HttpError(400, 'Die gewählte LV-Position gehört nicht zu diesem Projekt.');
+      position_no = it.position_no || null;
+      position_title = lvItemTitle(it);
+    } else {
+      // Vertragsarbeit ohne Leistungsverzeichnis: Tätigkeiten frei beschreiben
+      lv_item_id = null;
+      description = clean(body.description);
+      if (!description) {
+        throw new HttpError(400, 'Bitte eine LV-Position auswählen oder die Tätigkeiten beschreiben.');
+      }
+      if (description.length > 2000) throw new HttpError(400, 'Die Beschreibung ist zu lang (max. 2000 Zeichen).');
     }
-    const it = (
-      await pool.query(
-        `SELECT i.id, i.position_no, i.short_text, i.description
-           FROM lv_items i
-           JOIN lv_titles t ON t.id = i.title_id
-          WHERE i.id = $1 AND t.project_id = $2`,
-        [lv_item_id, project_id]
-      )
-    ).rows[0];
-    if (!it) throw new HttpError(400, 'Die gewählte LV-Position gehört nicht zu diesem Projekt.');
-    position_no = it.position_no || null;
-    position_title = lvItemTitle(it);
   } else {
     description = clean(body.description);
     if (!description) throw new HttpError(400, 'Bitte die nicht vertragliche Arbeit beschreiben.');

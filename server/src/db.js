@@ -195,6 +195,7 @@ CREATE TABLE IF NOT EXISTS lv_items (
   description TEXT NOT NULL,
   quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   unit TEXT NOT NULL DEFAULT '',
+  hours NUMERIC(12,2) CHECK (hours IS NULL OR hours >= 0),
   unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
   total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0),
   position_type TEXT NOT NULL DEFAULT 'normal',
@@ -202,11 +203,12 @@ CREATE TABLE IF NOT EXISTS lv_items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_lv_items_title ON lv_items(title_id);
--- Nachrüstung: Preise (EP/GB), Kurztext und Positionsart
+-- Nachrüstung: Preise (EP/GB), Kurztext, Positionsart und zur Verfügung stehende Stunden (aus der Vorkalkulation)
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0);
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0);
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS short_text TEXT;
 ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS position_type TEXT NOT NULL DEFAULT 'normal';
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS hours NUMERIC(12,2) CHECK (hours IS NULL OR hours >= 0);
 
 CREATE TABLE IF NOT EXISTS delivery_notes (
   id SERIAL PRIMARY KEY,

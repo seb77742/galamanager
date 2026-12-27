@@ -1960,10 +1960,12 @@ async function copyTitlesToProject(client, projectId, kalkulationId, parentProje
       const calcPos = calcByPosition.get(p.id);
       const unitPrice = calcPos?.calculated ? calcPos.unit_price : null;
       const totalPrice = calcPos?.calculated ? calcPos.total_price : null;
+      const lohnHours = calcPos ? Number(calcPos.lohn_hours) || 0 : 0;
+      const hours = lohnHours > 0 ? Math.round(lohnHours * 100) / 100 : null;
       await client.query(
         `INSERT INTO lv_items (title_id, position_no, short_text, description, quantity, unit, unit_price, total_price,
-                               position_type, sort_order)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                               hours, position_type, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           newTitle.id,
           p.position_no,
@@ -1973,6 +1975,7 @@ async function copyTitlesToProject(client, projectId, kalkulationId, parentProje
           p.unit,
           unitPrice,
           totalPrice,
+          hours,
           p.position_type || 'normal',
           itemOrder,
         ]

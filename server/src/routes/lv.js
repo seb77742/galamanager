@@ -51,7 +51,7 @@ async function fetchTitles(projectId, withPrices = true) {
 
   const allItems = (
     await pool.query(
-      `SELECT id, title_id, position_no, short_text, description, quantity, unit, unit_price, total_price,
+      `SELECT id, title_id, position_no, short_text, description, quantity, unit, hours, unit_price, total_price,
               position_type, sort_order
          FROM lv_items WHERE title_id = ANY($1::int[]) ORDER BY sort_order, id`,
       [titleRows.map((t) => t.id)]
@@ -397,7 +397,7 @@ router.post('/items', PLANNER, async (req, res) => {
                            unit_price, total_price, position_type, sort_order)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
              COALESCE((SELECT MAX(sort_order) + 1 FROM lv_items WHERE title_id = $1), 1))
-     RETURNING id, title_id, position_no, short_text, description, quantity, unit, unit_price, total_price,
+     RETURNING id, title_id, position_no, short_text, description, quantity, unit, hours, unit_price, total_price,
                position_type, sort_order`,
     [
       titleId,
@@ -425,7 +425,7 @@ router.put('/items/:id', PLANNER, async (req, res) => {
         SET position_no = $1, short_text = $2, description = $3, quantity = $4, unit = $5,
             unit_price = $6, total_price = $7, position_type = $8
       WHERE id = $9
-     RETURNING id, title_id, position_no, short_text, description, quantity, unit, unit_price, total_price,
+     RETURNING id, title_id, position_no, short_text, description, quantity, unit, hours, unit_price, total_price,
                position_type, sort_order`,
     [
       data.position_no,

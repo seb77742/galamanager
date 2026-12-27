@@ -477,9 +477,10 @@ export function sendBautagebuchPdf(
   ty = sectionHeading(doc, ty, 'Ausgeführte Arbeiten');
   const allocRows = allocations.map((a) => {
     const lv = a.kind === 'lv';
+    const lvRef = [a.position_no, a.position_title].filter(Boolean).join(' · ');
     return [
-      lv ? 'LV-Position' : 'Nicht vertraglich',
-      lv ? [a.position_no, a.position_title].filter(Boolean).join(' · ') || 'LV-Position' : a.description || '',
+      lv ? (lvRef ? 'LV-Position' : 'Vertragsarbeit') : 'Nicht vertraglich',
+      lv ? lvRef || a.description || 'Vertragsarbeit' : a.description || '',
       a.created_by_name || '–',
       `${fmtHours(a.hours)} h`,
       a.is_rapport ? 'Ja' : '–',

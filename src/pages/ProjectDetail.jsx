@@ -144,6 +144,27 @@ function lvTreeTotal(nodes) {
   return flattenLvTree(nodes).reduce((sum, node) => sum + lvSumTotal(node.items || []), 0);
 }
 
+function lvTreeHours(nodes) {
+  return flattenLvTree(nodes).reduce(
+    (sum, node) => sum + (node.items || []).reduce((s, it) => s + (Number(it.hours) || 0), 0),
+    0
+  );
+}
+
+// Beschriftung einer Bautagebuch-Zuordnung (LV-Position, Vertragsarbeit ohne LV oder nicht vertraglich)
+function allocationBadgeLabel(a) {
+  if (a.kind !== 'lv') return 'Nicht vertraglich';
+  return a.lv_item_id || a.position_no || a.position_title ? 'LV-Position' : 'Vertragsarbeit';
+}
+
+function allocationText(a) {
+  if (a.kind === 'lv') {
+    const lvRef = [a.position_no, a.position_title].filter(Boolean).join(' · ');
+    return lvRef || a.description || 'Vertragsarbeit';
+  }
+  return a.description || 'Nicht vertraglich';
+}
+
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const DELIVERY_FILE_TYPES = [...PHOTO_TYPES, 'application/pdf'];
@@ -481,15 +502,11 @@ function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit,
                       <td className="nowrap">
                         <span className={`badge badge-${a.kind === 'lv' ? 'blue' : 'amber'}`}>
                           <span className="badge-dot" />
-                          {a.kind === 'lv' ? 'LV-Position' : 'Nicht vertraglich'}
+                          {allocationBadgeLabel(a)}
                         </span>
                       </td>
                       <td>
-                        <span className="cell-activity">
-                          {a.kind === 'lv'
-                            ? [a.position_no, a.position_title].filter(Boolean).join(' · ') || 'LV-Position'
-                            : a.description}
-                        </span>
+                        <span className="cell-activity">{allocationText(a)}</span>
                         {a.created_by_name && <span className="cell-sub cell-block">von {a.created_by_name}</span>}
                       </td>
                       <td className="num nowrap">
@@ -983,6 +1000,7 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
   const children = node.children || [];
   const titleTotal = lvSumTotal(items);
   const titleHasPrices = items.some(lvHasPrice);
+  const titleHours = items.reduce((sum, it) => sum + (Number(it.hours) || 0), 0);
   const kindTone = LV_KIND_TONE[node.kind] || 'gray';
   return (
     <div className={`lv-node lv-depth-${Math.min(depth, 4)}`}>
@@ -998,6 +1016,11 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
             <span className="cell-sub">
               {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
             </span>
+            {titleHours > 0 && (
+              <span className="cell-sub" title="Zur Verfügung stehende Stunden (aus der Vorkalkulation)">
+                · {fmtNum(titleHours, 2)} h
+              </span>
+            )}
             {canPlan && titleHasPrices && <span className="cell-sub">· {fmtEuro(titleTotal)}</span>}
           </div>
           {canPlan && (
@@ -1027,6 +1050,9 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
                   <th>Kurztext / Langtext</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
+                  <th className="num" title="Zur Verfügung stehende Stunden aus der Vorkalkulation">
+                    Stunden
+                  </th>
                   <th>Art</th>
                   {canPlan && <th className="num">Einheitspreis</th>}
                   {canPlan && <th className="num">Gesamtpreis</th>}
@@ -1051,6 +1077,15 @@ function LvTitleNode({ node, depth, canPlan, onAddItem, onAddChild, onEditTitle,
                         <strong>{fmtNum(it.quantity, 2)}</strong>
                       </td>
                       <td className="nowrap">{it.unit || '–'}</td>
+                      <td className="num nowrap">
+                        {it.hours !== null && it.hours !== undefined ? (
+                          <span className="lv-hours-cell" title="Zur Verfügung stehende Stunden aus der Vorkalkulation">
+                            <strong>{fmtNum(it.hours, 2)}</strong> h
+                          </span>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
                       <td className="nowrap">
                         <span className={`badge badge-${pt.tone}`}>
                           <span className="badge-dot" />
@@ -1277,9 +1312,16 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
   const ownHours = allocation ? Number(allocation.hours) || 0 : 0;
   const available = Math.round((Number(day.open_hours || 0) + ownHours) * 100) / 100;
   const [form, setForm] = useState(() => ({
-    kind: allocation?.kind || (options.length > 0 ? 'lv' : 'nicht_vertraglich'),
-    lv_item_id: allocation?.lv_item_id ? String(allocation.lv_item_id) : options[0] ? String(options[0].id) : '',
-    description: allocation?.kind === 'nicht_vertraglich' ? allocation.description || '' : '',
+    kind: allocation?.kind || 'lv',
+    lv_item_id: allocation
+      ? allocation.lv_item_id
+        ? String(allocation.lv_item_id)
+        : ''
+      : options[0]
+        ? String(options[0].id)
+        : '',
+    description:
+      allocation && (allocation.kind === 'nicht_vertraglich' || !allocation.lv_item_id) ? allocation.description || '' : '',
     hours: allocation ? String(allocation.hours) : day.open_hours > 0 ? String(day.open_hours) : '',
     is_rapport: Boolean(allocation?.is_rapport),
   }));
@@ -1288,13 +1330,19 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const selected = options.find((o) => String(o.id) === String(form.lv_item_id)) || null;
+  const lvUsesPosition = form.kind === 'lv' && Boolean(selected);
+  const needsDescription = form.kind === 'nicht_vertraglich' || (form.kind === 'lv' && !lvUsesPosition);
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (form.kind === 'lv' && !form.lv_item_id) return setError('Bitte eine LV-Position auswählen.');
-    if (form.kind === 'nicht_vertraglich' && !form.description.trim()) {
-      return setError('Bitte die nicht vertragliche Arbeit beschreiben.');
+    if (form.kind === 'lv' && options.length > 0 && form.lv_item_id && !selected) {
+      return setError('Bitte eine gültige LV-Position auswählen.');
+    }
+    if (needsDescription && !form.description.trim()) {
+      return setError(
+        form.kind === 'lv' ? 'Bitte die Tätigkeiten beschreiben.' : 'Bitte die nicht vertragliche Arbeit beschreiben.'
+      );
     }
     const h = Number(form.hours);
     if (!Number.isFinite(h) || h <= 0) return setError('Bitte eine Stundenzahl größer als 0 angeben.');
@@ -1310,8 +1358,8 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
         project_id: projectId,
         date: day.date,
         kind: form.kind,
-        lv_item_id: form.kind === 'lv' ? Number(form.lv_item_id) : null,
-        description: form.kind === 'nicht_vertraglich' ? form.description : '',
+        lv_item_id: lvUsesPosition ? Number(form.lv_item_id) : null,
+        description: needsDescription ? form.description.trim() : '',
         hours: h,
         is_rapport: form.is_rapport,
       };
@@ -1343,7 +1391,9 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
           label="Art"
           hint={
             form.kind === 'lv'
-              ? 'Ausgeführte Vertragsarbeit – Zuordnung zu einer Position des Leistungsverzeichnisses.'
+              ? options.length === 0
+                ? 'Ausgeführte Vertragsarbeit – kein Leistungsverzeichnis hinterlegt, bitte die Tätigkeiten beschreiben.'
+                : 'Ausgeführte Vertragsarbeit – Zuordnung zu einer LV-Position oder ohne LV-Position die Tätigkeiten beschreiben.'
               : 'Nicht vertragliche Arbeit – Position selbst beschreiben und die erfasste Zeit zuordnen.'
           }
         >
@@ -1354,16 +1404,11 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
         </Field>
 
         {form.kind === 'lv' ? (
-          options.length === 0 ? (
-            <div className="alert alert-info">
-              Es sind keine Positionen im Leistungsverzeichnis vorhanden. Bitte zuerst das LV befüllen oder „Nicht
-              vertragliche Arbeit“ wählen.
-            </div>
-          ) : (
-            <>
-              <Field label="LV-Position" required>
-                <select value={form.lv_item_id} onChange={set('lv_item_id')} required>
-                  <option value="">Position wählen …</option>
+          <>
+            {options.length > 0 && (
+              <Field label="LV-Position" hint="Optional – leer lassen, um die Tätigkeit frei zu beschreiben">
+                <select value={form.lv_item_id} onChange={set('lv_item_id')}>
+                  <option value="">– ohne LV-Position (Tätigkeiten beschreiben) –</option>
                   {options.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.position_no ? `${o.position_no} · ` : ''}
@@ -1372,17 +1417,43 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
                   ))}
                 </select>
               </Field>
-              {selected && (
-                <div className="dn-existing">
-                  <FileText size={15} />
-                  <span>
-                    {selected.position_no ? `${selected.position_no} · ` : ''}
-                    {selected.label}
-                  </span>
-                </div>
-              )}
-            </>
-          )
+            )}
+            {selected && (
+              <div className="dn-existing">
+                <FileText size={15} />
+                <span>
+                  {selected.position_no ? `${selected.position_no} · ` : ''}
+                  {selected.label}
+                </span>
+              </div>
+            )}
+            {options.length > 0 && !selected && (
+              <Field label="Tätigkeiten" required hint="Beschreibung der ausgeführten Tätigkeiten">
+                <textarea
+                  rows={3}
+                  value={form.description}
+                  onChange={set('description')}
+                  placeholder="z. B. Pflasterarbeiten am Eingang"
+                  required
+                />
+              </Field>
+            )}
+            {options.length === 0 && (
+              <Field
+                label="Tätigkeiten"
+                required
+                hint="Kein Leistungsverzeichnis hinterlegt – bitte die ausgeführten Tätigkeiten beschreiben"
+              >
+                <textarea
+                  rows={3}
+                  value={form.description}
+                  onChange={set('description')}
+                  placeholder="z. B. Pflasterarbeiten am Eingang"
+                  required
+                />
+              </Field>
+            )}
+          </>
         ) : (
           <Field label="Beschreibung der Arbeit" required hint="Eigene Position für die nicht vertragliche Arbeit">
             <textarea
@@ -2641,6 +2712,7 @@ export default function ProjectDetail() {
   const lvPositionCount = lvCounts.items;
   const lvHasPrices = useMemo(() => lvTreeHasPrices(lvTitles), [lvTitles]);
   const lvTotal = useMemo(() => lvTreeTotal(lvTitles), [lvTitles]);
+  const lvHoursTotal = useMemo(() => lvTreeHours(lvTitles), [lvTitles]);
 
   const btTotals = useMemo(() => {
     const t = { recorded: 0, allocated: 0, open: 0, over: 0, rapport: 0 };
@@ -3564,6 +3636,12 @@ export default function ProjectDetail() {
           <>
             {lvTitleCount} {lvTitleCount === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'} · {lvPositionCount}{' '}
             {lvPositionCount === 1 ? 'Position' : 'Positionen'}
+            {lvHoursTotal > 0 && (
+              <>
+                {' '}
+                · {fmtNum(lvHoursTotal, 2)} h
+              </>
+            )}
             {canPlan && lvHasPrices && (
               <>
                 {' '}
@@ -3817,13 +3895,8 @@ export default function ProjectDetail() {
         >
           <p>
             Soll die Zuordnung{' '}
-            <strong>
-              {btDeleting.allocation.kind === 'lv'
-                ? [btDeleting.allocation.position_no, btDeleting.allocation.position_title].filter(Boolean).join(' · ') ||
-                  'LV-Position'
-                : btDeleting.allocation.description}
-            </strong>{' '}
-            über <strong>{fmtNum(btDeleting.allocation.hours, 2)} h</strong> am {fmtDateShort(btDeleting.day.date)} wirklich
+            <strong>{allocationText(btDeleting.allocation)}</strong> über{' '}
+            <strong>{fmtNum(btDeleting.allocation.hours, 2)} h</strong> am {fmtDateShort(btDeleting.day.date)} wirklich
             gelöscht werden?
           </p>
           <p className="muted">Die Stunden stehen danach wieder als „offen“ zur Verteilung zur Verfügung.</p>

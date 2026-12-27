@@ -117,6 +117,7 @@ export default function Layout() {
   const [pwOpen, setPwOpen] = useState(false);
 
   const meta = PAGE_META.find((m) => m.match.test(location.pathname)) || PAGE_META[0];
+  const wideContent = /^\/(kalkulation|projekte)\/[^/]+\/?$/.test(location.pathname);
   const navItems = NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.plannerOnly || canPlan));
 
   async function handleLogout() {
@@ -192,7 +193,7 @@ export default function Layout() {
             </span>
           </div>
         </header>
-        <div className="content">
+        <div className={`content ${wideContent ? 'content-wide' : ''}`}>
           <Outlet />
         </div>
       </main>

@@ -6513,3 +6513,18 @@ h4.lv-title-edit {
 .pf-list-table tr.is-selected td {
   background: #f2fbf6;
 }
+
+/* Leistungsverzeichnis: auf breiten Fenstern die volle Breite nutzen, kein horizontales Scrollen nötig */
+.content.content-wide {
+  max-width: none;
+}
+
+@media (max-width: 2010px) {
+  .kalk-work-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lv-text-cell {
+  min-width: 180px;
+}

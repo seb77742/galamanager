@@ -40,14 +40,14 @@ function toBuffer(doc) {
   });
 }
 
-function defaultMessage(kalkulation, preisanfrage) {
+function defaultMessage(kalkulation, preisanfrage, contactName = '') {
   const due = fmtDateDe(preisanfrage.due_date);
   const project = preisanfrage.project_name || kalkulation.project_name || kalkulation.title || '';
   return [
-    'Guten Tag,',
+    `Guten Tag${contactName ? ` ${contactName}` : ''},`,
     '',
-    `für das Projekt „${project}“ bitten wir Sie um Ihre Preisangabe (netto je Einheit) für die nachfolgend aufgeführten Positionen.`,
-    'Bitte tragen Sie Einheitspreis und Gesamtpreis ein und senden Sie uns Ihre Rückmeldung' +
+    `für das Projekt „${project}“ bitten wir Sie um Ihre Preisangabe (netto je Einheit) für die angefragten Positionen.`,
+    'Die Positionen finden Sie in der beigefügten Preisanfrage (PDF) sowie in der beigefügten GAEB-Datei (.x83). Bitte tragen Sie Einheitspreis und Gesamtpreis ein und senden Sie uns Ihre Rückmeldung' +
       (due ? ` bis zum ${due}` : '') +
       '.',
     '',
@@ -56,20 +56,15 @@ function defaultMessage(kalkulation, preisanfrage) {
 }
 
 export function preisanfrageEmailText(kalkulation, preisanfrage, supplier) {
-  const lines = [];
-  lines.push(`Guten Tag${supplier?.contact_name ? ` ${supplier.contact_name}` : ''},`);
-  lines.push('');
-  if (preisanfrage.message) {
-    lines.push(String(preisanfrage.message).trim());
-  } else {
-    lines.push(defaultMessage(kalkulation, preisanfrage));
+  const contactName = supplier?.contact_name ? String(supplier.contact_name).trim() : '';
+  if (!preisanfrage.message) {
+    const lines = [defaultMessage(kalkulation, preisanfrage, contactName)];
+    const due = fmtDateDe(preisanfrage.due_date);
+    if (due) lines.push('', `Antwortfrist: ${due}`);
+    lines.push('', 'Mit freundlichen Grüßen', kalkulation.bidder || DEFAULT_BIDDER);
+    return lines.join('\n');
   }
-  lines.push('');
-  lines.push('Angefragte Positionen:');
-  for (const p of preisanfrage.positions || []) {
-    const name = (p.short_text || p.description || '').split('\n')[0];
-    lines.push(`${p.position_no || '-'}  ${name}  (${fmtQty(p.quantity)} ${p.unit || ''})`.trim());
-  }
+  const lines = [`Guten Tag${contactName ? ` ${contactName}` : ''},`, '', String(preisanfrage.message).trim()];
   const due = fmtDateDe(preisanfrage.due_date);
   if (due) lines.push('', `Antwortfrist: ${due}`);
   lines.push('', 'Mit freundlichen Grüßen', kalkulation.bidder || DEFAULT_BIDDER);

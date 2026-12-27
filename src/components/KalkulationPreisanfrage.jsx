@@ -22,42 +22,6 @@ const STATUS_LABELS = {
   angebot: 'Angebot erhalten',
 };
 
-function toDateDe(value) {
-  if (!value) return '';
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
-  return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
-}
-
-function defaultSubject(kalk, pf) {
-  if (pf.subject && String(pf.subject).trim()) return String(pf.subject).trim();
-  const project = pf.project_name || kalk.project_name || kalk.title || '';
-  const tender = pf.tender_number || kalk.tender_number || '';
-  return `Preisanfrage${project ? ` – ${project}` : ''}${tender ? ` (${tender})` : ''}`;
-}
-
-function defaultEmailBody(kalk, pf, messageOverride) {
-  const message =
-    (messageOverride !== undefined ? messageOverride : pf.message) ||
-    [
-      'Guten Tag,',
-      '',
-      `für das Projekt „${pf.project_name || kalk.project_name || kalk.title || ''}“ bitten wir Sie um Ihre Preisangabe (netto je Einheit) für die nachfolgend aufgeführten Positionen.`,
-      'Bitte tragen Sie Einheitspreis und Gesamtpreis ein und senden Sie uns Ihre Rückmeldung' +
-        (pf.due_date ? ` bis zum ${toDateDe(pf.due_date)}` : '') +
-        '.',
-      '',
-      'Für Rückfragen stehen wir Ihnen gerne zur Verfügung.',
-    ].join('\n');
-  const lines = [message, '', 'Angefragte Positionen:'];
-  for (const p of pf.positions || []) {
-    const name = (p.short_text || p.description || '').split('\n')[0];
-    lines.push(`${p.position_no || '-'}  ${name}  (${fmtNum(p.quantity, 2)} ${p.unit || ''})`.trim());
-  }
-  if (pf.due_date) lines.push('', `Antwortfrist: ${toDateDe(pf.due_date)}`);
-  lines.push('', 'Mit freundlichen Grüßen', kalk.bidder || 'Sebastian Abel');
-  return lines.join('\n');
-}
-
 function initOfferDraft(pf) {
   const draft = {};
   for (const s of pf.suppliers || []) {
@@ -293,30 +257,75 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
 
   async function openMailClient() {
     if (!pf) return;
-    const recipients = pf.suppliers.map((s) => (s.email || '').trim()).filter(Boolean);
-    if (recipients.length === 0) {
-      setFormError('Für die Lieferanten sind keine E-Mail-Adressen hinterlegt.');
-      return;
-    }
-    const subject = metaDraft.subject.trim() || defaultSubject(kalk, { ...pf, ...metaDraft });
-    const body = defaultEmailBody(kalk, { ...pf, ...metaDraft }, metaDraft.message);
-    const query = [
-      recipients.length > 1 ? `bcc=${encodeURIComponent(recipients.slice(1).join(','))}` : '',
-      `subject=${encodeURIComponent(subject)}`,
-      `body=${encodeURIComponent(body)}`,
-    ]
-      .filter(Boolean)
-      .join('&');
-    window.location.href = `mailto:${encodeURIComponent(recipients[0])}?${query}`;
+    setFormError('');
+    setNotice('');
+    setBusy('mail');
     try {
-      const res = await api(`/kalkulation/preisanfragen/${pf.id}/send`, {
-        method: 'POST',
-        body: { mark_only: true },
+      const recipients = pf.suppliers.filter((s) => (s.email || '').trim());
+      if (recipients.length === 0) {
+        throw new Error('Für die Lieferanten sind keine E-Mail-Adressen hinterlegt.');
+      }
+      // Aktuelle Betreff-/Nachrichten-/Fristangaben zuerst speichern, damit sie im EML-Entwurf stehen
+      const metaRes = await api(`/kalkulation/preisanfragen/${pf.id}`, {
+        method: 'PUT',
+        body: {
+          title: metaDraft.title,
+          subject: metaDraft.subject,
+          message: metaDraft.message,
+          due_date: metaDraft.due_date,
+        },
       });
-      applyServerPf(res.preisanfrage);
-      setNotice('E-Mail-Entwurf im E-Mail-Programm geöffnet – Lieferanten sind als angefragt markiert.');
+      if (metaRes?.preisanfrage) {
+        setPf(metaRes.preisanfrage);
+        setPreisanfragen((list) => list.map((x) => (x.id === metaRes.preisanfrage.id ? metaRes.preisanfrage : x)));
+      }
+      // Je Lieferant einen E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei (.x83) herunterladen
+      for (let i = 0; i < recipients.length; i++) {
+        const s = recipients[i];
+        const res = await fetch(`/api/kalkulation/preisanfragen/${pf.id}/eml?supplier_id=${s.id}`, {
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          let msg = `E-Mail-Entwurf konnte nicht erstellt werden (${res.status}).`;
+          try {
+            const d = await res.json();
+            if (d?.error) msg = d.error;
+          } catch {
+            // keine JSON-Antwort
+          }
+          throw new Error(msg);
+        }
+        const blob = await res.blob();
+        let filename = `Preisanfrage_${pf.id}_${String(s.supplier_name || 'Lieferant')
+          .replace(/[^A-Za-z0-9_-]+/g, '_')
+          .slice(0, 40)}.eml`;
+        const cd = res.headers.get('Content-Disposition') || '';
+        const match = /filename="([^"]+)"/.exec(cd);
+        if (match) filename = match[1];
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        if (recipients.length > 1) await new Promise((r) => setTimeout(r, 350));
+      }
+      const markRes = await api(`/kalkulation/preisanfragen/${pf.id}/send`, {
+        method: 'POST',
+        body: { mark_only: true, supplier_ids: recipients.map((s) => s.id) },
+      });
+      applyServerPf(markRes.preisanfrage);
+      setNotice(
+        recipients.length > 1
+          ? `${recipients.length} E-Mail-Entwürfe (.eml) mit Preisanfrage-PDF und GAEB-Datei wurden heruntergeladen – bitte im E-Mail-Programm öffnen und senden.`
+          : 'E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei wurde heruntergeladen – bitte im E-Mail-Programm öffnen und senden.'
+      );
     } catch (err) {
       setFormError(err.message);
+    } finally {
+      setBusy('');
     }
   }
 
@@ -713,8 +722,8 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               <strong>Versand an Lieferanten</strong>
               <span className="cell-sub">
                 {smtpConfigured
-                  ? 'Serverversand ist konfiguriert. Jeder Lieferant erhält eine eigene E-Mail mit Preisanfrage-PDF im Anhang.'
-                  : 'Serverversand ist nicht konfiguriert – nutze „E-Mail-Programm öffnen“ (mailto-Entwurf) oder hinterlege SMTP-Zugangsdaten.'}
+                  ? 'Serverversand ist konfiguriert. Jeder Lieferant erhält eine eigene E-Mail mit Preisanfrage-PDF und GAEB-Datei (.x83) im Anhang.'
+                  : 'Serverversand ist nicht konfiguriert – „E-Mail-Programm öffnen“ lädt je Lieferant einen E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei (.x83) herunter; im E-Mail-Programm öffnen und senden.'}
               </span>
             </div>
             <div className="row-actions">
@@ -727,8 +736,14 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               >
                 <Send size={14} /> {busy === 'send' ? 'Wird gesendet …' : 'Per E-Mail senden'}
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={openMailClient} disabled={Boolean(busy)}>
-                <ExternalLink size={14} /> E-Mail-Programm öffnen
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={openMailClient}
+                disabled={Boolean(busy)}
+                title="E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei herunterladen und im E-Mail-Programm öffnen"
+              >
+                <ExternalLink size={14} /> {busy === 'mail' ? 'Wird vorbereitet …' : 'E-Mail-Programm öffnen'}
               </button>
             </div>
           </div>
@@ -772,15 +787,24 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                     </td>
                     <td className="nowrap">{s.sent_at ? fmtDate(String(s.sent_at).slice(0, 10)) : '–'}</td>
                     <td className="nowrap">
-                      <a
-                        className="btn btn-sm btn-ghost"
-                        href={`/api/kalkulation/preisanfragen/${pf.id}/preisanfrage-pdf?supplier_id=${s.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={`Preisanfrage-PDF für ${s.supplier_name}`}
-                      >
-                        <FileText size={14} /> PDF
-                      </a>
+                      <div className="pf-supplier-links">
+                        <a
+                          className="btn btn-sm btn-ghost"
+                          href={`/api/kalkulation/preisanfragen/${pf.id}/preisanfrage-pdf?supplier_id=${s.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={`Preisanfrage-PDF für ${s.supplier_name}`}
+                        >
+                          <FileText size={14} /> PDF
+                        </a>
+                        <a
+                          className="btn btn-sm btn-ghost"
+                          href={`/api/kalkulation/preisanfragen/${pf.id}/eml?supplier_id=${s.id}`}
+                          title={`E-Mail-Entwurf (.eml) mit PDF- und GAEB-Anhang für ${s.supplier_name}`}
+                        >
+                          <Mail size={14} /> EML
+                        </a>
+                      </div>
                     </td>
                   </tr>
                 ))}

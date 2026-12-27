@@ -6477,3 +6477,9 @@ h4.lv-title-edit {
     grid-template-columns: 1fr;
   }
 }
+
+.pf-supplier-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

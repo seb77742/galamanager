@@ -26,11 +26,13 @@ import { isMailConfigured, sendMail } from '../mailer.js';
 import {
   generatePreisanfragePdfBuffer,
   generatePreisspiegelPdfBuffer,
-  preisanfrageEmailText,
-  preisanfrageEmailSubject,
   preisanfragePdfFilename,
   preisspiegelPdfFilename,
 } from '../preisanfragePdf.js';
+import {
+  buildPreisanfrageEml,
+  buildPreisanfrageMailBundle,
+} from '../preisanfrageMail.js';
 
 const router = Router();
 // Kalkulation ist ausschließlich für Admin und Bauleiter – Mitarbeiter sehen den Bereich nicht (auch nicht über die API)
@@ -2136,7 +2138,7 @@ async function fetchPreisanfrageDetail(id, db = pool) {
   if (!row) return null;
   const positions = (
     await db.query(
-      `SELECT id, source_position_id, position_no, short_text, description, quantity, unit, sort_order
+      `SELECT id, source_position_id, position_no, title_path, position_type, short_text, description, quantity, unit, sort_order
          FROM kalkulation_preisanfrage_positions WHERE preisanfrage_id = $1 ORDER BY sort_order, id`,
       [id]
     )
@@ -2180,6 +2182,25 @@ async function requirePreisanfrage(id) {
   const pf = await fetchPreisanfrageDetail(pfId);
   if (!pf) throw new HttpError(404, 'Preisanfrage nicht gefunden.');
   return pf;
+}
+
+// Position-ID -> Titelpfad (für die GAEB-Datei der Preisanfrage)
+function buildPositionTitlePathMap(titles) {
+  const map = new Map();
+  const walk = (nodes, parentPath = []) => {
+    for (const node of nodes || []) {
+      const seg = {
+        title_no: node.title_no || null,
+        name: node.name || 'Titel',
+        kind: node.kind || 'titel',
+      };
+      const path = [...parentPath, seg];
+      for (const item of node.items || []) map.set(item.id, path);
+      walk(node.children || [], path);
+    }
+  };
+  walk(titles || []);
+  return map;
 }
 
 router.get('/:id/preisanfragen', async (req, res) => {
@@ -2260,16 +2281,19 @@ router.post('/:id/preisanfragen', async (req, res) => {
       [kalkulationId, title, subject || null, message || null, dueDate, req.user.id]
     );
     pfId = ins.rows[0].id;
+    const titlePathByPosition = buildPositionTitlePathMap(kalkDetail.kalkulation.titles);
     for (let i = 0; i < selectedPositions.length; i++) {
       const p = selectedPositions[i];
       await client.query(
         `INSERT INTO kalkulation_preisanfrage_positions
-           (preisanfrage_id, source_position_id, position_no, short_text, description, quantity, unit, sort_order)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+           (preisanfrage_id, source_position_id, position_no, title_path, position_type, short_text, description, quantity, unit, sort_order)
+         VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10)`,
         [
           pfId,
           p.id,
           p.position_no || null,
+          JSON.stringify(titlePathByPosition.get(p.id) || []),
+          ['normal', 'bedarf', 'wahl', 'zulage'].includes(p.position_type) ? p.position_type : 'normal',
           p.short_text || null,
           p.description || '',
           Number(p.quantity) || 0,
@@ -2426,7 +2450,6 @@ router.post('/preisanfragen/:pfId/send', async (req, res) => {
   const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
   if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
   const kalkulation = kalkDetail.kalkulation;
-  const subject = preisanfrageEmailSubject(kalkulation, pf);
   const results = [];
   for (const s of targets) {
     if (!clean(s.email)) {
@@ -2434,19 +2457,12 @@ router.post('/preisanfragen/:pfId/send', async (req, res) => {
       continue;
     }
     try {
-      const pdf = await generatePreisanfragePdfBuffer({ kalkulation, preisanfrage: pf, supplier: s });
-      const text = preisanfrageEmailText(kalkulation, pf, s);
+      const bundle = await buildPreisanfrageMailBundle({ kalkulation, preisanfrage: pf, supplier: s });
       await sendMail({
         to: s.email,
-        subject,
-        text,
-        attachments: [
-          {
-            filename: preisanfragePdfFilename(pf, s),
-            content: pdf,
-            contentType: 'application/pdf',
-          },
-        ],
+        subject: bundle.subject,
+        text: bundle.text,
+        attachments: bundle.attachments,
       });
       await pool.query(
         `UPDATE kalkulation_preisanfrage_suppliers
@@ -2486,6 +2502,41 @@ router.get('/preisanfragen/:pfId/preisanfrage-pdf', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${preisanfragePdfFilename(pf, supplier)}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(pdf);
+});
+
+router.get('/preisanfragen/:pfId/eml', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const supplierId = Number(req.query.supplier_id);
+  const supplier = Number.isInteger(supplierId)
+    ? pf.suppliers.find((s) => s.id === supplierId)
+    : pf.suppliers[0];
+  if (!supplier) throw new HttpError(404, 'Lieferant nicht gefunden.');
+  if (!clean(supplier.email)) {
+    throw new HttpError(400, 'Für diesen Lieferanten ist keine E-Mail-Adresse hinterlegt.');
+  }
+  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const bundle = await buildPreisanfrageMailBundle({
+    kalkulation: kalkDetail.kalkulation,
+    preisanfrage: pf,
+    supplier,
+  });
+  const eml = buildPreisanfrageEml({
+    toName: supplier.supplier_name,
+    toEmail: supplier.email,
+    subject: bundle.subject,
+    text: bundle.text,
+    attachments: bundle.attachments,
+  });
+  const safeName = String(supplier.supplier_name || 'Lieferant')
+    .replace(/[^A-Za-z0-9_-]+/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 50);
+  const filename = `Preisanfrage_${pf.id}_${safeName}.eml`;
+  res.setHeader('Content-Type', 'message/rfc822');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(Buffer.from(eml, 'utf8'));
 });
 
 router.get('/preisanfragen/:pfId/preisspiegel-pdf', async (req, res) => {

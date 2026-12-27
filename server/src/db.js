@@ -629,12 +629,16 @@ CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_positions (
   preisanfrage_id INTEGER NOT NULL REFERENCES kalkulation_preisanfragen(id) ON DELETE CASCADE,
   source_position_id INTEGER REFERENCES kalkulation_positions(id) ON DELETE SET NULL,
   position_no TEXT,
+  title_path JSONB,
+  position_type TEXT NOT NULL DEFAULT 'normal',
   short_text TEXT,
   description TEXT,
   quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
   unit TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0
 );
+ALTER TABLE kalkulation_preisanfrage_positions ADD COLUMN IF NOT EXISTS title_path JSONB;
+ALTER TABLE kalkulation_preisanfrage_positions ADD COLUMN IF NOT EXISTS position_type TEXT NOT NULL DEFAULT 'normal';
 CREATE INDEX IF NOT EXISTS idx_kalk_pf_positions_pf ON kalkulation_preisanfrage_positions(preisanfrage_id);
 -- Lieferanten je Preisanfrage (aus Adressen, Art Lieferant) inkl. Status und Sendedatum
 CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_suppliers (

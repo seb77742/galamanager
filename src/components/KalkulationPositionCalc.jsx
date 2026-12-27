@@ -12,7 +12,6 @@ import {
   plantModeLabel,
 } from '../lib/kalkulation.js';
 import { ConfirmDialog, Field, Modal } from './ui.jsx';
-import { PositionOverrideForm } from './KalkulationAnsatz.jsx';
 
 const EMPTY_COMPONENT_FORM = {
   category: 'lohn',
@@ -356,13 +355,6 @@ export default function KalkulationPositionCalc({
             )}
           </div>
         </div>
-
-        <PositionOverrideForm
-          key={`${position.id}-${kalkulation.updated_at || ''}`}
-          position={position}
-          kalk={kalkulation}
-          onChanged={onChanged}
-        />
 
         <div className="kalk-sp-pick">
           <div>

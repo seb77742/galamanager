@@ -364,6 +364,12 @@ export default function KalkulationPositionCalc({
             <span className="badge badge-blue">
               <span className="badge-dot" /> {methodLabel}
             </span>
+            <span
+              className="kalk-pos-hours"
+              title="Kalkulierte Lohnstunden für die Gesamtmenge (LV-Menge × Lohnansatz je Einheit)"
+            >
+              Stunden gesamt <strong>{fmtNum(position.lohn_hours, 2)} h</strong>
+            </span>
             {position.calculated ? (
               <span className="badge badge-green">
                 <span className="badge-dot" /> kalkuliert

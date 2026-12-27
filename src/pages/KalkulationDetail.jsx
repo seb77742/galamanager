@@ -855,6 +855,9 @@ function KalkTitleNode({
                   <th>Kurztext / Langtext</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
+                  <th className="num" title="Kalkulierte Lohnstunden für die Gesamtmenge (Menge × Lohnansatz je Einheit)">
+                    Stunden
+                  </th>
                   <th>Art</th>
                   <th>Kalkulation</th>
                   <th className="num">EP netto</th>
@@ -905,6 +908,18 @@ function KalkTitleNode({
                       <strong>{fmtNum(it.quantity, 2)}</strong>
                     </td>
                     <td className="nowrap">{it.unit || '–'}</td>
+                    <td
+                      className="num nowrap"
+                      title="Kalkulierte Lohnstunden für die Gesamtmenge (LV-Menge × Lohnansatz je Einheit)"
+                    >
+                      {it.calculated ? (
+                        <span className="kalk-hours-cell">
+                          <strong>{fmtNum(it.lohn_hours, 2)}</strong> h
+                        </span>
+                      ) : (
+                        <span className="muted">–</span>
+                      )}
+                    </td>
                     <td className="nowrap">
                       <PositionTypeBadge type={it.position_type} />
                     </td>
@@ -1666,7 +1681,13 @@ export default function KalkulationDetail() {
                 <p className="kalk-lv-meta">
                   {treeFlat.length} {treeFlat.length === 1 ? 'Gliederungspunkt' : 'Gliederungspunkte'} · {positionCount}{' '}
                   {positionCount === 1 ? 'Position' : 'Positionen'} · {calc.calculated_position_count} kalkuliert
-                  {openCount > 0 ? ` · ${openCount} offen` : ''} · Summe <strong>{fmtEuro(calc.net_total)}</strong>
+                  {openCount > 0 ? ` · ${openCount} offen` : ''} · Summe <strong>{fmtEuro(calc.net_total)}</strong> ·{' '}
+                  <span
+                    className="kalk-lv-hours"
+                    title="Kalkulierte Lohnstunden aller Positionen für die Gesamtmengen (Σ Menge × Lohnansatz je LE)"
+                  >
+                    Lohnstunden <strong>{fmtNum(calc.lohn_hours, 2)} h</strong>
+                  </span>
                 </p>
                 <div className="lv-list">
                   {kalk.titles.map((node) => (
@@ -1877,9 +1898,9 @@ export default function KalkulationDetail() {
                   <span>= Gewinn/Verlust nach Fixkosten</span>
                   <strong>{fmtEuro(calc.db.ergebnis_fixkosten)}</strong>
                 </div>
-                <div>
+                <div className="kalk-db-hours">
                   <span>Baustellenstunden (Lohn)</span>
-                  <span>{fmtNum(calc.db.baustellenstunden, 2)} Std.</span>
+                  <strong>{fmtNum(calc.db.baustellenstunden, 2)} Std.</strong>
                 </div>
                 <div>
                   <span>− Soll-DB {fmtNum(calc.db.soll_db_std, 2)} €/Std. × Stunden</span>

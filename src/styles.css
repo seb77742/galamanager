@@ -5971,3 +5971,52 @@ button.plan-item:hover {
 .kalk-stammpos-longtext-full strong {
   color: var(--ink);
 }
+
+/* LV-Positionen: kalkulierte Lohnstunden für die Gesamtmenge + hervorgehobene Baustellenstunden */
+
+.kalk-hours-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kalk-hours-cell strong {
+  color: var(--ink);
+}
+
+.kalk-lv-hours {
+  white-space: nowrap;
+}
+
+.kalk-lv-hours strong {
+  color: var(--ink);
+}
+
+.kalk-pos-hours {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.kalk-pos-hours strong {
+  color: var(--ink);
+}
+
+.kalk-db-summary .kalk-db-hours {
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #eaf5ee;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.kalk-db-summary .kalk-db-hours span,
+.kalk-db-summary .kalk-db-hours strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.kalk-db-summary .kalk-db-hours strong {
+  color: var(--brand-800);
+  font-size: 15px;
+}

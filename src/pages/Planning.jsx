@@ -11,6 +11,7 @@ import {
   UsersRound,
   Wrench,
   Check,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -18,6 +19,7 @@ import { api, qs } from '../lib/api.js';
 import {
   addDays,
   fmtDateShort,
+  fmtNum,
   fmtRange,
   isoDate,
   startOfWeek,
@@ -35,6 +37,48 @@ import {
 function toMinutes(t) {
   const [h, m] = t.split(':').map(Number);
   return h * 60 + m;
+}
+
+// ---------- Konfliktprüfung der Einsatzplanung ----------
+
+// Zeitliche Überschneidung zweier Einsätze desselben Mitarbeiters: nur wenn beide mit Von/Bis geplant sind
+// (wie in der Planung selbst: mehrere Projekte pro Tag ohne Zeiten sind erlaubt).
+function windowsOverlap(a, b) {
+  if (!a.start_time || !a.end_time || !b.start_time || !b.end_time) return false;
+  return toMinutes(a.start_time) < toMinutes(b.end_time) && toMinutes(a.end_time) > toMinutes(b.start_time);
+}
+
+// Gerätebelegung: fehlende Zeiten gelten als ganztägig und überlappen jeden anderen Einsatz am Tag.
+function deviceWindowsOverlap(a, b) {
+  if (!a.start_time || !a.end_time || !b.start_time || !b.end_time) return true;
+  return toMinutes(a.start_time) < toMinutes(b.end_time) && toMinutes(a.end_time) > toMinutes(b.start_time);
+}
+
+// Genehmigte Abwesenheit (Urlaub/Krankheit) eines Mitarbeiters an einem Tag
+function absenceForDay(absences, userId, iso) {
+  return (absences || []).find((a) => a.user_id === userId && a.date_from <= iso && a.date_to >= iso) || null;
+}
+
+function absenceLabel(a, iso = null) {
+  const type = a.type === 'urlaub' ? 'Urlaub' : 'Krank';
+  let half = false;
+  if (a.type === 'urlaub') {
+    if (a.date_from === a.date_to) half = Boolean(a.half_day_start || a.half_day_end);
+    else if (iso && iso === a.date_from && a.half_day_start) half = true;
+    else if (iso && iso === a.date_to && a.half_day_end) half = true;
+  }
+  return half ? `${type} ½` : type;
+}
+
+const CONFLICT_LABELS = {
+  absence: 'abwesend',
+  overlap: 'Überschneidung',
+  device: 'Gerät doppelt',
+  weekly: 'über Wochenstunden',
+};
+
+function conflictTitle(types) {
+  return `Konflikt: ${types.map((t) => CONFLICT_LABELS[t] || t).join(' · ')}`;
 }
 
 function DevicePicker({ devices, selected, onToggle }) {
@@ -480,6 +524,7 @@ export default function Planning() {
   const toast = useToast();
   const [anchor, setAnchor] = useState(() => startOfWeek());
   const [planning, setPlanning] = useState([]);
+  const [absences, setAbsences] = useState([]);
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -506,6 +551,7 @@ export default function Planning() {
       .then((d) => {
         if (!alive) return;
         setPlanning(d.planning);
+        setAbsences(d.absences || []);
         setError('');
       })
       .catch((err) => {
@@ -579,6 +625,114 @@ export default function Planning() {
   }, [planning]);
 
   const crewCount = useMemo(() => new Set(planning.map((p) => p.crew_id).filter(Boolean)).size, [planning]);
+
+  // Konfliktprüfung: abwesend eingeplant, zeitliche Überschneidung, Gerät doppelt belegt, Wochenstunden überschritten
+  const { conflictItems, conflictByPlanId, weeklyByUser } = useMemo(() => {
+    const items = [];
+    const flags = new Map();
+    const flag = (planId, type) => {
+      if (!planId) return;
+      if (!flags.has(planId)) flags.set(planId, []);
+      const list = flags.get(planId);
+      if (!list.includes(type)) list.push(type);
+    };
+
+    // 1) Abwesend eingeplant (genehmigter Urlaub/Krankheit)
+    for (const p of planning) {
+      const a = absenceForDay(absences, p.user_id, p.date);
+      if (!a) continue;
+      flag(p.id, 'absence');
+      items.push({
+        key: `absence-${p.id}`,
+        date: p.date,
+        text: `${p.user_name} ist am ${fmtDateShort(p.date)} als ${a.type === 'urlaub' ? 'Urlaub' : 'Krankheit'} eingetragen, aber im Projekt „${p.project_name}“ eingeplant.`,
+      });
+    }
+
+    // 2) Zeitliche Überschneidung zweier Einsätze desselben Mitarbeiters am Tag
+    for (let i = 0; i < planning.length; i++) {
+      for (let j = i + 1; j < planning.length; j++) {
+        const a = planning[i];
+        const b = planning[j];
+        if (a.user_id !== b.user_id || a.date !== b.date) continue;
+        if (a.crew_id && a.crew_id === b.crew_id) continue;
+        if (!windowsOverlap(a, b)) continue;
+        flag(a.id, 'overlap');
+        flag(b.id, 'overlap');
+        items.push({
+          key: `overlap-${a.id}-${b.id}`,
+          date: a.date,
+          text: `${a.user_name} ist am ${fmtDateShort(a.date)} überschneidend eingeplant: „${a.project_name}“${a.start_time ? ` (${a.start_time}–${a.end_time})` : ' (ganztägig)'} und „${b.project_name}“${b.start_time ? ` (${b.start_time}–${b.end_time})` : ' (ganztägig)'}.`,
+        });
+      }
+    }
+
+    // 3) Gerät doppelt belegt (gleiches Gerät, gleicher Tag, überschneidende Zeit; Kolonnen zählen als ein Einsatz)
+    const usages = new Map();
+    for (const p of planning) {
+      const groupKey = p.crew_id ? `crew-${p.crew_id}` : `plan-${p.id}`;
+      for (const d of p.devices || []) {
+        const mapKey = `${d.id}|${p.date}`;
+        const list = usages.get(mapKey) || [];
+        if (list.some((u) => u.key === groupKey)) continue;
+        list.push({
+          key: groupKey,
+          planIds: planning
+            .filter((x) => (x.crew_id ? `crew-${x.crew_id}` : `plan-${x.id}`) === groupKey)
+            .map((x) => x.id),
+          start_time: p.start_time,
+          end_time: p.end_time,
+          deviceName: d.name,
+          date: p.date,
+        });
+        usages.set(mapKey, list);
+      }
+    }
+    for (const list of usages.values()) {
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          if (!deviceWindowsOverlap(a, b)) continue;
+          for (const pid of a.planIds) flag(pid, 'device');
+          for (const pid of b.planIds) flag(pid, 'device');
+          items.push({
+            key: `device-${a.key}-${b.key}-${a.date}`,
+            date: a.date,
+            text: `Gerät „${a.deviceName}“ ist am ${fmtDateShort(a.date)} doppelt belegt (${a.start_time ? `${a.start_time}–${a.end_time}` : 'ganztägig'} und ${b.start_time ? `${b.start_time}–${b.end_time}` : 'ganztägig'}).`,
+          });
+        }
+      }
+    }
+
+    // 4) Wochenstunden überschritten (Summe der geplanten Zeiten je Mitarbeiter in der Woche)
+    const weekly = new Map();
+    for (const u of rows) {
+      let minutes = 0;
+      for (const p of planning) {
+        if (p.user_id !== u.id || p.date < from || p.date > to) continue;
+        if (p.start_time && p.end_time) {
+          const diff = toMinutes(p.end_time) - toMinutes(p.start_time);
+          if (diff > 0) minutes += diff;
+        }
+      }
+      const limit = Number(u.weekly_hours) || 0;
+      const hours = Math.round((minutes / 60) * 100) / 100;
+      const entry = { hours, minutes, limit, over: limit > 0 && hours > limit + 0.004 };
+      weekly.set(u.id, entry);
+      if (entry.over) {
+        // Wochenstunden-Überschreitung wird in der Mitarbeiterzeile und der Konfliktliste angezeigt,
+        // nicht aber an jedem einzelnen Einsatz als Konflikt markiert.
+        items.push({
+          key: `weekly-${u.id}-${from}`,
+          date: from,
+          text: `${u.name}: ${fmtNum(hours, 2)} h geplant, aber nur ${fmtNum(limit, 2)} h Wochenstunden (${fmtNum(Math.round((hours - limit) * 100) / 100, 2)} h zu viel).`,
+        });
+      }
+    }
+
+    return { conflictItems: items, conflictByPlanId: flags, weeklyByUser: weekly };
+  }, [planning, absences, rows, from, to]);
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -675,6 +829,22 @@ export default function Planning() {
         </div>
       )}
 
+      {!loading && conflictItems.length > 0 && (
+        <div className="alert alert-warn plan-conflicts">
+          <AlertTriangle size={17} />
+          <div>
+            <strong>
+              {conflictItems.length} {conflictItems.length === 1 ? 'Konflikt' : 'Konflikte'} in dieser Woche:
+            </strong>
+            <ul className="plan-conflict-list">
+              {conflictItems.map((c) => (
+                <li key={c.key}>{c.text}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <Loading label="Einsatzplanung wird geladen …" />
       ) : (
@@ -689,23 +859,52 @@ export default function Planning() {
                   <span className="plan-day-month">{d.month}</span>
                 </div>
               ))}
-              {rows.map((u) => (
+              {rows.map((u) => {
+                const wk = weeklyByUser.get(u.id);
+                return (
                 <Fragment key={u.id}>
                   <div className="plan-employee">
                     <Avatar name={u.name} color={u.color} size={34} />
                     <div>
                       <strong>{u.name}</strong>
                       <span>{u.role === 'admin' ? 'Admin' : u.role === 'bauleiter' ? 'Bauleitung' : 'Mitarbeiter'}</span>
+                      {wk && (wk.minutes > 0 || wk.over) && (
+                        <span
+                          className={`plan-emp-hours ${wk.over ? 'is-over' : ''}`}
+                          title={
+                            wk.limit > 0
+                              ? 'Geplante Stunden diese Woche / Wochenstunden'
+                              : 'Geplante Stunden diese Woche'
+                          }
+                        >
+                          {wk.limit > 0 ? `${fmtNum(wk.hours, 1)} / ${fmtNum(wk.limit, 0)} h` : `${fmtNum(wk.hours, 1)} h`}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {days.map((d) => {
                     const items = planMap.get(`${u.id}|${d.iso}`) || [];
+                    const dayAbsence = absenceForDay(absences, u.id, d.iso);
+                    const cellHasConflict = items.some((it) => conflictByPlanId.has(it.id));
                     return (
                       <div
                         key={d.iso}
-                        className={`plan-cell ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''} ${items.length > 1 ? 'has-multi' : ''}`}
+                        className={`plan-cell ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''} ${items.length > 1 ? 'has-multi' : ''} ${dayAbsence ? 'has-absence' : ''} ${cellHasConflict ? 'has-conflict' : ''}`}
                       >
+                        {dayAbsence && (
+                          <span
+                            className={`plan-absence ${dayAbsence.type === 'urlaub' ? 'is-urlaub' : 'is-krank'}`}
+                            title={`${dayAbsence.type === 'urlaub' ? 'Urlaub' : 'Krankheit'} (${fmtDateShort(dayAbsence.date_from)}${
+                              dayAbsence.date_to !== dayAbsence.date_from
+                                ? ` – ${fmtDateShort(dayAbsence.date_to)}`
+                                : ''
+                            })`}
+                          >
+                            <CalendarDays size={11} /> {absenceLabel(dayAbsence, d.iso)}
+                          </span>
+                        )}
                         {items.map((item) => {
+                          const itemConflicts = conflictByPlanId.get(item.id) || [];
                           const content = (
                             <>
                               {item.crew_id && (
@@ -728,11 +927,22 @@ export default function Planning() {
                                 </span>
                               )}
                               {item.note && <span className="plan-item-note">{item.note}</span>}
+                              {itemConflicts.length > 0 && (
+                                <span className="plan-item-conflict" title={conflictTitle(itemConflicts)}>
+                                  <AlertTriangle size={11} />{' '}
+                                  {itemConflicts.map((t) => CONFLICT_LABELS[t] || t).join(' · ')}
+                                </span>
+                              )}
                             </>
                           );
+                          const conflictClass = itemConflicts.length > 0 ? 'has-conflict' : '';
                           if (!canPlan) {
                             return (
-                              <div key={item.id} className="plan-item is-static" style={{ '--c': item.project_color }}>
+                              <div
+                                key={item.id}
+                                className={`plan-item is-static ${conflictClass}`}
+                                style={{ '--c': item.project_color }}
+                              >
                                 {content}
                               </div>
                             );
@@ -742,7 +952,7 @@ export default function Planning() {
                               <button
                                 key={item.id}
                                 type="button"
-                                className="plan-item plan-item-crewplan"
+                                className={`plan-item plan-item-crewplan ${conflictClass}`}
                                 style={{ '--c': item.project_color }}
                                 onClick={() => setCrewModal({ crewPlan: item, preselected: null })}
                                 title="Kolonne bearbeiten"
@@ -755,7 +965,7 @@ export default function Planning() {
                             <button
                               key={item.id}
                               type="button"
-                              className="plan-item"
+                              className={`plan-item ${conflictClass}`}
                               style={{ '--c': item.project_color }}
                               onClick={() => setModal({ plan: item, preselected: null })}
                               title="Einsatz bearbeiten"
@@ -796,14 +1006,15 @@ export default function Planning() {
                     );
                   })}
                 </Fragment>
-              ))}
+                );
+              })}
             </div>
           </div>
           <div className="plan-footnote">
             <Info size={15} />
             {canPlan
-              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, auf einen bestehenden Einsatz, um ihn zu ändern, auf „Weiterer Einsatz“, um weitere Projekte am selben Tag einzuplanen, oder auf „Kolonne planen“, um mehrere Mitarbeiter und Geräte gemeinsam einzuplanen.'
-              : 'Deine Einsätze werden von der Bauleitung geplant. Bei Fragen wende dich an deinen Bauleiter.'}
+              ? 'Klicke auf einen freien Tag, um einen Einsatz zu planen, auf einen bestehenden Einsatz, um ihn zu ändern, auf „Weiterer Einsatz“, um weitere Projekte am selben Tag einzuplanen, oder auf „Kolonne planen“, um mehrere Mitarbeiter und Geräte gemeinsam einzuplanen. Urlaub/Krankheit werden angezeigt; Konflikte (abwesend eingeplant, Überschneidung, Gerät doppelt belegt, Wochenstunden überschritten) markiert die Planung automatisch.'
+              : 'Deine Einsätze werden von der Bauleitung geplant. Urlaub und Krankheit werden angezeigt; bei Fragen wende dich an deinen Bauleiter.'}
           </div>
         </div>
       )}

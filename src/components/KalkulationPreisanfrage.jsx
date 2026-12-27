@@ -8,10 +8,11 @@ import {
   Plus,
   RefreshCw,
   Send,
+  ShoppingCart,
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { fmtDate, fmtEuroUnit, fmtNum } from '../lib/format.js';
+import { fmtDate, fmtEuro, fmtEuroUnit, fmtNum } from '../lib/format.js';
 import { useToast } from '../hooks/useToast.js';
 import { EmptyState, Field, Loading, Modal } from './ui.jsx';
 
@@ -133,6 +134,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [preisanfragen, setPreisanfragen] = useState([]);
+  const [bestellungen, setBestellungen] = useState([]);
   const [selectedPfIds, setSelectedPfIds] = useState([]);
   const [lieferanten, setLieferanten] = useState([]);
 
@@ -142,6 +144,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
   const [statusDraft, setStatusDraft] = useState({});
   const [offerDraft, setOfferDraft] = useState({});
   const [busy, setBusy] = useState('');
+  const [orderBusy, setOrderBusy] = useState('');
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -156,11 +159,16 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api(`/kalkulation/${kalk.id}/preisanfragen`), api('/addresses?type=lieferant')])
-      .then(([pfRes, addrRes]) => {
+    Promise.all([
+      api(`/kalkulation/${kalk.id}/preisanfragen`),
+      api('/addresses?type=lieferant'),
+      api(`/kalkulation/${kalk.id}/bestellungen`),
+    ])
+      .then(([pfRes, addrRes, orderRes]) => {
         if (!alive) return;
         setPreisanfragen(pfRes.preisanfragen || []);
         setLieferanten((addrRes.addresses || []).filter((a) => a.type === 'lieferant'));
+        setBestellungen(orderRes.bestellungen || []);
         setError('');
       })
       .catch((err) => {
@@ -181,6 +189,10 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
     [selectedPfIds, preisanfragen]
   );
   const allSelected = preisanfragen.length > 0 && selectedExisting.length === preisanfragen.length;
+  const pfBestellungen = useMemo(
+    () => (pf ? bestellungen.filter((b) => b.preisanfrage_id === pf.id) : []),
+    [bestellungen, pf]
+  );
 
   function togglePfSelection(id) {
     setSelectedPfIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
@@ -283,10 +295,11 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
     }
   }
 
-  async function savePreisspiegel() {
-    if (!pf) return;
+  async function savePreisspiegel(opts = {}) {
+    if (!pf) return null;
+    const silent = Boolean(opts && opts.silent === true);
     setFormError('');
-    setNotice('');
+    if (!silent) setNotice('');
     setBusy('save');
     try {
       const res = await api(`/kalkulation/preisanfragen/${pf.id}`, {
@@ -308,13 +321,80 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
           })),
         },
       });
-      toast('Preisanfrage wurde gespeichert.');
+      if (!silent) toast('Preisanfrage wurde gespeichert.');
       setPreisanfragen((list) => list.map((x) => (x.id === res.preisanfrage.id ? res.preisanfrage : x)));
       openDetail(res.preisanfrage);
+      return res.preisanfrage;
+    } catch (err) {
+      setFormError(err.message);
+      return null;
+    } finally {
+      setBusy('');
+    }
+  }
+
+  // Bestellung / Preisvereinbarung aus den Angebotspreisen eines Lieferanten anlegen (speichert zuerst den Preisspiegel)
+  async function createBestellung(supplier) {
+    if (!pf || orderBusy || busy) return;
+    setFormError('');
+    setNotice('');
+    const saved = await savePreisspiegel({ silent: true });
+    if (!saved) return;
+    setOrderBusy(`new-${supplier.id}`);
+    try {
+      const res = await api(`/kalkulation/${kalk.id}/bestellungen`, {
+        method: 'POST',
+        body: { preisanfrage_id: saved.id, supplier_id: supplier.id },
+      });
+      setBestellungen((list) => [res.bestellung, ...list]);
+      toast(`Bestellung ${res.bestellung.bestellnummer} für „${supplier.supplier_name}“ wurde erstellt.`);
     } catch (err) {
       setFormError(err.message);
     } finally {
-      setBusy('');
+      setOrderBusy('');
+    }
+  }
+
+  async function toggleBestellungStatus(bestellung) {
+    if (orderBusy) return;
+    setOrderBusy(`status-${bestellung.id}`);
+    setFormError('');
+    try {
+      const next = bestellung.status === 'storniert' ? 'bestellt' : 'storniert';
+      const res = await api(`/kalkulation/bestellungen/${bestellung.id}/status`, {
+        method: 'PUT',
+        body: { status: next },
+      });
+      setBestellungen((list) =>
+        list.map((b) =>
+          b.id === bestellung.id ? { ...b, status: res.bestellung.status, updated_at: res.bestellung.updated_at } : b
+        )
+      );
+      toast(
+        next === 'storniert'
+          ? `Bestellung ${bestellung.bestellnummer} wurde storniert.`
+          : `Bestellung ${bestellung.bestellnummer} ist wieder aktiv.`
+      );
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setOrderBusy('');
+    }
+  }
+
+  async function deleteBestellung(bestellung) {
+    if (orderBusy) return;
+    if (!window.confirm(`Bestellung ${bestellung.bestellnummer} wirklich löschen?`)) return;
+    setOrderBusy(`delete-${bestellung.id}`);
+    setFormError('');
+    try {
+      await api(`/kalkulation/bestellungen/${bestellung.id}`, { method: 'DELETE' });
+      setBestellungen((list) => list.filter((b) => b.id !== bestellung.id));
+      toast(`Bestellung ${bestellung.bestellnummer} wurde gelöscht.`);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setOrderBusy('');
     }
   }
 
@@ -906,12 +986,107 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                         >
                           <FileText size={14} /> PDF
                         </a>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={Boolean(busy) || Boolean(orderBusy)}
+                          onClick={() => createBestellung(s)}
+                          title={`Bestellung / Preisvereinbarung aus den erfassten Angebotspreisen von ${s.supplier_name} anlegen`}
+                        >
+                          <ShoppingCart size={14} /> {orderBusy === `new-${s.id}` ? 'Wird erstellt …' : 'Bestellen'}
+                        </button>
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div className="pf-orders">
+            <div className="pf-matrix-head">
+              <div>
+                <strong>Bestellungen / Preisvereinbarungen</strong>
+                <span className="cell-sub">
+                  Aus den erfassten Angebotspreisen eines Lieferanten – mit Bestellnummer, PDF und Status (Stornieren setzt die
+                  Bestellung außer Kraft).
+                </span>
+              </div>
+            </div>
+            {pfBestellungen.length === 0 ? (
+              <p className="muted pf-orders-empty">
+                Noch keine Bestellung angelegt. Über „Bestellen“ beim Lieferanten wird eine Bestellung mit den Angebotspreisen aus
+                der Preisanfrage erstellt.
+              </p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table pf-orders-table">
+                  <thead>
+                    <tr>
+                      <th>Bestellnr.</th>
+                      <th>Lieferant</th>
+                      <th>Datum</th>
+                      <th className="num">Netto</th>
+                      <th>Status</th>
+                      <th className="actions-col">Aktionen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pfBestellungen.map((b) => (
+                      <tr key={b.id}>
+                        <td>
+                          <strong>{b.bestellnummer}</strong>
+                          <span className="cell-sub cell-block">
+                            {b.item_count} {b.item_count === 1 ? 'Position' : 'Positionen'}
+                          </span>
+                        </td>
+                        <td>{b.supplier_name}</td>
+                        <td className="nowrap">{fmtDate(b.order_date)}</td>
+                        <td className="num nowrap">
+                          <strong>{fmtEuro(b.net_total)}</strong>
+                        </td>
+                        <td>
+                          <span className={`badge badge-${b.status === 'storniert' ? 'red' : 'green'}`}>
+                            <span className="badge-dot" />
+                            {b.status === 'storniert' ? 'Storniert' : 'Bestellt'}
+                          </span>
+                        </td>
+                        <td className="actions-col">
+                          <div className="row-actions">
+                            <a
+                              className="btn btn-sm btn-ghost"
+                              href={`/api/kalkulation/bestellungen/${b.id}/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={`Bestellung ${b.bestellnummer} als PDF`}
+                            >
+                              <FileText size={14} /> PDF
+                            </a>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              disabled={Boolean(orderBusy)}
+                              onClick={() => toggleBestellungStatus(b)}
+                            >
+                              {b.status === 'storniert' ? 'Reaktivieren' : 'Stornieren'}
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title="Bestellung löschen"
+                              disabled={Boolean(orderBusy)}
+                              onClick={() => deleteBestellung(b)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="pf-matrix-head">

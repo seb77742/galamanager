@@ -6,13 +6,22 @@ import { HttpError, clean, round2 } from '../utils.js';
 const router = Router();
 router.use(requireAuth);
 
-const STOCK_COLUMNS = 'id, name, unit, stock, note, price, created_at';
+const STOCK_COLUMNS = 'id, name, unit, stock, min_stock, max_stock, note, price, created_at';
 
-// Mitarbeiter sehen keine Preise – das Backend liefert den Preis für sie nicht mit.
+// Mitarbeiter sehen keine Preise - das Backend liefert den Preis für sie nicht mit.
 function stockColumnsFor(user) {
   return user && user.role === 'mitarbeiter'
-    ? 'id, name, unit, stock, note, NULL::numeric AS price, created_at'
+    ? 'id, name, unit, stock, min_stock, max_stock, note, NULL::numeric AS price, created_at'
     : STOCK_COLUMNS;
+}
+
+function parseLimit(value, label) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const n = Number(String(value).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > 1000000) {
+    throw new HttpError(400, `${label} muss 0 oder größer sein.`);
+  }
+  return round2(n);
 }
 
 function parseStockBody(body) {
@@ -20,6 +29,8 @@ function parseStockBody(body) {
   const unit = clean(body.unit);
   const stock = Number(body.stock ?? 0);
   const note = clean(body.note);
+  const min_stock = parseLimit(body.min_stock, 'Der Mindestbestand');
+  const max_stock = parseLimit(body.max_stock, 'Der Höchstbestand');
   let price = null;
   if (body.price !== undefined && body.price !== null && String(body.price).trim() !== '') {
     const n = Number(String(body.price).trim().replace(',', '.'));
@@ -35,7 +46,10 @@ function parseStockBody(body) {
   if (!Number.isFinite(stock) || stock < 0 || stock > 1000000) {
     throw new HttpError(400, 'Der Bestand muss 0 oder größer sein.');
   }
-  return { name, unit, stock: round2(stock), note, price };
+  if (min_stock !== null && max_stock !== null && min_stock > max_stock) {
+    throw new HttpError(400, 'Der Mindestbestand darf nicht größer als der Höchstbestand sein.');
+  }
+  return { name, unit, stock: round2(stock), min_stock, max_stock, note, price };
 }
 
 // Lagermaterial (Firmenlager) – alle angemeldeten Rollen dürfen lesen (ohne Preise für Mitarbeiter)
@@ -47,8 +61,9 @@ router.get('/', async (req, res) => {
 router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const data = parseStockBody(req.body || {});
   const { rows } = await pool.query(
-    `INSERT INTO stock_items (name, unit, stock, note, price) VALUES ($1,$2,$3,$4,$5) RETURNING ${stockColumnsFor(req.user)}`,
-    [data.name, data.unit, data.stock, data.note, data.price]
+    `INSERT INTO stock_items (name, unit, stock, min_stock, max_stock, note, price)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${stockColumnsFor(req.user)}`,
+    [data.name, data.unit, data.stock, data.min_stock, data.max_stock, data.note, data.price]
   );
   res.status(201).json({ item: rows[0] });
 });
@@ -60,8 +75,9 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
 
   const data = parseStockBody(req.body || {});
   const { rows } = await pool.query(
-    `UPDATE stock_items SET name=$1, unit=$2, stock=$3, note=$4, price=$5 WHERE id=$6 RETURNING ${stockColumnsFor(req.user)}`,
-    [data.name, data.unit, data.stock, data.note, data.price, id]
+    `UPDATE stock_items SET name=$1, unit=$2, stock=$3, min_stock=$4, max_stock=$5, note=$6, price=$7
+      WHERE id=$8 RETURNING ${stockColumnsFor(req.user)}`,
+    [data.name, data.unit, data.stock, data.min_stock, data.max_stock, data.note, data.price, id]
   );
   res.json({ item: rows[0] });
 });

@@ -39,7 +39,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Rapport-Kennzeichnung für Material / Geräte (Spalte „Rapport“ in den Projektdetails) | ✔ | ✔ | ✔ |
 | Rapportarbeiten als PDF exportieren (ein Tagesrapport je Tag) | ✔ | ✔ | ✔ |
 | Bautagebuch als PDF exportieren (Tagesblatt: Wetter, Mitarbeiter mit Zeiten und Arbeiten, Material, Geräte) | ✔ | ✔ | ✔ |
-| Material verwalten (Seite „Material“, inkl. Lagermaterial) | ✔ | ✔ | – |
+| Material verwalten (Seite „Material“, inkl. Lagermaterial mit Mindest-/Höchstbestand) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
 | Geräte einem Projekt zuordnen (Geräteliste, inkl. Verbucht am & Einsatzzeit) | ✔ | ✔ | – (nur lesen) |
@@ -57,6 +57,8 @@ Die Oberfläche ist durchgängig deutsch.
 | Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
 | Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | – |
 | Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
+| Lieferschein einer Bestellung zuordnen / Wareneingang prüfen (Menge/Preis, geprüft/beanstandet) | ✔ | ✔ | – (API `403`; Status sichtbar) |
+| Bestellungen / Preisvereinbarungen aus Preisanfragen anlegen, stornieren, löschen, PDF | ✔ | ✔ | – (API `403`) |
 | Bilder & Aufmaße hochladen / ansehen (Bilder fotografieren, Aufmaße auch als PDF) | ✔ | ✔ | ✔ |
 | Bilder & Aufmaße löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Pläne und Dateien hochladen / Freigabe für Mitarbeiter festlegen / löschen | ✔ | ✔ | – |
@@ -69,7 +71,10 @@ Die Oberfläche ist durchgängig deutsch.
 | Eigene Zeiteinträge erfassen / bearbeiten / löschen | ✔ | ✔ | ✔ |
 | Zeiteinträge genehmigen / ablehnen | ✔ | ✔ | – |
 | Sollarbeitszeit und Urlaubstage festlegen | ✔ | ✔ | – |
-| Feiertage und Abwesenheiten (Urlaub/Krankheit) verwalten | ✔ | ✔ | – |
+| Urlaubsantrag stellen / eigenen offenen Antrag zurückziehen | – (erfasst direkt) | – (erfasst direkt) | ✔ (nur eigene, Status „beantragt“) |
+| Urlaubsanträge genehmigen / ablehnen | ✔ | ✔ | – (API `403`) |
+| Feiertage und Abwesenheiten (Urlaub/Krankheit) direkt erfassen/löschen | ✔ | ✔ | – |
+| Abwesenheiten in der Einsatzplanung sehen / Konfliktmarkierungen | ✔ | ✔ | ✔ (nur eigene Einsätze/Abwesenheiten) |
 | Mitarbeiter verwalten | ✔ | – | – |
 
 **Dashboard je Rolle**
@@ -117,20 +122,37 @@ Die Oberfläche ist durchgängig deutsch.
 
 **Feiertage, Urlaub & Krankheit**
 
+- **Urlaubsanträge (Mitarbeiter):** In der Zeiterfassung sehen Mitarbeiter die Schaltfläche **„Urlaubsantrag“** (mit
+  Anzahl offener Anträge). Der Dialog zeigt **Resturlaub, Anspruch und genehmigte genommene Tage** und erfasst einen
+  Antrag mit Von/Bis (Bis leer = ein Tag), optional **halben Tagen** („Erster Tag halb“ / „Letzter Tag halb“,
+  zusammen 0,5 Urlaubstage; bei einem einzelnen Tag ist nur eine der beiden Markierungen erlaubt) und Notiz.
+  Mitarbeiter können nur `type='urlaub'` für sich selbst beantragen (Krankmeldungen erfasst die Bauleitung); der
+  Antrag startet mit Status **Beantragt** (`POST /absences`). Offene eigene Anträge lassen sich im Dialog
+  **zurückziehen** (`DELETE /absences/:id`, nur eigene & beantragt; sonst `403`/`409`). Die Liste „Meine Anträge &
+  Abwesenheiten“ zeigt offene Anträge sowie Abwesenheiten des laufenden und nächsten Jahres mit Status-Badge.
+  **Nur genehmigte Abwesenheiten** zählen für Urlaubsübersicht, Soll-Gutschrift und Planung.
 - Über die Schaltfläche **„Abwesenheiten“** (nur Admin/Bauleiter) öffnet sich ein Dialog für das Jahr der aktuellen
   Ansicht:
-  - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis und optionale Notiz; Zeiträume desselben
-    Mitarbeiters dürfen sich nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) bis heute gezählt;
-    Wochenenden und Feiertage innerhalb eines Zeitraums zählen nicht.
+  - **Offene Urlaubsanträge:** Alle Anträge mit Status `beantragt` werden oben aufgelistet (Mitarbeiter, Zeitraum,
+    halbe Tage, Notiz). **Genehmigen** oder **Ablehnen** mit optionaler Begründung (bei Ablehnung Pflicht)
+    (`POST /absences/:id/decision` mit `{ decision: 'genehmigt' | 'abgelehnt', decision_note? }`; bereits entschiedene
+    Anträge → `409`). Auf der Zeiterfassungsseite weist ein Hinweis („x offene Urlaubsanträge“) und die Schaltfläche
+    „Abwesenheiten (x offen)“ auf offene Anträge hin.
+  - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis, bei Urlaub optionale halbe Tage
+    (erster/letzter Tag halb) und optionale Notiz; direkt erfasste Einträge sind sofort **genehmigt**, bei Krankheit
+    werden halbe Tage ignoriert. Zeiträume desselben Mitarbeiters dürfen sich mit bestehenden, nicht abgelehnten
+    Einträgen/Anträgen nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) bis heute gezählt; Wochenenden
+    und Feiertage innerhalb eines Zeitraums zählen nicht.
   - **Feiertage:** Datum + Bezeichnung, einmalig pro Datum (`409` bei Dopplung); gelten für alle Mitarbeiter.
-- **Gutschrift:** Für jeden Urlaubs- bzw. Krankheitstag (Mo–Fr, kein Feiertag, bis heute) werden die Soll-Stunden des
-  Tages (Wochenstunden ÷ 5, bei 40 Std. also 8 Std.) auf die **erfassten Stunden** angerechnet – im Feld „Erfasst“
-  erscheint dann z. B. „inkl. 16 h Urlaub/Krank“, in der Karte „Erfasste Stunden“ „inkl. 16 Std. Urlaub/Krank“.
-  Das Soll bleibt dabei unverändert; der Saldo bleibt in Summe gleich (Gutschrift statt Soll-Minderung).
-  Erfasste Arbeitszeit an einem Abwesenheitstag wird zusätzlich gezählt; zukünftige Tage werden noch nicht
-  gutgeschrieben.
-- Die Einträge lassen sich in der Liste mit dem Papierkorb wieder löschen. Mitarbeiter sehen die Feiertage, aber nur
-  ihre eigenen Abwesenheiten (die Seite lädt sie automatisch mit).
+- **Gutschrift:** Für jeden genehmigten Urlaubs- bzw. Krankheitstag (Mo–Fr, kein Feiertag, bis heute) werden die
+  Soll-Stunden des Tages (Wochenstunden ÷ 5, bei 40 Std. also 8 Std.) auf die **erfassten Stunden** angerechnet – ein
+  halber Urlaubstag zählt 0,5 Tage (also z. B. 4 Std. bei 40-Std.-Woche); im Feld „Erfasst“ erscheint dann z. B.
+  „inkl. 16 h Urlaub/Krank“, in der Karte „Erfasste Stunden“ „inkl. 16 Std. Urlaub/Krank“. Das Soll bleibt dabei
+  unverändert; der Saldo bleibt in Summe gleich (Gutschrift statt Soll-Minderung). Erfasste Arbeitszeit an einem
+  Abwesenheitstag wird zusätzlich gezählt; zukünftige Tage werden noch nicht gutgeschrieben.
+- Die Einträge lassen sich in der Liste mit dem Papierkorb wieder löschen (Admin/Bauleiter alle; Mitarbeiter nur
+  eigene offene Anträge über den Urlaubsantrag-Dialog). Mitarbeiter sehen die Feiertage, aber nur ihre eigenen
+  Abwesenheiten/Anträge (die Seite lädt sie automatisch mit).
 - Ein Tag wird nur einmal berücksichtigt: Hat ein Feiertag Vorrang vor Urlaub/Krankheit, zählt er als Feiertag.
 - Bei einer frisch aufgesetzten Datenbank werden für das Vorjahr, das aktuelle und das Folgejahr die bundesweiten
   Feiertage (Neujahr, Tag der Arbeit, Tag der Deutschen Einheit, 1./2. Weihnachtstag) angelegt; weitere (z. B.
@@ -141,8 +163,10 @@ Die Oberfläche ist durchgängig deutsch.
 - Die Karte **„Urlaubsübersicht <Jahr>“** zeigt immer für das Kalenderjahr der aktuellen Ansicht je Mitarbeiter:
   **Urlaubstage** (vertraglicher Jahresanspruch), **Übertrag**, **Genommen** und **Verblieben**.
   Mitarbeiter sehen nur ihre eigene Zeile, Admin/Bauleiter alle.
-- Als Urlaubstage zählen Werktage (Mo–Fr) mit einer Urlaubs-Abwesenheit im Jahr, **ohne Feiertage** und Wochenenden
-  (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage).
+- Als Urlaubstage zählen Werktage (Mo–Fr) mit einer **genehmigten** Urlaubs-Abwesenheit im Jahr, **ohne Feiertage**
+  und Wochenenden (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage). **Halbe Tage zählen
+  0,5** (erster Tag mit `half_day_start`, letzter Tag mit `half_day_end`, Einzeltag mit einer der beiden Markierungen);
+  offene oder abgelehnte Anträge zählen nicht.
 - **Übertrag & Verfall:** Resturlaub aus einem Jahr wird ins Folgejahr übertragen und kann dort **bis einschließlich
   31.03.** genommen werden – danach verfällt er. Urlaub zwischen 01.01. und 31.03. wird zuerst vom Übertrag abgezogen,
   der Rest vom laufenden Jahresanspruch. In der Spalte „Übertrag“ steht der noch verfügbare Übertrag samt Frist
@@ -185,6 +209,20 @@ Die Oberfläche ist durchgängig deutsch.
   alle Lieferscheine, Mitarbeiter nur ihre eigenen.
 - Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
   seine Lieferscheine mit entfernt.
+- **Lieferscheinprüfung (Wareneingang):** Beim Hochladen eines Lieferscheins können Admin/Bauleiter optional eine
+  **Bestellung / Preisvereinbarung** des Projekts auswählen (Auswahl erscheint nur bei Admin/Bauleiter; Mitarbeiter
+  erhalten beim Zuordnen `403`). In der Ansicht eines hochgeladenen Lieferscheins zeigt der Bereich
+  **„Lieferscheinprüfung“** den Status (Prüfung offen / Geprüft / Beanstandet), den Link zur Bestellung und – für
+  Admin/Bauleiter – die Schaltfläche **„Wareneingang prüfen“**. Im Prüfdialog werden die gelieferten **Mengen und
+  Preise je Bestellposition** erfasst (vorbelegt mit Bestellmenge/-preis); die App vergleicht sie mit der Bestellung
+  und markiert Abweichungen („Menge ±x“, „Preis ±x“). Bei Abweichungen ist „Geprüft“ gesperrt; dann ist
+  **„Beanstanden“** (mit Prüfnotiz) zu wählen. Gespeichert werden Status, Prüfnotiz, Ergebnis je Position
+  (`delivery_notes.check_result`), Prüfer:in und Zeitpunkt (`PUT /api/delivery-notes/:id/check` mit
+  `{ status: 'geprueft' | 'beanstandet' | 'offen', check_note?, items?: [{ item_id, quantity_delivered, price_delivered }] }`;
+  `offen` setzt die Prüfung zurück). Kachel und Zusammenfassung zeigen „Geprüft“/„Beanstandet“; ohne verknüpfte
+  Bestellung ist nur ein Status mit Notiz möglich, aus Lagermaterial erstellte Lieferscheine werden nicht geprüft
+  (`400`). Mitarbeiter sehen Status/Notiz, aber keine Bestellnummer, Positionen oder Preise (`bestellung_id`,
+  `bestellung_nummer`, `check_result` sind für sie `null`).
 
 **Bilder & Aufmaße**
 
@@ -239,9 +277,16 @@ Die Oberfläche ist durchgängig deutsch.
 
 **Lagermaterial & eigene Lieferscheine (PDF)**
 
-- Die Seite **„Material“** hat den Umschalter **„Material“ | „Lagermaterial“**: unter „Material“ stehen die
-  Materialpositionen der Projekte (Suche, Projekt- und Art-Filter), unter **„Lagermaterial“** das Firmenlager
+- Die Seite **"Material"** hat den Umschalter **"Material" | "Lagermaterial"**: unter "Material" stehen die
+  Materialpositionen der Projekte (Suche, Projekt- und Art-Filter), unter **"Lagermaterial"** das Firmenlager
   (Bezeichnung, **Bestand**, Einheit, Notiz) mit eigener Suche. Pflege durch Admin/Bauleiter (Mitarbeiter: lesend).
+- **Mindest- und Höchstbestand:** Je Lagermaterial können optional **Mindestbestand** und **Höchstbestand** gepflegt
+  werden (`stock_items.min_stock`, `stock_items.max_stock`; jeweils ≥ 0, Mindestbestand ≤ Höchstbestand, sonst `400`).
+  Die Lagermaterial-Tabelle zeigt unter dem Bestand bei Unterschreitung eine rote Warnung („unter Min. (x)“), bei
+  Überschreitung eine amberfarbene („über Max. (x)“), in der Materialzeile den Rahmen („Min. x · Max. y“) und über
+  der Tabelle einen Hinweis mit allen Artikeln außerhalb des Bestellrahmens. Erfasst wird das über das
+  Lagermaterial-Formular; `GET/POST/PUT /stock-items` liefern `min_stock`/`max_stock` für alle Rollen (Preise weiterhin
+  nur für Admin/Bauleiter).
 - Jede Materialposition hat eine **Art**: **Vom Lager** (Material kommt aus dem eigenen Lager), **Zum Lager** (Material
   geht ins Lager, z. B. zur Entsorgung) oder **Lieferant** (vom Lieferanten direkt auf der Baustelle
   angeliefert). Bei „Lieferant“ kann im Formular ein **Lieferschein** als Bild hinterlegt werden (Bild auswählen oder
@@ -346,6 +391,20 @@ Die Oberfläche ist durchgängig deutsch.
   verlieren ihren Kolonnen-Einsatz. Einzelne Kolonnen-Einsätze lassen sich nicht separat ändern/löschen (`409` –
   bitte die Kolonne bearbeiten). **„Kolonne entfernen“** löscht die Kolonne samt aller zugehörigen Einsätze; Geräte
   bleiben in der Geräteliste des Projekts. Mitarbeiter sehen ihre eigenen Einsätze/Kolonnen schreibgeschützt.
+- **Abwesenheiten & automatische Konflikte:** `GET /api/planning?from&to` liefert zusätzlich `absences`
+  (genehmigte Urlaubs-/Krankheits-Abwesenheiten im Zeitraum; Mitarbeiter nur eigene; offene/abgelehnte Anträge nicht).
+  Im Wochenraster erscheinen Abwesenheiten als Chips in der Zelle („Urlaub“, „Urlaub ½“, „Krank“). Die Planung
+  markiert automatisch Konflikte (rote Umrandung der betroffenen Einsätze/Zellen + Hinweis am Einsatz) und listet
+  sie oben in einem Hinweisblock:
+  - **abwesend eingeplant:** Einsatz an einem Tag mit genehmigtem Urlaub/Krankheit,
+  - **Überschneidung:** zwei Einsätze desselben Mitarbeiters am Tag mit überschneidenden Von/Bis-Zeiten (wie in der
+    Planung üblich zählen ganztägige Einsätze ohne Zeiten nicht als Überschneidung),
+  - **Gerät doppelt:** gleiches Gerät am Tag in zeitlich überlappenden Einsätzen (fehlende Zeiten gelten als
+    ganztägig; Mitglieder derselben Kolonne zählen als ein Einsatz),
+  - **Wochenstunden überschritten:** Summe der geplanten Zeiten je Mitarbeiter in der Woche über `weekly_hours`
+    (rote Anzeige „x / y h“ in der Mitarbeiterzeile und Eintrag in der Konfliktliste).
+  Die Prüfung ist eine Warnung – Planen bleibt möglich; die Konfliktliste zeigt Mitarbeiter, Datum, Projekte/Zeiten
+  bzw. Gerät und die überzähligen Stunden.
 
 **Leistungsverzeichnis & GAEB-Import (GAEB-Struktur)**
 
@@ -472,7 +531,8 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
 - **Preisanfragen per E-Mail:** Im LV-Kopf öffnet **„Preisanfragen“** den Bereich Preisanfragen/Preisspiegel. Eine neue Preisanfrage wählt beliebige **LV-Positionen** (Momentaufnahme aus OZ, Kurz-/Langtext, Menge, Einheit) und **Lieferanten aus den Adressen** (Art Lieferant, mit hinterlegter E-Mail-Adresse); optional Bezeichnung, Betreff, Nachricht und Antwortfrist. Jede Preisanfrage wird gespeichert (Status je Lieferant: offen / angefragt / Angebot erhalten).
   - **E-Mail-Versand:** Der Button **„Per E-Mail senden“** öffnet direkt das **E-Mail-Programm** (`mailto:` an den ersten Lieferanten, weitere im BCC) mit Betreff und Anschreiben **ohne Positionsliste**. Da `mailto:` keine Anhänge setzen kann, werden **Preisanfrage-PDF** (Blankett mit Menge/Einheit, ohne EP/GP; je Lieferant) und **GAEB-Datei (.x83) mit den angefragten Positionen** zusätzlich zum Anhängen heruntergeladen; die Lieferanten werden als angefragt markiert. In der Oberfläche wird **kein `.eml`-Entwurf** mehr heruntergeladen (der API-Endpunkt `GET /kalkulation/preisanfragen/:pfId/eml` bleibt für den direkten EML-Versand vorhanden; ebenso `POST /kalkulation/preisanfragen/:pfId/send` für SMTP mit PDF- und GAEB-Anhang). Preisanfrage-PDF und GAEB-Datei sind außerdem einzeln abrufbar. Das Preisanfrage-PDF hat denselben Briefkopf wie das Angebot: oben links das **Firmenlogo** in großer Breite (ohne Namen), oben rechts **PREISANFRAGE** mit Datum und Vorgang, darunter links der Lieferant und rechts das **Vorhaben** (Projekt-/Bezeichnung, Kalkulation, ggf. Baustelle und Projektnummer); nach „Mit freundlichen Grüßen“ steht **„abel. – Ihr Landschaftsgärtner“**. Die E-Mail-Texte schließen weiterhin mit dem Namen des Bieters (ohne Anschrift).
   - **Preisspiegel:** Für jede gespeicherte Preisanfrage lässt sich der **Preisspiegel** als Matrix (Positionen × Lieferanten) pflegen: Angebots-EP netto und optional abweichende Angebotsmenge je Lieferant/Position; Status wechselt bei Eingabe eines Preises automatisch auf „Angebot erhalten“. Der **günstigste Preis je Position wird fett**, der **teuerste kursiv** dargestellt, zusätzlich Summe je Lieferant (EP × angefragte bzw. Angebotsmenge). **„Preisanfrage speichern“** speichert Preise/Mengen/Status. In der **Übersicht** lassen sich Preisanfragen per Checkbox auswählen; der Button **„Preisspiegel-PDF“** neben **„Neue Preisanfrage“** erzeugt ein gemeinsames Querformat-PDF, das die Preise der ausgewählten Preisanfragen je Position **nebeneinander** gegenüberstellt (günstigster Preis fett, teuerster kursiv, Summen je Lieferant). Die Übersichtstabelle vergleicht die verschiedenen Preisanfragen zusätzlich über Spalte **„Angebote (netto)“** (günstigstes Angebot mit Lieferant, Anzahl und höchstes Angebot); der Button heißt **„Öffnen“**, Preisanfragen können gelöscht werden.
-- **Datenbank:** Neue Tabellen `kalkulation_preisanfragen`, `kalkulation_preisanfrage_positions`, `kalkulation_preisanfrage_suppliers`, `kalkulation_preisanfrage_offers`; neue Spalten `kalkulationen.project_name`, `kalkulationen.service_name`, `kalkulationen.tender_date`, `materials.price`, `stock_items.price`, `addresses.phone2`, `addresses.mobile`, `addresses.fax`, `addresses.email2`, `addresses.website`, `lv_items.hours` (zur Verfügung stehende Stunden aus der Vorkalkulation), `users.pay_type` und `users.pay_amount` (Lohn/Gehalt, nur Admin).
+  - **Bestellungen / Preisvereinbarungen:** In der Detailansicht einer Preisanfrage steht je Lieferant **„Bestellen“** bereit – der aktuelle Preisspiegel wird zuerst gespeichert. Die Bestellung übernimmt alle Positionen mit erfasstem Angebots-EP dieses Lieferanten (Menge = angebotene Menge, sonst angefragte Menge) als Momentaufnahme inkl. Lieferantenanschrift unter einer laufenden Nummer **`BE-<Jahr>-<NNN>`** (`kalkulation_bestellungen`, `kalkulation_bestellung_items`; Zähler in `kalkulation_document_counters` mit `doc_type='bestellung'`). Der Abschnitt **„Bestellungen / Preisvereinbarungen“** unter der Lieferantentabelle listet die Bestellungen der Preisanfrage mit Nummer, Positionen, Datum, Netto-Summe, Status (**Bestellt/Storniert**) und Aktionen: **PDF** (`Bestellung_<Nummer>.pdf` mit Logo, Lieferant, Vorhaben, Positionstabelle, Netto/USt./Brutto und Hinweis; bei Stornierung mit Hinweisbanner), **Stornieren/Reaktivieren** und **Löschen**. Ohne Angebotspreise antwortet die API mit `400`. Die Bestellungen eines Projekts (über dessen verknüpfte Vorkalkulationen) liefert `GET /api/projects/:id/bestellungen` inkl. Positionen für die Lieferscheinzuordnung und -prüfung (nur Admin/Bauleiter).
+- **Datenbank:** Neue Tabellen `kalkulation_preisanfragen`, `kalkulation_preisanfrage_positions`, `kalkulation_preisanfrage_suppliers`, `kalkulation_preisanfrage_offers`, `kalkulation_bestellungen`, `kalkulation_bestellung_items`; neue Spalten `kalkulationen.project_name`, `kalkulationen.service_name`, `kalkulationen.tender_date`, `materials.price`, `stock_items.price`, `addresses.phone2`, `addresses.mobile`, `addresses.fax`, `addresses.email2`, `addresses.website`, `lv_items.hours` (zur Verfügung stehende Stunden aus der Vorkalkulation), `users.pay_type` und `users.pay_amount` (Lohn/Gehalt, nur Admin).
 
 **Jahresplanung in der Kalkulation (Plankostenrechnung, nur Administratoren)**
 
@@ -875,6 +935,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /projects/:id/cockpit` | Baustellen-Cockpit: `{ project, lv: { position_count, net_total, hours_planned }, kalkulation (null oder { id, kalkulation_number, title, status, method, net_total, lohn_hours }), hours: { planned, actual_contract, actual_positions, actual_noncontract, actual_total, unassigned_contract, remaining, over, percent }, positions: [{ id, position_no, short_text, description, quantity, unit, hours_planned, hours_actual, hours_remaining, hours_over, percent, status: 'open'\|'active'\|'over'\|'extra'\|'none' }], position_summary: { total, with_plan, open, active, over, extra, over_hours }, costs (null oder { method, base_total, bgk_total, agk_total, wug_total, herstellkosten_total, selbstkosten_total, net_total, categories: [{ category, label, plan_base, plan_surcharge, plan_net, actual_cost }], planned_device_hours, actual_device_hours }), result (null oder { method, revenue, herstellkosten, selbstkosten, is_deckungsbeitrag, db, db_pct, db_per_hour, fixkosten_pct, fixkosten, ergebnis, baustellenstunden, soll_db_std, ziel_db_std, soll_db_ergebnis, ziel_db_ergebnis, soll_db_stunden, ziel_db_stunden, lohn_mehrkosten, prognose_db, prognose_db_pct, prognose_ergebnis }), actual: { lohn: { hours, rate, cost }, material: { count, priced_count, cost }, geraet: { count, priced_count, hours, cost }, employees: [{ id, name, color, entry_count, hours }], employees_total } }` – Soll-Stunden aus LV/Vorkalkulation, Ist-Stunden aus Bautagebuch-Zuordnungen (`kind='lv'`), Ist-Kosten aus Bautagebuch, Materialpreisen und Gerätestundensätzen | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /projects/:id/zeitvorgabe-pdf` | Zeitvorgabeliste als PDF (`application/pdf`, `attachment`, Datei `Zeitvorgabeliste_<Projektnummer>.pdf`): LV-Positionen mit Zeitansatz je Einheit und Soll-Stunden, Lohnansatz-Bestandteile, Titel- und Gesamtsummen; funktioniert auch ohne verknüpfte Vorkalkulation | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /projects/:id/bedarfsliste-pdf` | Bedarfsliste als PDF (`application/pdf`, `attachment`, Datei `Bedarfsliste_<Projektnummer>.pdf`): aggregierte Bestandteile (ohne Lohn) der verknüpften Vorkalkulation × LV-Menge nach Material, Pflanzen, Geräte, Fremdleistungen, Entsorgung, Sonstiges inkl. verwendeter LV-Positionen; ohne verknüpfte Vorkalkulation `409` mit Meldung | Admin, Bauleiter (Mitarbeiter `403`) |
+| `GET /projects/:id/bestellungen` | Bestellungen/Preisvereinbarungen des Projekts (aus den verknüpften Vorkalkulationen) inkl. Positionen – für Lieferscheinzuordnung und Wareneingangsprüfung | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /projects/:id/rapport-pdf` | Rapportarbeiten als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Rapportarbeiten_<Projektnummer>.pdf`): je Tag eine eigene Seite (Tagesrapport) mit den Rapportstunden des Tages (`is_rapport`), dem an diesem Tag verbuchten Rapport-Material (`rapport`, Tag von `created_at` in `Europe/Berlin`) und den an diesem Tag verbuchten Rapport-Geräten (`rapport`, `booked_on`); Abschnitte „Rapportstunden“, „Material“, „Geräte“; ohne Preise/Zeitwerte. In der Oberfläche je Tag über `?date=YYYY-MM-DD`; ohne `date` alle Tage (je Seite), ungültiges Datum → `400` | angemeldet |
 | `GET /projects/:id/bautagebuch-pdf?date=YYYY-MM-DD` | Bautagebuch eines Tages als PDF herunterladen (`application/pdf`, `Content-Disposition: attachment`, Datei `Bautagebuch_<Projektnummer>_<Datum>.pdf`): Wetter des Tages (Open-Meteo, Cache/Vorhersage/Archiv oder Hinweis), Abschnitte „Mitarbeiter“ (Zeiten ohne abgelehnte Einträge), „Ausgeführte Arbeiten“ (alle Bautagebuch-Zuordnungen mit Rapport-Kennzeichnung), „Material“, „Maschineneinsatz“ (alles an diesem Tag verbucht, jeweils mit Rapport-Kennzeichnung) und „Behinderungen, Anordnungen & Bemerkungen“ (Eintragungen des Tages), am Ende Unterschriftenfelder Ort/Datum, Auftraggeber, Auftragnehmer; ohne Preise/Zeitwerte; **nur für genehmigte Tage** (sonst `409` „Das Bautagebuch-PDF kann erst ausgegeben werden, wenn der Tag genehmigt ist.“); fehlendes/ungültiges Datum → `400` | angemeldet |
 | `GET /time-entries?project_id&from&to` | Zeiteinträge (Filter nach Projekt/Zeitraum; Mitarbeiter: ohne Projektfilter nur eigene, mit `project_id` alle Zeiten des Projekts inkl. Kollegen) | angemeldet |
@@ -886,12 +947,14 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `PUT /bautagebuch/notes` | Eintragungen eines Tages speichern `{ project_id, date, behinderungen?, anordnungen?, bemerkungen? }` (je max. 5.000 Zeichen, leer = `null`) → `{ notes: { project_id, date, behinderungen, anordnungen, bemerkungen, updated_at, updated_by_name } }`; genehmigter Tag → `409` | angemeldet |
 | `POST /bautagebuch/review` | Bautagebuch-Tag prüfen: `{ project_id, date, decision: 'genehmigt' \| 'abgelehnt' \| 'offen', review_note? }` („offen“ = Genehmigung/Ablehnung zurücksetzen; Vermerk max. 2.000 Zeichen) → `{ review: { project_id, date, status, review_note, reviewed_by_name, reviewed_at } }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /bautagebuch[/:id]` | Zuordnungen anlegen/ändern/löschen – bei genehmigtem Tag `409` (gesperrt); Änderungen an abgelehntem Tag setzen ihn auf „offen“ zurück | angemeldet |
-| `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`) | angemeldet |
+| `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`); zusätzlich `absences: [{ id, user_id, user_name, type, date_from, date_to, half_day_start, half_day_end }]` (nur genehmigte Abwesenheiten im Zeitraum; Mitarbeiter nur eigene) für Anzeige und Konfliktprüfung | angemeldet |
 | `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen `{ project_id, user_id, date, start_time, end_time, note, device_ids?: [...] }`; Geräte werden dem Projekt zugeordnet; Kolonnen-Einsätze einzeln gesperrt (`409`) | Admin, Bauleiter |
 | `POST /planning/crews` | Kolonne planen `{ name, project_id, date, start_time, end_time, note, user_ids: [...], device_ids?: [...] }` (legt je Mitglied einen Einsatz an, ordnet Geräte der Kolonne + dem Projekt zu) | Admin, Bauleiter |
 | `PUT/DELETE /planning/crews/:id` | Kolonne ändern (Mitglieder/Geräte/Zeiten; Einsätze werden neu aufgebaut) / entfernen (samt Kolonnen-Einsätzen) | Admin, Bauleiter |
-| `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum | angemeldet |
-| `POST /absences`, `DELETE /absences/:id` | Urlaub/Krankheit erfassen/löschen `{ user_id, type, date_from, date_to, note }` | Admin, Bauleiter |
+| `GET /absences?from&to` | Abwesenheiten (Mitarbeiter: nur eigene) + Feiertage im Zeitraum; je Abwesenheit `status` (`beantragt` \| `genehmigt` \| `abgelehnt`), `half_day_start`, `half_day_end`, `decision_note`, `decided_at`, `decided_by_name`, `created_by_name` | angemeldet |
+| `POST /absences` | Admin/Bauleiter: Urlaub/Krankheit direkt erfassen `{ user_id, type, date_from, date_to, half_day_start?, half_day_end?, note? }` → sofort `genehmigt` (halbe Tage gelten nur bei Urlaub). Mitarbeiter: eigenen Urlaubsantrag stellen `{ type: 'urlaub', date_from, date_to, half_day_start?, half_day_end?, note? }` → `beantragt` (nur `urlaub`, für sich selbst; Krankheit → `400`); Überschneidung mit nicht abgelehnten Einträgen/Anträgen → `409` | angemeldet (Rollenregeln siehe Beschreibung) |
+| `POST /absences/:id/decision` | Urlaubsantrag entscheiden `{ decision: 'genehmigt' \| 'abgelehnt', decision_note? }` (Ablehnung nur mit Begründung; nur Anträge mit Status `beantragt`, sonst `409`) → `{ absence }` | Admin, Bauleiter |
+| `DELETE /absences/:id` | Abwesenheit löschen (Admin/Bauleiter alle; Mitarbeiter nur eigene offene Anträge, sonst `403`/`409`) | angemeldet (siehe Beschreibung) |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
 | `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
 | `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, für Mitarbeiter `null`; `rapport` bleibt beim Ändern unangetastet); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
@@ -902,8 +965,9 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /lv/import` | GAEB-Datei importieren (DA XML `.x83`…, GAEB 90 `.d83`…, GAEB 2000 `.p83`…) `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ header, titles, imported: { titles, items, mode, filename, format } }` (Standard `append`: Titel hinten anfügen, Kopfdaten nur fehlende ergänzen; `replace`: Gliederung/Positionen löschen und Kopfdaten ersetzen; Transaktion) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Gliederungsebene anlegen/ändern/löschen `{ project_id, parent_id?, kind?, title_no, name }` (`kind`: `los`\|`titel`\|`untertitel`; `parent_id` = übergeordneter Titel; Zyklusschutz; Löschen entfernt Untertitel + Positionen) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, short_text?, description?, quantity, unit, position_type?, unit_price? }` (mind. Kurz- oder Langtext; `position_type`: `normal`\|`bedarf`\|`wahl`\|`zulage`; `total_price` = `Menge × unit_price`) | Admin, Bauleiter |
-| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) | angemeldet |
-| `POST /delivery-notes` | Lieferschein-Datei hochladen `{ project_id, title, note, filename, data_base64 }` – Bild (JPG/PNG/WebP) oder PDF, max. 15 MB (Dateisignatur wird geprüft; MIME-Typ wird aus den Magic Bytes erkannt) | angemeldet (alle Rollen) |
+| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Metadaten, Positionen; Bilder ohne Bilddaten) inkl. `bestellung_id`, `bestellung_nummer`, `check_status` (`offen` \| `geprueft` \| `beanstandet`), `check_note`, `check_result`, `checked_by_name`, `checked_at`; für Mitarbeiter sind `bestellung_id`, `bestellung_nummer` und `check_result` immer `null` | angemeldet |
+| `POST /delivery-notes` | Lieferschein-Datei hochladen `{ project_id, title, note, filename, data_base64, bestellung_id? }` – Bild (JPG/PNG/WebP) oder PDF, max. 15 MB (Dateisignatur wird geprüft; MIME-Typ wird aus den Magic Bytes erkannt); `bestellung_id` optional nur für Admin/Bauleiter (Bestellung muss zum Projekt gehören, sonst `400`/`403`) | angemeldet (alle Rollen) |
+| `PUT /delivery-notes/:id/check` | Lieferschein prüfen (Wareneingang) `{ status: 'geprueft' \| 'beanstandet' \| 'offen', check_note?, items?: [{ item_id, quantity_delivered?, price_delivered? }] }`; ohne `items` gelten Bestellmenge/-preis; Abweichung bei Menge/Preis + `geprueft` → `400` („beanstandet“ wählen); `offen` setzt Prüfung/Ergebnis zurück; Ergebnis je Position in `check_result` (`items`, `deviations`); aus Lager erstellte Lieferscheine → `400`; Rückgabe `{ note }` | Admin, Bauleiter (Mitarbeiter `403`) |
 | `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab) | Admin, Bauleiter |
 | `GET /delivery-notes/:id/file` | Datei eines hochgeladenen Lieferscheins (Bild JPG/PNG/WebP oder PDF); PDFs mit `Content-Type: application/pdf` und `Content-Disposition: inline` | angemeldet |
 | `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
@@ -956,14 +1020,20 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /kalkulation/:id/preisanfragen` | Preisanfrage anlegen `{ position_ids: [...], supplier_ids: [...], title?, subject?, message?, due_date? }` (Lieferanten müssen Art `lieferant` und E-Mail haben) → `201 { preisanfrage }` | Admin, Bauleiter |
 | `PUT /kalkulation/preisanfragen/:pfId` | Preisanfrage/Preisspiegel speichern `{ title?, subject?, message?, due_date?, suppliers?: [{ id, status?: 'offen'\|'angefragt'\|'angebot', offers?: [{ position_id, unit_price?, offered_quantity?, note? }] }] }` → `{ preisanfrage }` | Admin, Bauleiter |
 | `DELETE /kalkulation/preisanfragen/:pfId` | Preisanfrage inkl. Positionen/Lieferanten/Angebotspreise löschen | Admin, Bauleiter |
+| `GET /kalkulation/:id/bestellungen` | Bestellungen/Preisvereinbarungen der Vorkalkulation (Liste inkl. `bestellnummer`, `supplier_name`, `status`, `net_total`, `item_count`, Datum) | Admin, Bauleiter |
+| `POST /kalkulation/:id/bestellungen` | Bestellung aus den erfassten Angebotspreisen eines Lieferanten anlegen `{ preisanfrage_id, supplier_id, note?, order_date? }` (Menge = angebotene Menge, sonst angefragte; Nummer `BE-<Jahr>-<NNN>`; ohne Angebotspreise `400`) → `201 { bestellung }` inkl. `items` | Admin, Bauleiter |
+| `GET /kalkulation/bestellungen/:bestellungId` | Bestellung mit `items` (Detail) | Admin, Bauleiter |
+| `PUT /kalkulation/bestellungen/:bestellungId/status` | Status setzen `{ status: 'bestellt' \| 'storniert' }` → `{ bestellung }` | Admin, Bauleiter |
+| `DELETE /kalkulation/bestellungen/:bestellungId` | Bestellung löschen (Verknüpfung an Lieferscheinen wird `null`) | Admin, Bauleiter |
+| `GET /kalkulation/bestellungen/:bestellungId/pdf` | Bestellung/Preisvereinbarung als PDF (`Bestellung_<Nummer>.pdf`; Logo, Lieferant, Vorhaben, Positionen, Netto/USt./Brutto, Hinweis) | Admin, Bauleiter |
 | `POST /kalkulation/preisanfragen/:pfId/send` | Preisanfrage per E-Mail senden (je Lieferant mit **Preisanfrage-PDF und GAEB-Datei `.x83`** als Anhänge; E-Mail-Text ohne Positionsliste; setzt Status `angefragt` und `sent_at`) → `{ preisanfrage, results }`; ohne SMTP-Konfiguration `503`; `{ mark_only: true, supplier_ids? }` markiert nur als angefragt | Admin, Bauleiter |
 | `GET /kalkulation/preisanfragen/:pfId/preisanfrage-pdf?supplier_id` | Preisanfrage als Blankett-PDF (ohne EP/GP) für einen Lieferanten | Admin, Bauleiter |
 | `GET /kalkulation/preisanfragen/:pfId/eml?supplier_id` | E-Mail-Entwurf (`.eml`, `message/rfc822`, `X-Unsent: 1`) für einen Lieferanten mit **Preisanfrage-PDF und GAEB-Datei `.x83`** als Anhänge; Text ohne Positionsliste | Admin, Bauleiter |
 | `GET /kalkulation/preisanfragen/:pfId/gaeb` | GAEB-DA-XML-Datei `.x83` mit den angefragten Positionen (Titelpfad/Positionsart aus der Momentaufnahme, ohne Preise) | Admin, Bauleiter |
 | `GET /kalkulation/:id/preisspiegel-pdf?ids=1,2,…` | Gemeinsamer Preisspiegel für ausgewählte Preisanfragen einer Vorkalkulation (Preise je Position nebeneinander; günstigster fett, teuerster kursiv; Summen je Lieferant) | Admin, Bauleiter |
 | `GET /kalkulation/preisanfragen/:pfId/preisspiegel-pdf` | Preisspiegel als Querformat-PDF (Lieferantenvergleich, günstigster Preis fett, teuerster kursiv, Summen) | Admin, Bauleiter |
-| `GET /stock-items` | Lagermaterial (Firmenlager) inkl. `price` (für Mitarbeiter `null`) | angemeldet |
-| `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, price?, note }` (`price` optional netto je Einheit) | Admin, Bauleiter |
+| `GET /stock-items` | Lagermaterial (Firmenlager) inkl. `min_stock`, `max_stock` und `price` (Preis für Mitarbeiter `null`) | angemeldet |
+| `POST/PUT/DELETE /stock-items[/:id]` | Lagermaterial pflegen `{ name, unit, stock, price?, min_stock?, max_stock?, note }` (`price` optional netto je Einheit; `min_stock`/`max_stock` optional ≥ 0, Mindestbestand ≤ Höchstbestand) | Admin, Bauleiter |
 | `GET /addresses?type` | Adressen (Kunden & Lieferanten) inkl. `phone2`, `mobile`, `fax`, `email2`, `website`, optional gefiltert nach `type=kunde\|lieferant` | angemeldet |
 | `POST/PUT/DELETE /addresses[/:id]` | Adresse erfassen/ändern/löschen `{ type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note }` | Admin, Bauleiter |
 | `GET /devices?kind` | Geräteliste des Betriebs, optional gefiltert nach `kind=geraet\|kleingeraet`; für Mitarbeiter ist `hourly_rate` immer `null` | angemeldet |
@@ -1002,7 +1072,7 @@ Danach das Backend neu starten – Schema und Seed werden frisch angelegt.
 ## Nächste Ausbauschritte (über den Kern-MVP hinaus)
 
 - Bautagebuch um Fotos, Baustellenberichte und Wetterdokumentation erweitern
-- Abwesenheiten / Urlaub und Krankmeldungen
-- Material- und Fuhrparkplanung (Verbrauchsmaterial, Fahrzeuge)
+- Fuhrpark- und Wartungsplanung (Gerätefristen, Erinnerungen), Lieferscheine/Bestellungen per KI bzw. OCR auslesen und abgleichen
+- Projekt-Bauakte mit Dokumentenkategorien, Versionierung und Änderungshistorie
 - Erweiterte Nachkalkulation (z. B. Materialverbrauch je LV-Position, Auswertungen je Mitarbeiter/Gerät, Excel-Export)
 - Drag-&-Drop in der Einsatzplanung, Benachrichtigungen, Export (PDF/CSV)

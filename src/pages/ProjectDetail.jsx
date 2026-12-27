@@ -31,6 +31,7 @@ import {
   RotateCcw,
   LoaderCircle,
   Gauge,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -72,6 +73,27 @@ const POSITION_TYPES = [
 const POSITION_TYPE_MAP = Object.fromEntries(
   POSITION_TYPES.map(([value, label, tone]) => [value, { label, tone }])
 );
+
+// Lieferscheinprüfung (Wareneingang): Status der Prüfung gegen die Bestellung
+const CHECK_META = {
+  offen: { label: 'Prüfung offen', tone: 'gray' },
+  geprueft: { label: 'Geprüft', tone: 'green' },
+  beanstandet: { label: 'Beanstandet', tone: 'red' },
+};
+
+// Abweichungstexte einer geprüften Bestellposition (Menge/Preis)
+function deviationLabels(item) {
+  const labels = [];
+  const qtyDiff = Number(item.qty_diff) || 0;
+  const priceDiff = Number(item.price_diff) || 0;
+  if (Math.abs(qtyDiff) > 0.004) {
+    labels.push(`Menge ${qtyDiff > 0 ? '+' : ''}${fmtNum(qtyDiff, 2)} ${item.unit || ''}`.trim());
+  }
+  if (Math.abs(priceDiff) > 0.00004) {
+    labels.push(`Preis ${priceDiff > 0 ? '+' : ''}${fmtEuroUnit(priceDiff)}`);
+  }
+  return labels;
+}
 
 const LV_PHASES = [
   ['80', 'DA 80 – LV-Stammdaten'],
@@ -1710,11 +1732,12 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
   );
 }
 
-function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
+function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false, onClose, onSaved }) {
   const toast = useToast();
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
-  const [form, setForm] = useState({ title: '', note: '' });
+  const [form, setForm] = useState({ title: '', note: '', bestellungId: '' });
+  const openOrders = bestellungen.filter((b) => b.status !== 'storniert');
   const [file, setFile] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1757,6 +1780,7 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
           project_id: projectId,
           title: form.title,
           note: form.note,
+          ...(canPlan && form.bestellungId ? { bestellung_id: Number(form.bestellungId) } : {}),
           filename: file.name,
           data_base64: file.dataUrl.split(',')[1] || '',
         },
@@ -1812,6 +1836,29 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
             </div>
           </div>
         )}
+        {canPlan && (
+          <Field
+            label="Bestellung / Preisvereinbarung"
+            hint={
+              openOrders.length > 0
+                ? 'optional – der Lieferschein kann anschließend gegen die Bestellung geprüft werden (Menge/Preis)'
+                : 'optional – noch keine Bestellung vorhanden (entsteht in der Kalkulation über Preisanfrage → Bestellen)'
+            }
+          >
+            <select
+              value={form.bestellungId}
+              onChange={(e) => setForm((f) => ({ ...f, bestellungId: e.target.value }))}
+              disabled={busy}
+            >
+              <option value="">Keine Zuordnung</option>
+              {openOrders.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.bestellnummer} · {b.supplier_name} · {fmtDate(b.order_date)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Bezeichnung / Lieferant" hint="optional">
           <input
             value={form.title}
@@ -1840,9 +1887,12 @@ function DeliveryNoteUploadModal({ projectId, onClose, onSaved }) {
   );
 }
 
-function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
+function DeliveryNoteViewer({ note, canDelete, canPlan = false, onCheck, onClose, onDelete }) {
   const pdf = isPdfNote(note);
   const fileUrl = `/api/delivery-notes/${note.id}/file`;
+  const isStock = note.kind === 'stock';
+  const check = CHECK_META[note.check_status] || CHECK_META.offen;
+  const result = note.check_result;
   return (
     <Modal
       title={note.title || 'Lieferschein'}
@@ -1867,6 +1917,92 @@ function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
         </div>
       )}
       {note.note && <p className="dn-viewer-note">{note.note}</p>}
+
+      {!isStock && (
+        <div className="dn-check-box">
+          <div className="dn-check-head">
+            <span className={`badge badge-${check.tone}`}>
+              <span className="badge-dot" />
+              Lieferscheinprüfung: {check.label}
+            </span>
+            {note.bestellung_id && (
+              <a
+                className="btn btn-sm btn-ghost"
+                href={`/api/kalkulation/bestellungen/${note.bestellung_id}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                title="Bestellung / Preisvereinbarung als PDF öffnen"
+              >
+                <FileText size={14} /> Bestellung {note.bestellung_nummer}
+              </a>
+            )}
+            {canPlan && onCheck && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => onCheck(note)}>
+                <ClipboardCheck size={15} /> {note.check_status === 'offen' ? 'Wareneingang prüfen' : 'Prüfung bearbeiten'}
+              </button>
+            )}
+          </div>
+          {note.check_status !== 'offen' && (
+            <div className="dn-check-meta">
+              {note.checked_by_name ? `${note.checked_by_name} · ${fmtDateTime(note.checked_at)}` : ''}
+              {result ? (result.deviations > 0 ? ` · ${result.deviations} Abweichung(en)` : ' · keine Abweichungen') : ''}
+            </div>
+          )}
+          {note.check_note && <p className="dn-check-note">Prüfnotiz: {note.check_note}</p>}
+          {result && Array.isArray(result.items) && result.items.length > 0 && (
+            <div className="table-wrap">
+              <table className="table dn-check-table">
+                <thead>
+                  <tr>
+                    <th>Pos.</th>
+                    <th>Beschreibung</th>
+                    <th className="num">Bestellt</th>
+                    <th className="num">Geliefert</th>
+                    <th className="num">EP bestellt</th>
+                    <th className="num">EP geliefert</th>
+                    <th>Abweichung</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.items.map((it) => {
+                    const labels = deviationLabels(it);
+                    return (
+                      <tr key={it.item_id} className={it.deviation ? 'dn-check-row-dev' : ''}>
+                        <td className="nowrap">{it.position_no || '–'}</td>
+                        <td>{it.description || '–'}</td>
+                        <td className="num nowrap">
+                          {fmtNum(it.quantity_ordered, 2)} {it.unit || ''}
+                        </td>
+                        <td className="num nowrap">
+                          <strong>
+                            {fmtNum(it.quantity_delivered, 2)} {it.unit || ''}
+                          </strong>
+                        </td>
+                        <td className="num nowrap">{fmtEuroUnit(it.price_ordered)}</td>
+                        <td className="num nowrap">{fmtEuroUnit(it.price_delivered)}</td>
+                        <td>
+                          {labels.length > 0 ? (
+                            <span className="badge badge-red">
+                              <span className="badge-dot" />
+                              {labels.join(' · ')}
+                            </span>
+                          ) : (
+                            <span className="badge badge-green">
+                              <span className="badge-dot" />
+                              ok
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="form-actions">
         {canDelete && (
           <button type="button" className="btn btn-ghost btn-danger-text push-left" onClick={() => onDelete(note)}>
@@ -1876,6 +2012,232 @@ function DeliveryNoteViewer({ note, canDelete, onClose, onDelete }) {
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Schließen
         </button>
+      </div>
+    </Modal>
+  );
+}
+
+// Wareneingang prüfen: gelieferte Mengen/Preise je Bestellposition erfassen und mit der Bestellung vergleichen
+function DeliveryNoteCheckModal({ note, bestellung, onClose, onSaved }) {
+  const toast = useToast();
+  const linked = Boolean(note.bestellung_id && bestellung);
+  const [items, setItems] = useState(() => {
+    const prev = Array.isArray(note.check_result?.items) ? note.check_result.items : [];
+    const prevMap = new Map(prev.map((it) => [it.item_id, it]));
+    return (bestellung?.items || []).map((it) => {
+      const p = prevMap.get(it.id);
+      return {
+        item_id: it.id,
+        quantity_delivered: p ? String(p.quantity_delivered) : String(it.quantity),
+        price_delivered: p ? String(p.price_delivered) : String(it.unit_price),
+      };
+    });
+  });
+  const [noteText, setNoteText] = useState(note.check_note || '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const rows = useMemo(
+    () =>
+      (bestellung?.items || []).map((it, idx) => {
+        const d = items[idx] || { quantity_delivered: '', price_delivered: '' };
+        const qtyRaw = String(d.quantity_delivered ?? '').trim().replace(',', '.');
+        const priceRaw = String(d.price_delivered ?? '').trim().replace(',', '.');
+        const qty = qtyRaw === '' ? NaN : Number(qtyRaw);
+        const price = priceRaw === '' ? NaN : Number(priceRaw);
+        const qtyValid = Number.isFinite(qty) && qty >= 0;
+        const priceValid = Number.isFinite(price) && price >= 0;
+        const qtyDiff = qtyValid ? Math.round((qty - it.quantity) * 100) / 100 : 0;
+        const priceDiff = priceValid ? Math.round((price - it.unit_price) * 10000) / 10000 : 0;
+        const deviation = qtyValid && priceValid && (Math.abs(qtyDiff) > 0.004 || Math.abs(priceDiff) > 0.00004);
+        return {
+          ...it,
+          item_id: it.id,
+          idx,
+          qtyInput: d.quantity_delivered ?? '',
+          priceInput: d.price_delivered ?? '',
+          qtyValid,
+          priceValid,
+          qtyDiff,
+          priceDiff,
+          qty_diff: qtyDiff,
+          price_diff: priceDiff,
+          deviation,
+        };
+      }),
+    [bestellung, items]
+  );
+  const deviationCount = rows.filter((r) => r.deviation).length;
+  const invalid = rows.some((r) => !r.qtyValid || !r.priceValid);
+
+  function setItemField(idx, field, value) {
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, [field]: value } : it)));
+  }
+
+  async function save(nextStatus) {
+    if (busy) return;
+    if (nextStatus === 'geprueft' && deviationCount > 0) {
+      setError('Es gibt Abweichungen bei Menge oder Preis – bitte als „beanstandet“ speichern.');
+      return;
+    }
+    setError('');
+    setBusy(nextStatus);
+    try {
+      const body = {
+        status: nextStatus,
+        check_note: noteText,
+        ...(linked
+          ? {
+              items: rows.map((r) => ({
+                item_id: r.item_id,
+                quantity_delivered: r.qtyInput,
+                price_delivered: r.priceInput,
+              })),
+            }
+          : {}),
+      };
+      const res = await api(`/delivery-notes/${note.id}/check`, { method: 'PUT', body });
+      toast(
+        nextStatus === 'geprueft'
+          ? 'Lieferschein wurde als geprüft markiert.'
+          : nextStatus === 'beanstandet'
+            ? 'Lieferschein wurde beanstandet.'
+            : 'Prüfung wurde zurückgesetzt.'
+      );
+      onSaved(res.note);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <Modal
+      title="Wareneingang prüfen"
+      subtitle={`${note.title || note.filename}${bestellung ? ` · Bestellung ${bestellung.bestellnummer} (${bestellung.supplier_name})` : ''}`}
+      onClose={busy ? undefined : onClose}
+      size={linked ? 'xl' : 'md'}
+    >
+      <div className="form">
+        {linked ? (
+          <>
+            <p className="field-hint">
+              Gelieferte Mengen und Preise mit der Bestellung vergleichen. Abweichungen werden automatisch markiert; bei
+              Abweichungen bitte „Beanstanden“ wählen („Geprüft“ ist dann gesperrt).
+            </p>
+            <div className="table-wrap">
+              <table className="table dn-check-table">
+                <thead>
+                  <tr>
+                    <th>Pos.</th>
+                    <th>Beschreibung</th>
+                    <th className="num">Bestellt</th>
+                    <th>Geliefert (Menge)</th>
+                    <th>Geliefert (EP €)</th>
+                    <th>Abweichung</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const labels = deviationLabels(r);
+                    return (
+                      <tr key={r.item_id} className={r.deviation ? 'dn-check-row-dev' : ''}>
+                        <td className="nowrap">{r.position_no || '–'}</td>
+                        <td>
+                          <span className="cell-activity">{r.short_text || r.description || '–'}</span>
+                          {r.short_text && r.description && (
+                            <span className="cell-sub cell-block">{r.description}</span>
+                          )}
+                        </td>
+                        <td className="num nowrap">
+                          {fmtNum(r.quantity, 2)} {r.unit || ''}
+                          <span className="cell-sub cell-block">{fmtEuroUnit(r.unit_price)}</span>
+                        </td>
+                        <td>
+                          <input
+                            className="dn-check-input"
+                            type="text"
+                            inputMode="decimal"
+                            value={r.qtyInput}
+                            onChange={(e) => setItemField(r.idx, 'quantity_delivered', e.target.value)}
+                            aria-label={`Gelieferte Menge ${r.position_no || ''}`}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            className="dn-check-input"
+                            type="text"
+                            inputMode="decimal"
+                            value={r.priceInput}
+                            onChange={(e) => setItemField(r.idx, 'price_delivered', e.target.value)}
+                            aria-label={`Gelieferter Preis ${r.position_no || ''}`}
+                          />
+                        </td>
+                        <td>
+                          {!r.qtyValid || !r.priceValid ? (
+                            <span className="badge badge-red">
+                              <span className="badge-dot" />
+                              ungültig
+                            </span>
+                          ) : labels.length > 0 ? (
+                            <span className="badge badge-red">
+                              <span className="badge-dot" />
+                              {labels.join(' · ')}
+                            </span>
+                          ) : (
+                            <span className="badge badge-green">
+                              <span className="badge-dot" />
+                              ok
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <p className="field-hint">
+            {note.bestellung_id
+              ? 'Die verknüpfte Bestellung ist nicht mehr verfügbar – bitte nur den Prüfstatus setzen.'
+              : 'Dieser Lieferschein ist keiner Bestellung zugeordnet. Eine Prüfung ist nur mit Notiz möglich (Zuordnung erfolgt beim Hochladen durch Admin/Bauleiter).'}
+          </p>
+        )}
+        <Field label="Prüfnotiz / Abweichung" hint="optional – z. B. „2 Sack fehlen“, „Preisabweichung bestätigt“">
+          <textarea rows={2} value={noteText} onChange={(e) => setNoteText(e.target.value)} maxLength={2000} />
+        </Field>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={Boolean(busy)}>
+            Abbrechen
+          </button>
+          <div className="spacer" />
+          {note.check_status && note.check_status !== 'offen' && (
+            <button type="button" className="btn btn-ghost" onClick={() => save('offen')} disabled={Boolean(busy)}>
+              Prüfung zurücksetzen
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-danger-text"
+            onClick={() => save('beanstandet')}
+            disabled={Boolean(busy) || invalid}
+          >
+            {busy === 'beanstandet' ? 'Speichert …' : 'Beanstanden'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => save('geprueft')}
+            disabled={Boolean(busy) || invalid || deviationCount > 0}
+          >
+            {busy === 'geprueft' ? 'Speichert …' : 'Geprüft'}
+          </button>
+        </div>
       </div>
     </Modal>
   );
@@ -2727,6 +3089,9 @@ export default function ProjectDetail() {
   const [cockpitPdfError, setCockpitPdfError] = useState('');
   // Direkt in der Zeile editierbare Preise (Material- und Geräteliste, nur Admin/Bauleiter)
   const [priceBusy, setPriceBusy] = useState('');
+  // Bestellungen / Preisvereinbarungen des Projekts + Lieferscheinprüfung (nur Admin/Bauleiter)
+  const [bestellungen, setBestellungen] = useState([]);
+  const [checkNote, setCheckNote] = useState(null);
 
   useEffect(() => {
     if (!canPlan) return undefined;
@@ -2745,6 +3110,19 @@ export default function ProjectDetail() {
       .finally(() => {
         if (alive) setCockpitLoading(false);
       });
+    return () => {
+      alive = false;
+    };
+  }, [id, canPlan, reloadKey]);
+
+  useEffect(() => {
+    if (!canPlan) return undefined;
+    let alive = true;
+    api(`/projects/${id}/bestellungen`)
+      .then((res) => {
+        if (alive) setBestellungen(res.bestellungen || []);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -2828,6 +3206,15 @@ export default function ProjectDetail() {
     }
     return map;
   }, [btDays]);
+
+  const beanstandetCount = useMemo(
+    () => notes.filter((n) => n.kind !== 'stock' && n.check_status === 'beanstandet').length,
+    [notes]
+  );
+  const geprueftCount = useMemo(
+    () => notes.filter((n) => n.kind !== 'stock' && n.check_status === 'geprueft').length,
+    [notes]
+  );
 
   // Zeitvorgabeliste / Bedarfsliste als PDF herunterladen (nur Admin/Bauleiter)
   async function downloadProjectPdf(kind) {
@@ -3054,6 +3441,13 @@ export default function ProjectDetail() {
     } finally {
       setPriceBusy('');
     }
+  }
+
+  // Nach der Lieferscheinprüfung: Lieferscheinliste, offene Detailansicht und Cockpit aktualisieren
+  function handleNoteChecked(updated) {
+    setNotes((list) => list.map((n) => (n.id === updated.id ? updated : n)));
+    setViewer((prev) => (prev && prev.id === updated.id ? updated : prev));
+    reload();
   }
 
   async function confirmDeleteDevice() {
@@ -3623,6 +4017,8 @@ export default function ProjectDetail() {
         summary={
           <>
             {notes.length} {notes.length === 1 ? 'Lieferschein' : 'Lieferscheine'} für dieses Projekt
+            {beanstandetCount > 0 ? ` · ${beanstandetCount} beanstandet` : ''}
+            {geprueftCount > 0 ? ` · ${geprueftCount} geprüft` : ''}
           </>
         }
         actions={
@@ -3690,6 +4086,13 @@ export default function ProjectDetail() {
                     </span>
                   )}
                   {pdf && <span className="cell-sub">PDF · {fmtSize(n.size_bytes)}</span>}
+                  {n.bestellung_nummer && <span className="cell-sub">Bestellung {n.bestellung_nummer}</span>}
+                  {n.kind !== 'stock' && n.check_status && n.check_status !== 'offen' && (
+                    <span className={`badge badge-${CHECK_META[n.check_status]?.tone || 'gray'} dn-tile-check`}>
+                      <span className="badge-dot" />
+                      {CHECK_META[n.check_status]?.label || n.check_status}
+                    </span>
+                  )}
                   <span className="cell-sub">
                     {fmtDateTime(n.created_at)}
                     {n.created_by_name ? ` · ${n.created_by_name}` : ''}
@@ -4193,7 +4596,13 @@ export default function ProjectDetail() {
       )}
 
       {uploadOpen && (
-        <DeliveryNoteUploadModal projectId={project.id} onClose={() => setUploadOpen(false)} onSaved={reload} />
+        <DeliveryNoteUploadModal
+          projectId={project.id}
+          bestellungen={bestellungen}
+          canPlan={canPlan}
+          onClose={() => setUploadOpen(false)}
+          onSaved={reload}
+        />
       )}
 
       {stockModalOpen && (
@@ -4297,6 +4706,8 @@ export default function ProjectDetail() {
           <DeliveryNoteViewer
             note={viewer}
             canDelete={canDeleteNote(viewer)}
+            canPlan={canPlan}
+            onCheck={(n) => setCheckNote(n)}
             onClose={() => setViewer(null)}
             onDelete={(n) => {
               setDeleteError('');
@@ -4305,6 +4716,15 @@ export default function ProjectDetail() {
             }}
           />
         ))}
+
+      {checkNote && (
+        <DeliveryNoteCheckModal
+          note={checkNote}
+          bestellung={bestellungen.find((b) => b.id === checkNote.bestellung_id) || null}
+          onClose={() => setCheckNote(null)}
+          onSaved={handleNoteChecked}
+        />
+      )}
 
       {deleteTarget && (
         <ConfirmDialog

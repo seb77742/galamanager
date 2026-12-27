@@ -13,11 +13,12 @@ import {
   FilterX,
   Settings2,
   CalendarDays,
+  CalendarPlus,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
-import { vacationBalance } from '../lib/vacation.js';
+import { isApprovedAbsence, urlaubDayWeight, vacationBalance } from '../lib/vacation.js';
 import {
   ACTIVITY_SUGGESTIONS,
   ROLE_LABELS,
@@ -111,6 +112,8 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
   const holidaySet = new Set(holidays.filter((h) => h.date >= from && h.date <= end).map((h) => h.date));
   const absenceByDay = new Map();
   for (const a of absences) {
+    // Nur genehmigte Abwesenheiten zählen (offene/abgelehnte Urlaubsanträge nicht)
+    if (!isApprovedAbsence(a)) continue;
     const first = a.date_from > from ? a.date_from : from;
     const last = a.date_to < end ? a.date_to : end;
     if (first > last) continue;
@@ -119,7 +122,9 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
       if (wd === 0 || wd === 6) continue;
       const iso = isoDate(d);
       if (holidaySet.has(iso) || absenceByDay.has(iso)) continue;
-      absenceByDay.set(iso, a.type);
+      // Halbe Urlaubstage zählen 0,5 (Gutschrift entsprechend anteilig)
+      const weight = a.type === 'urlaub' ? urlaubDayWeight(a, iso) : 1;
+      absenceByDay.set(iso, { type: a.type, weight });
     }
   }
 
@@ -132,8 +137,9 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
       stats.holidayDays += 1;
     } else {
       stats.days += 1;
-      if (absenceByDay.get(iso) === 'urlaub') stats.urlaubDays += 1;
-      else if (absenceByDay.get(iso) === 'krank') stats.krankDays += 1;
+      const absence = absenceByDay.get(iso);
+      if (absence?.type === 'urlaub') stats.urlaubDays = round2(stats.urlaubDays + absence.weight);
+      else if (absence?.type === 'krank') stats.krankDays = round2(stats.krankDays + absence.weight);
     }
   }
   return stats;
@@ -386,6 +392,32 @@ function AbsenceBadge({ type }) {
   );
 }
 
+const ABSENCE_STATUS_META = {
+  beantragt: { label: 'Beantragt', tone: 'amber' },
+  genehmigt: { label: 'Genehmigt', tone: 'green' },
+  abgelehnt: { label: 'Abgelehnt', tone: 'red' },
+};
+
+function AbsenceStatusBadge({ status }) {
+  const meta = ABSENCE_STATUS_META[status] || ABSENCE_STATUS_META.genehmigt;
+  return (
+    <span className={`badge badge-${meta.tone}`}>
+      <span className="badge-dot" />
+      {meta.label}
+    </span>
+  );
+}
+
+// Hinweis auf halbe Urlaubstage (erster/letzter Tag)
+function halfDayLabel(a) {
+  if (!a || a.type !== 'urlaub') return '';
+  if (a.date_from === a.date_to) return a.half_day_start || a.half_day_end ? ' · halber Tag' : '';
+  const parts = [];
+  if (a.half_day_start) parts.push('erster Tag halb');
+  if (a.half_day_end) parts.push('letzter Tag halb');
+  return parts.length ? ` · ${parts.join(', ')}` : '';
+}
+
 function AbsencesModal({ users, year, onClose, onChanged }) {
   const toast = useToast();
   const from = `${year}-01-01`;
@@ -406,10 +438,14 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
     type: 'urlaub',
     date_from: '',
     date_to: '',
+    half_day_start: false,
+    half_day_end: false,
     note: '',
   }));
   const [absError, setAbsError] = useState('');
   const [absBusy, setAbsBusy] = useState(false);
+  const [decisionNotes, setDecisionNotes] = useState({});
+  const [decisionBusy, setDecisionBusy] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -490,6 +526,10 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
       setAbsError('Das Bis-Datum darf nicht vor dem Von-Datum liegen.');
       return;
     }
+    if (absForm.type === 'urlaub' && dateTo === absForm.date_from && absForm.half_day_start && absForm.half_day_end) {
+      setAbsError('Bei einem einzelnen Tag kann nur ein halber Tag gewählt werden.');
+      return;
+    }
     setAbsBusy(true);
     try {
       await api('/absences', {
@@ -499,17 +539,54 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
           type: absForm.type,
           date_from: absForm.date_from,
           date_to: dateTo,
+          half_day_start: absForm.type === 'urlaub' && absForm.half_day_start,
+          half_day_end: absForm.type === 'urlaub' && absForm.half_day_end,
           note: absForm.note,
         },
       });
       toast('Abwesenheit wurde erfasst.');
-      setAbsForm((f) => ({ ...f, date_from: '', date_to: '', note: '' }));
+      setAbsForm((f) => ({
+        ...f,
+        date_from: '',
+        date_to: '',
+        half_day_start: false,
+        half_day_end: false,
+        note: '',
+      }));
       reload();
       onChanged();
     } catch (err) {
       setAbsError(err.message);
     } finally {
       setAbsBusy(false);
+    }
+  }
+
+  async function decideAbsence(absence, decision) {
+    setAbsError('');
+    const note = String(decisionNotes[absence.id] || '').trim();
+    if (decision === 'abgelehnt' && !note) {
+      setAbsError('Bitte bei einer Ablehnung eine Begründung angeben.');
+      return;
+    }
+    setDecisionBusy(absence.id);
+    try {
+      await api(`/absences/${absence.id}/decision`, {
+        method: 'POST',
+        body: { decision, decision_note: note },
+      });
+      toast(
+        decision === 'genehmigt'
+          ? `Urlaubsantrag von ${absence.user_name} wurde genehmigt.`
+          : `Urlaubsantrag von ${absence.user_name} wurde abgelehnt.`
+      );
+      setDecisionNotes((m) => ({ ...m, [absence.id]: '' }));
+      reload();
+      onChanged();
+    } catch (err) {
+      setAbsError(err.message);
+    } finally {
+      setDecisionBusy(null);
     }
   }
 
@@ -525,10 +602,12 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
     }
   }
 
+  const pendingAbsences = data.absences.filter((a) => a.status === 'beantragt');
+
   return (
     <Modal
       title={`Feiertage & Abwesenheiten ${year}`}
-      subtitle="Feiertage mindern das Soll · Urlaub und Krankheit werden den erfassten Stunden gutgeschrieben"
+      subtitle="Offene Urlaubsanträge prüfen · Feiertage mindern das Soll · Urlaub und Krankheit werden den erfassten Stunden gutgeschrieben"
       onClose={onClose}
       size="lg"
     >
@@ -537,6 +616,57 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
       ) : (
         <div className="form">
           {error && <div className="alert alert-error">{error}</div>}
+
+          <section className="absence-section">
+            <h4 className="form-section-title">
+              Offene Urlaubsanträge{pendingAbsences.length > 0 ? ` (${pendingAbsences.length})` : ''}
+            </h4>
+            {pendingAbsences.length === 0 ? (
+              <p className="muted absence-empty">Keine offenen Urlaubsanträge.</p>
+            ) : (
+              <ul className="absence-list absence-requests">
+                {pendingAbsences.map((a) => (
+                  <li key={a.id} className="absence-request-item">
+                    <div className="absence-item-main absence-request-main">
+                      <Avatar name={a.user_name} color={a.user_color} size={26} />
+                      <strong>{a.user_name}</strong>
+                      <AbsenceBadge type={a.type} />
+                      <span>
+                        {fmtDate(a.date_from)}
+                        {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
+                        {halfDayLabel(a)}
+                      </span>
+                      {a.note && <span className="cell-sub">· {a.note}</span>}
+                    </div>
+                    <div className="absence-decision">
+                      <input
+                        value={decisionNotes[a.id] || ''}
+                        onChange={(e) => setDecisionNotes((m) => ({ ...m, [a.id]: e.target.value }))}
+                        placeholder="Begründung (bei Ablehnung Pflicht)"
+                        aria-label={`Begründung für Urlaubsantrag von ${a.user_name}`}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={decisionBusy === a.id}
+                        onClick={() => decideAbsence(a, 'genehmigt')}
+                      >
+                        <Check size={14} /> Genehmigen
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost btn-danger-text"
+                        disabled={decisionBusy === a.id}
+                        onClick={() => decideAbsence(a, 'abgelehnt')}
+                      >
+                        <X size={14} /> Ablehnen
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <section className="absence-section">
             <h4 className="form-section-title">Urlaub &amp; Krankheit</h4>
@@ -567,6 +697,26 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
                   onChange={(e) => setAbsForm((f) => ({ ...f, date_to: e.target.value }))}
                 />
               </Field>
+              {absForm.type === 'urlaub' && (
+                <div className="absence-half">
+                  <label className="absence-check">
+                    <input
+                      type="checkbox"
+                      checked={absForm.half_day_start}
+                      onChange={(e) => setAbsForm((f) => ({ ...f, half_day_start: e.target.checked }))}
+                    />
+                    Erster Tag halb
+                  </label>
+                  <label className="absence-check">
+                    <input
+                      type="checkbox"
+                      checked={absForm.half_day_end}
+                      onChange={(e) => setAbsForm((f) => ({ ...f, half_day_end: e.target.checked }))}
+                    />
+                    Letzter Tag halb
+                  </label>
+                </div>
+              )}
               <Field label="Notiz" className="absence-note">
                 <input value={absForm.note} onChange={(e) => setAbsForm((f) => ({ ...f, note: e.target.value }))} placeholder="optional" />
               </Field>
@@ -585,11 +735,18 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
                       <Avatar name={a.user_name} color={a.user_color} size={26} />
                       <strong>{a.user_name}</strong>
                       <AbsenceBadge type={a.type} />
+                      <AbsenceStatusBadge status={a.status} />
                       <span>
                         {fmtDate(a.date_from)}
                         {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
+                        {halfDayLabel(a)}
                       </span>
                       {a.note && <span className="cell-sub">· {a.note}</span>}
+                      {a.decision_note && (
+                        <span className="cell-sub absence-decision-note">
+                          · Begründung: {a.decision_note}
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -650,6 +807,207 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
           </section>
         </div>
       )}
+    </Modal>
+  );
+}
+
+// Urlaubsantrag für Mitarbeiter: Antrag stellen, offene Anträge zurückziehen, eigene Anträge/Status sehen.
+function VacationRequestModal({ user, absences = [], holidays = [], onClose, onChanged }) {
+  const toast = useToast();
+  const today = todayISO();
+  const year = Number(today.slice(0, 4));
+  const entitlement = Number(user.vacation_days) || 30;
+  const balance = vacationBalance(holidays, absences, entitlement, year, {
+    today,
+    entryDate: user.entry_date || null,
+    exitDate: user.exit_date || null,
+  });
+  const [form, setForm] = useState({
+    date_from: '',
+    date_to: '',
+    half_day_start: false,
+    half_day_end: false,
+    note: '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [withdrawBusy, setWithdrawBusy] = useState(null);
+
+  const requests = [...(absences || [])]
+    .filter(
+      (a) =>
+        a.status === 'beantragt' ||
+        [year, year + 1].includes(Number(String(a.date_from).slice(0, 4))) ||
+        [year, year + 1].includes(Number(String(a.date_to).slice(0, 4)))
+    )
+    .sort((a, b) => {
+      const pa = a.status === 'beantragt' ? 0 : 1;
+      const pb = b.status === 'beantragt' ? 0 : 1;
+      return pa - pb || (a.date_from < b.date_from ? 1 : -1);
+    });
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!form.date_from) return setError('Bitte ein Von-Datum angeben.');
+    const dateTo = form.date_to || form.date_from;
+    if (dateTo < form.date_from) return setError('Das Bis-Datum darf nicht vor dem Von-Datum liegen.');
+    if (dateTo === form.date_from && form.half_day_start && form.half_day_end) {
+      setError('Bei einem einzelnen Tag kann nur ein halber Tag gewählt werden.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/absences', {
+        method: 'POST',
+        body: {
+          type: 'urlaub',
+          date_from: form.date_from,
+          date_to: dateTo,
+          half_day_start: form.half_day_start,
+          half_day_end: form.half_day_end,
+          note: form.note,
+        },
+      });
+      toast('Urlaubsantrag wurde gestellt.');
+      setForm({ date_from: '', date_to: '', half_day_start: false, half_day_end: false, note: '' });
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdraw(a) {
+    setError('');
+    setWithdrawBusy(a.id);
+    try {
+      await api(`/absences/${a.id}`, { method: 'DELETE' });
+      toast('Urlaubsantrag wurde zurückgezogen.');
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setWithdrawBusy(null);
+    }
+  }
+
+  return (
+    <Modal
+      title="Urlaubsantrag"
+      subtitle="Urlaub beantragen – die Bauleitung genehmigt oder lehnt den Antrag ab"
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      <div className="form">
+        {balance && (
+          <div className="vacation-balance">
+            <div className="vacation-balance-item">
+              <span>Resturlaub {year}</span>
+              <strong>{fmtNum(balance.remaining, 2)} Tage</strong>
+            </div>
+            <div className="vacation-balance-item">
+              <span>Anspruch {year}</span>
+              <strong>{fmtNum(balance.entitlement + (balance.carryIn || 0), 2)} Tage</strong>
+              <small>inkl. Übertrag {fmtNum(balance.carryIn || 0, 2)}</small>
+            </div>
+            <div className="vacation-balance-item">
+              <span>Genehmigt genommen</span>
+              <strong>{fmtNum(balance.taken, 2)} Tage</strong>
+            </div>
+          </div>
+        )}
+
+        <section className="absence-section">
+          <h4 className="form-section-title">Neuer Urlaubsantrag</h4>
+          <form onSubmit={submit} className="absence-add">
+            <Field label="Von">
+              <input
+                type="date"
+                value={form.date_from}
+                onChange={(e) => setForm((f) => ({ ...f, date_from: e.target.value }))}
+              />
+            </Field>
+            <Field label="Bis" hint="leer = nur ein Tag">
+              <input
+                type="date"
+                value={form.date_to}
+                min={form.date_from || undefined}
+                onChange={(e) => setForm((f) => ({ ...f, date_to: e.target.value }))}
+              />
+            </Field>
+            <div className="absence-half">
+              <label className="absence-check">
+                <input
+                  type="checkbox"
+                  checked={form.half_day_start}
+                  onChange={(e) => setForm((f) => ({ ...f, half_day_start: e.target.checked }))}
+                />
+                Erster Tag halb
+              </label>
+              <label className="absence-check">
+                <input
+                  type="checkbox"
+                  checked={form.half_day_end}
+                  onChange={(e) => setForm((f) => ({ ...f, half_day_end: e.target.checked }))}
+                />
+                Letzter Tag halb
+              </label>
+            </div>
+            <Field label="Notiz" className="absence-note">
+              <input
+                value={form.note}
+                onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+                placeholder="optional, z. B. Familienurlaub"
+              />
+            </Field>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Wird gesendet …' : 'Antrag stellen'}
+            </button>
+          </form>
+          <p className="field-hint">
+            Halbe Tage zählen 0,5 Urlaubstage. Offene Anträge können hier zurückgezogen werden; erst mit der Genehmigung
+            zählt der Urlaub zum Resturlaub.
+          </p>
+          {error && <div className="alert alert-error">{error}</div>}
+        </section>
+
+        <section className="absence-section">
+          <h4 className="form-section-title">Meine Anträge &amp; Abwesenheiten {year}/{year + 1}</h4>
+          {requests.length === 0 ? (
+            <p className="muted absence-empty">Noch keine Urlaubsanträge oder Abwesenheiten erfasst.</p>
+          ) : (
+            <ul className="absence-list">
+              {requests.map((a) => (
+                <li key={a.id}>
+                  <span className="absence-item-main">
+                    <AbsenceBadge type={a.type} />
+                    <AbsenceStatusBadge status={a.status} />
+                    <span>
+                      {fmtDate(a.date_from)}
+                      {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
+                      {halfDayLabel(a)}
+                    </span>
+                    {a.note && <span className="cell-sub">· {a.note}</span>}
+                    {a.decision_note && <span className="cell-sub absence-decision-note">· Begründung: {a.decision_note}</span>}
+                  </span>
+                  {a.status === 'beantragt' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost btn-danger-text"
+                      disabled={withdrawBusy === a.id}
+                      onClick={() => withdraw(a)}
+                    >
+                      {withdrawBusy === a.id ? 'Wird zurückgezogen …' : 'Zurückziehen'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </Modal>
   );
 }
@@ -893,6 +1251,7 @@ export default function TimeTracking() {
   const [reloadKey, setReloadKey] = useState(0);
   const [sollModal, setSollModal] = useState(false);
   const [absenceModal, setAbsenceModal] = useState(false);
+  const [vacationModal, setVacationModal] = useState(false);
   const [breakdownUserId, setBreakdownUserId] = useState('');
   const [filters, setFilters] = useState(() => ({
     user_id: '',
@@ -904,12 +1263,12 @@ export default function TimeTracking() {
   const currentFrom = periodRange(view, parseISO(todayISO())).from;
   const isCurrentPeriod = from === currentFrom;
 
-  // Abwesenheiten und Feiertage zusätzlich für das ganze Kalenderjahr der Ansicht laden
-  // (für die Urlaubsübersicht sowie Wochen über den Jahreswechsel); die drei Vorjahre werden für den
-  // Urlaubsübertrag benötigt.
+  // Abwesenheiten und Feiertage zusätzlich für das ganze Kalenderjahr der Ansicht und das Folgejahr laden
+  // (für die Urlaubsübersicht, offene Urlaubsanträge sowie Wochen über den Jahreswechsel); die drei Vorjahre
+  // werden für den Urlaubsübertrag benötigt.
   const anchorYear = anchor.getFullYear();
   const absFrom = `${anchorYear - 3}-01-01` < from ? `${anchorYear - 3}-01-01` : from;
-  const absTo = `${anchorYear}-12-31` > to ? `${anchorYear}-12-31` : to;
+  const absTo = `${anchorYear + 1}-12-31` > to ? `${anchorYear + 1}-12-31` : to;
 
   useEffect(() => {
     let alive = true;
@@ -1040,6 +1399,8 @@ export default function TimeTracking() {
 
   // Stunden aus Urlaub/Krankheit (Gutschrift) über alle angezeigten Mitarbeiter
   const absenceCredit = useMemo(() => round2(balances.reduce((sum, b) => sum + b.credit, 0)), [balances]);
+  // Offene Urlaubsanträge (Mitarbeiter: eigene; Admin/Bauleiter: alle)
+  const pendingAbsencesCount = absences.filter((a) => a.status === 'beantragt').length;
 
   const breakdownPerson =
     vacationPeople.find((u) => u.id === (isApprover ? Number(breakdownUserId) || vacationPeople[0]?.id : user.id)) ||
@@ -1205,9 +1566,15 @@ export default function TimeTracking() {
           )}
         </div>
         <div className="spacer" />
-        {isApprover && (
+        {isApprover ? (
           <button type="button" className="btn btn-ghost" onClick={() => setAbsenceModal(true)}>
             <CalendarDays size={16} /> Abwesenheiten
+            {pendingAbsencesCount > 0 ? ` (${pendingAbsencesCount} offen)` : ''}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-ghost" onClick={() => setVacationModal(true)}>
+            <CalendarPlus size={16} /> Urlaubsantrag
+            {pendingAbsencesCount > 0 ? ` (${pendingAbsencesCount} offen)` : ''}
           </button>
         )}
         {isApprover && (
@@ -1219,6 +1586,20 @@ export default function TimeTracking() {
           <Plus size={17} /> Zeit erfassen
         </button>
       </div>
+
+      {isApprover && pendingAbsencesCount > 0 && (
+        <div className="alert alert-warn alert-row">
+          <span>
+            <strong>
+              {pendingAbsencesCount} offene {pendingAbsencesCount === 1 ? 'Urlaubsantrag' : 'Urlaubsanträge'}
+            </strong>{' '}
+            {pendingAbsencesCount === 1 ? 'wartet' : 'warten'} auf Genehmigung.
+          </span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAbsenceModal(true)}>
+            Anträge prüfen
+          </button>
+        </div>
+      )}
 
       <div className="summary-grid">
         <div className="summary-card tone-green">
@@ -1715,6 +2096,16 @@ export default function TimeTracking() {
           users={users}
           year={anchor.getFullYear()}
           onClose={() => setAbsenceModal(false)}
+          onChanged={reload}
+        />
+      )}
+
+      {vacationModal && !isApprover && (
+        <VacationRequestModal
+          user={user}
+          absences={absences.filter((a) => a.user_id === user.id)}
+          holidays={holidays}
+          onClose={() => setVacationModal(false)}
           onChanged={reload}
         />
       )}

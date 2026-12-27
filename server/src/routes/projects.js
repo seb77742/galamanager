@@ -7,6 +7,7 @@ import { sendRapportPdf } from '../rapportPdf.js';
 import { sendBautagebuchPdf } from '../bautagebuchPdf.js';
 import { buildProjectCockpit, buildZeitvorgabeData, buildBedarfslisteData } from '../baustelle.js';
 import { sendZeitvorgabePdf, sendBedarfslistePdf } from '../baustellePdf.js';
+import { listBestellungenForProject, fetchBestellungDetail } from '../bestellungen.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -106,6 +107,22 @@ router.get('/:id/bedarfsliste-pdf', requireRole('admin', 'bauleiter'), async (re
     ...data,
     generatedBy: userRow?.name || '',
   });
+});
+
+// Bestellungen / Preisvereinbarungen des Projekts (aus Preisanfragen der verknüpften Vorkalkulationen) inkl. Positionen
+// Nur für Admin/Bauleiter (enthalten Preise)
+router.get('/:id/bestellungen', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const p = await pool.query('SELECT id FROM projects WHERE id = $1', [id]);
+  if (!p.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const list = await listBestellungenForProject(id);
+  const bestellungen = [];
+  for (const b of list) {
+    const detail = await fetchBestellungDetail(b.id);
+    if (detail) bestellungen.push(detail);
+  }
+  res.json({ bestellungen });
 });
 
 // Rapportarbeiten als PDF - je Tag ein eigener Tagesrapport (eigene Seite):

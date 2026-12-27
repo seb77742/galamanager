@@ -838,6 +838,74 @@ CREATE INDEX IF NOT EXISTS idx_jp_mitarbeiter_plan ON jahresplanung_mitarbeiter(
 CREATE INDEX IF NOT EXISTS idx_jp_geraete_plan ON jahresplanung_geraete(plan_id);
 CREATE INDEX IF NOT EXISTS idx_jp_einzelkosten_plan ON jahresplanung_einzelkosten(plan_id);
 CREATE INDEX IF NOT EXISTS idx_jp_gemeinkosten_plan ON jahresplanung_gemeinkosten(plan_id);
+
+-- ---------- Lager: Mindest-/Höchstbestand ----------
+ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS min_stock NUMERIC(10,2);
+ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS max_stock NUMERIC(10,2);
+ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_min_stock_check;
+ALTER TABLE stock_items ADD CONSTRAINT stock_items_min_stock_check CHECK (min_stock IS NULL OR min_stock >= 0);
+ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_max_stock_check;
+ALTER TABLE stock_items ADD CONSTRAINT stock_items_max_stock_check CHECK (max_stock IS NULL OR max_stock >= 0);
+ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_min_max_check;
+ALTER TABLE stock_items ADD CONSTRAINT stock_items_min_max_check CHECK (min_stock IS NULL OR max_stock IS NULL OR min_stock <= max_stock);
+
+-- ---------- Bestellungen / Preisvereinbarungen (aus Preisanfragen) ----------
+CREATE TABLE IF NOT EXISTS kalkulation_bestellungen (
+  id SERIAL PRIMARY KEY,
+  bestellnummer TEXT NOT NULL UNIQUE,
+  kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  preisanfrage_id INTEGER REFERENCES kalkulation_preisanfragen(id) ON DELETE SET NULL,
+  supplier_id INTEGER REFERENCES kalkulation_preisanfrage_suppliers(id) ON DELETE SET NULL,
+  address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL,
+  supplier_name TEXT NOT NULL,
+  supplier_contact TEXT,
+  supplier_email TEXT,
+  supplier_street TEXT,
+  supplier_zip TEXT,
+  supplier_city TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'bestellt' CHECK (status IN ('bestellt', 'storniert')),
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_bestellungen_kalk ON kalkulation_bestellungen(kalkulation_id);
+CREATE INDEX IF NOT EXISTS idx_kalk_bestellungen_pf ON kalkulation_bestellungen(preisanfrage_id);
+CREATE TABLE IF NOT EXISTS kalkulation_bestellung_items (
+  id SERIAL PRIMARY KEY,
+  bestellung_id INTEGER NOT NULL REFERENCES kalkulation_bestellungen(id) ON DELETE CASCADE,
+  preisanfrage_position_id INTEGER REFERENCES kalkulation_preisanfrage_positions(id) ON DELETE SET NULL,
+  position_no TEXT,
+  short_text TEXT,
+  description TEXT,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  unit_price NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_bestellung_items_best ON kalkulation_bestellung_items(bestellung_id);
+
+-- ---------- Lieferscheinprüfung (Wareneingang) + Verknüpfung mit Bestellung ----------
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS bestellung_id INTEGER REFERENCES kalkulation_bestellungen(id) ON DELETE SET NULL;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS check_status TEXT NOT NULL DEFAULT 'offen';
+ALTER TABLE delivery_notes DROP CONSTRAINT IF EXISTS delivery_notes_check_status_check;
+ALTER TABLE delivery_notes ADD CONSTRAINT delivery_notes_check_status_check CHECK (check_status IN ('offen', 'geprueft', 'beanstandet'));
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS check_note TEXT;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS check_result JSONB;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS checked_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_delivery_notes_bestellung ON delivery_notes(bestellung_id);
+
+-- ---------- Urlaubsanträge, Genehmigung, halbe Tage ----------
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'genehmigt';
+ALTER TABLE absences DROP CONSTRAINT IF EXISTS absences_status_check;
+ALTER TABLE absences ADD CONSTRAINT absences_status_check CHECK (status IN ('beantragt', 'genehmigt', 'abgelehnt'));
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS decision_note TEXT;
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS half_day_start BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE absences ADD COLUMN IF NOT EXISTS half_day_end BOOLEAN NOT NULL DEFAULT FALSE;
 `;
 
 const COLORS = {

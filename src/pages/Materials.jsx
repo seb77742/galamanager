@@ -11,6 +11,7 @@ import {
   FileText,
   Upload,
   Camera,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -285,6 +286,8 @@ function StockItemFormModal({ item, onClose, onSaved }) {
     stock: item ? String(item.stock) : '',
     unit: item?.unit || 'Stück',
     price: item?.price !== null && item?.price !== undefined ? String(item.price) : '',
+    min_stock: item?.min_stock !== null && item?.min_stock !== undefined ? String(item.min_stock) : '',
+    max_stock: item?.max_stock !== null && item?.max_stock !== undefined ? String(item.max_stock) : '',
     note: item?.note || '',
   }));
   const [error, setError] = useState('');
@@ -306,9 +309,30 @@ function StockItemFormModal({ item, onClose, onSaved }) {
         return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
       }
     }
+    const parseLimit = (value, label) => {
+      if (String(value).trim() === '') return { ok: true, value: null };
+      const n = Number(String(value).trim().replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0) return { ok: false, error: `Bitte einen ${label} von 0 oder größer angeben.` };
+      return { ok: true, value: n };
+    };
+    const minParsed = parseLimit(form.min_stock, 'Mindestbestand');
+    if (!minParsed.ok) return setError(minParsed.error);
+    const maxParsed = parseLimit(form.max_stock, 'Höchstbestand');
+    if (!maxParsed.ok) return setError(maxParsed.error);
+    if (minParsed.value !== null && maxParsed.value !== null && minParsed.value > maxParsed.value) {
+      return setError('Der Mindestbestand darf nicht größer als der Höchstbestand sein.');
+    }
     setBusy(true);
     try {
-      const body = { name: form.name, stock, unit: form.unit.trim(), price, note: form.note };
+      const body = {
+        name: form.name,
+        stock,
+        unit: form.unit.trim(),
+        price,
+        min_stock: minParsed.value,
+        max_stock: maxParsed.value,
+        note: form.note,
+      };
       if (isEdit) {
         await api(`/stock-items/${item.id}`, { method: 'PUT', body });
         toast('Lagermaterial wurde aktualisiert.');
@@ -349,9 +373,31 @@ function StockItemFormModal({ item, onClose, onSaved }) {
             </datalist>
           </Field>
         </div>
+        <div className="form-grid form-grid-2">
+          <Field label="Mindestbestand" hint="optional – Warnung bei Unterschreitung">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.min_stock}
+              onChange={set('min_stock')}
+              placeholder="z. B. 20"
+            />
+          </Field>
+          <Field label="Höchstbestand" hint="optional – Warnung bei Überschreitung">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.max_stock}
+              onChange={set('max_stock')}
+              placeholder="z. B. 200"
+            />
+          </Field>
+        </div>
         <Field
           label="Preis (netto je Einheit)"
-          hint="optional – nur für Admin/Bauleiter sichtbar; Lagermaterial mit Preis wird in den Kalkulations-Stammdaten angeboten"
+          hint="optional - nur für Admin/Bauleiter sichtbar; Lagermaterial mit Preis wird in den Kalkulations-Stammdaten angeboten"
         >
           <input
             type="number"
@@ -452,6 +498,20 @@ export default function Materials() {
     if (!q) return stockItems;
     return stockItems.filter((s) => [s.name, s.note, s.unit].some((v) => (v || '').toLowerCase().includes(q)));
   }, [stockItems, stockSearch]);
+
+  // Artikel unter Mindestbestand bzw. über Höchstbestand (Warnung im Lagermaterial)
+  const stockWarnings = useMemo(
+    () =>
+      stockItems
+        .map((s) => {
+          const stock = Number(s.stock) || 0;
+          const belowMin = s.min_stock !== null && s.min_stock !== undefined && stock < Number(s.min_stock);
+          const aboveMax = s.max_stock !== null && s.max_stock !== undefined && stock > Number(s.max_stock);
+          return { ...s, belowMin, aboveMax };
+        })
+        .filter((s) => s.belowMin || s.aboveMax),
+    [stockItems]
+  );
 
   const hasFilter = Boolean(search.trim() || projectFilter || originFilter);
 
@@ -722,6 +782,25 @@ export default function Materials() {
             </p>
           </div>
         </div>
+        {stockWarnings.length > 0 && (
+          <div className="alert alert-warn stock-warn-banner">
+            <AlertTriangle size={17} />
+            <span>
+              <strong>
+                {stockWarnings.length} {stockWarnings.length === 1 ? 'Artikel' : 'Artikel'} außerhalb des Bestellrahmens:
+              </strong>{' '}
+              {stockWarnings
+                .map((s) =>
+                  `${s.name} (${
+                    s.belowMin
+                      ? `unter Mindestbestand ${fmtNum(s.min_stock, 2)}`
+                      : `über Höchstbestand ${fmtNum(s.max_stock, 2)}`
+                  })`
+                )
+                .join(' · ')}
+            </span>
+          </div>
+        )}
         {filteredStock.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -759,13 +838,34 @@ export default function Materials() {
                 </tr>
               </thead>
               <tbody>
-                {filteredStock.map((s) => (
+                {filteredStock.map((s) => {
+                  const stock = Number(s.stock) || 0;
+                  const belowMin = s.min_stock !== null && s.min_stock !== undefined && stock < Number(s.min_stock);
+                  const aboveMax = s.max_stock !== null && s.max_stock !== undefined && stock > Number(s.max_stock);
+                  return (
                   <tr key={s.id}>
                     <td>
                       <span className="cell-activity">{s.name}</span>
+                      {(s.min_stock !== null && s.min_stock !== undefined) ||
+                      (s.max_stock !== null && s.max_stock !== undefined) ? (
+                        <span className="cell-sub cell-block">
+                          Rahmen: {s.min_stock !== null && s.min_stock !== undefined ? `Min. ${fmtNum(s.min_stock, 2)}` : '–'} ·{' '}
+                          {s.max_stock !== null && s.max_stock !== undefined ? `Max. ${fmtNum(s.max_stock, 2)}` : '–'}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="num nowrap">
                       <strong>{fmtNum(s.stock, 2)}</strong>
+                      {belowMin && (
+                        <span className="stock-warn-note is-min" title={`Bestand unter Mindestbestand (${fmtNum(s.min_stock, 2)})`}>
+                          <AlertTriangle size={11} /> unter Min. ({fmtNum(s.min_stock, 2)})
+                        </span>
+                      )}
+                      {aboveMax && (
+                        <span className="stock-warn-note is-max" title={`Bestand über Höchstbestand (${fmtNum(s.max_stock, 2)})`}>
+                          <AlertTriangle size={11} /> über Max. ({fmtNum(s.max_stock, 2)})
+                        </span>
+                      )}
                     </td>
                     <td>{s.unit}</td>
                     {canPlan && (
@@ -804,7 +904,8 @@ export default function Materials() {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

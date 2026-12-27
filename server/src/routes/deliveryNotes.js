@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import { sendDeliveryNotePdf } from '../deliveryNotePdf.js';
 import { decodeDeliveryNoteFileBase64 } from '../imageUtils.js';
+import { fetchBestellungDetail } from '../bestellungen.js';
 
 const router = Router();
 
@@ -13,6 +14,8 @@ const NOTE_SELECT = `
   SELECT n.id, n.project_id, n.title, n.recipient, n.note, n.filename, n.mime_type, n.size_bytes, n.created_by,
          u.name AS created_by_name, n.created_at,
          CASE WHEN n.data IS NULL THEN 'stock' ELSE 'image' END AS kind,
+         n.bestellung_id, b.bestellnummer AS bestellung_nummer,
+         n.check_status, n.check_note, n.checked_by, n.checked_at, n.check_result, cu.name AS checked_by_name,
          COALESCE((
            SELECT json_agg(json_build_object(
                     'id', i.id, 'stock_item_id', i.stock_item_id, 'name', i.name,
@@ -21,14 +24,30 @@ const NOTE_SELECT = `
          ), '[]'::json) AS items
     FROM delivery_notes n
     LEFT JOIN users u ON u.id = n.created_by
+    LEFT JOIN kalkulation_bestellungen b ON b.id = n.bestellung_id
+    LEFT JOIN users cu ON cu.id = n.checked_by
 `;
+
+// Mitarbeiter sehen keine Bestelldaten/Preise aus der Lieferscheinprüfung.
+function noteSelectFor(user) {
+  if (user && user.role === 'mitarbeiter') {
+    return NOTE_SELECT.replace('n.bestellung_id, b.bestellnummer AS bestellung_nummer,', 'NULL::int AS bestellung_id, NULL::text AS bestellung_nummer,')
+      .replace('n.check_result,', 'NULL::jsonb AS check_result,');
+  }
+  return NOTE_SELECT;
+}
+
+async function fetchNoteWithDb(id, user) {
+  const { rows } = await pool.query(`${noteSelectFor(user)} WHERE n.id = $1`, [id]);
+  return rows[0] || null;
+}
 
 // Lieferscheinliste eines Projekts (ohne Bilddaten)
 router.get('/', async (req, res) => {
   const projectId = Number(req.query.project_id);
   if (!projectId) throw new HttpError(400, 'Bitte project_id angeben.');
   const { rows } = await pool.query(
-    `${NOTE_SELECT} WHERE n.project_id = $1 ORDER BY n.created_at DESC, n.id DESC`,
+    `${noteSelectFor(req.user)} WHERE n.project_id = $1 ORDER BY n.created_at DESC, n.id DESC`,
     [projectId]
   );
   res.json({ notes: rows });
@@ -92,13 +111,126 @@ router.post('/', async (req, res) => {
   const note = clean(body.note);
   const filename = (clean(body.filename) || (mime === 'application/pdf' ? 'lieferschein.pdf' : 'lieferschein')).slice(0, 200);
 
+  // Optionale Verknüpfung mit einer Bestellung / Preisvereinbarung des Projekts (nur Admin/Bauleiter)
+  let bestellungId = null;
+  if (body.bestellung_id !== undefined && body.bestellung_id !== null && String(body.bestellung_id).trim() !== '') {
+    if (req.user.role === 'mitarbeiter') {
+      throw new HttpError(403, 'Nur Admin/Bauleiter können einen Lieferschein einer Bestellung zuordnen.');
+    }
+    bestellungId = Number(body.bestellung_id);
+    if (!Number.isInteger(bestellungId) || bestellungId <= 0) {
+      throw new HttpError(400, 'Die ausgewählte Bestellung ist ungültig.');
+    }
+    const linked = await pool.query(
+      `SELECT b.id FROM kalkulation_bestellungen b
+         JOIN kalkulationen k ON k.id = b.kalkulation_id
+        WHERE b.id = $1 AND k.project_id = $2`,
+      [bestellungId, projectId]
+    );
+    if (!linked.rows[0]) throw new HttpError(400, 'Die Bestellung gehört nicht zu diesem Projekt.');
+  }
+
   const { rows } = await pool.query(
-    `INSERT INTO delivery_notes (project_id, title, note, filename, mime_type, size_bytes, data, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [projectId, title, note, filename, mime, buf.length, buf, req.user.id]
+    `INSERT INTO delivery_notes (project_id, title, note, filename, mime_type, size_bytes, data, created_by, bestellung_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [projectId, title, note, filename, mime, buf.length, buf, req.user.id, bestellungId]
   );
-  const created = await pool.query(`${NOTE_SELECT} WHERE n.id = $1`, [rows[0].id]);
-  res.status(201).json({ note: created.rows[0] });
+  const created = await fetchNoteWithDb(rows[0].id, req.user);
+  res.status(201).json({ note: created });
+});
+
+// Wareneingang prüfen: Lieferschein mit der verknüpften Bestellung vergleichen (Menge/Preis) und als
+// geprüft oder beanstandet kennzeichnen. status 'offen' setzt die Prüfung zurück (nur Admin/Bauleiter).
+router.put('/:id/check', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const note = (
+    await pool.query('SELECT id, project_id, bestellung_id, data IS NULL AS is_stock FROM delivery_notes WHERE id = $1', [
+      id,
+    ])
+  ).rows[0];
+  if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
+  if (note.is_stock) {
+    throw new HttpError(400, 'Aus Lagermaterial erstellte Lieferscheine werden nicht geprüft.');
+  }
+
+  const b = req.body || {};
+  const status = clean(b.status);
+  if (!['offen', 'geprueft', 'beanstandet'].includes(status)) {
+    throw new HttpError(400, 'Bitte einen gültigen Prüfstatus wählen (offen, geprueft oder beanstandet).');
+  }
+  if (status === 'offen') {
+    await pool.query(
+      `UPDATE delivery_notes
+          SET check_status = 'offen', check_note = NULL, check_result = NULL, checked_by = NULL, checked_at = NULL
+        WHERE id = $1`,
+      [id]
+    );
+    return res.json({ note: await fetchNoteWithDb(id, req.user) });
+  }
+
+  const checkNote = clean(b.check_note);
+  if (checkNote && checkNote.length > 2000) throw new HttpError(400, 'Die Prüfnotiz ist zu lang.');
+
+  let result = null;
+  if (note.bestellung_id) {
+    const detail = await fetchBestellungDetail(note.bestellung_id);
+    if (!detail) throw new HttpError(409, 'Die verknüpfte Bestellung existiert nicht mehr.');
+    const rawItems = Array.isArray(b.items) ? b.items : [];
+    const byId = new Map(detail.items.map((it) => [it.id, it]));
+    const delivered = new Map();
+    for (const raw of rawItems) {
+      const itemId = Number(raw?.item_id);
+      const ordered = byId.get(itemId);
+      if (!ordered) throw new HttpError(400, 'Position gehört nicht zur verknüpften Bestellung.');
+      let qty = ordered.quantity;
+      if (raw.quantity_delivered !== undefined && raw.quantity_delivered !== null && String(raw.quantity_delivered).trim() !== '') {
+        qty = Number(String(raw.quantity_delivered).trim().replace(',', '.'));
+        if (!Number.isFinite(qty) || qty < 0 || qty > 100000000) {
+          throw new HttpError(400, 'Die gelieferte Menge ist ungültig.');
+        }
+      }
+      let price = ordered.unit_price;
+      if (raw.price_delivered !== undefined && raw.price_delivered !== null && String(raw.price_delivered).trim() !== '') {
+        price = Number(String(raw.price_delivered).trim().replace(',', '.'));
+        if (!Number.isFinite(price) || price < 0 || price > 100000000) {
+          throw new HttpError(400, 'Der gelieferte Preis ist ungültig.');
+        }
+      }
+      delivered.set(itemId, { qty: Math.round(qty * 100) / 100, price: Math.round(price * 10000) / 10000 });
+    }
+    const items = detail.items.map((it) => {
+      const d = delivered.get(it.id) || { qty: it.quantity, price: it.unit_price };
+      const qtyDiff = Math.round((d.qty - it.quantity) * 100) / 100;
+      const priceDiff = Math.round((d.price - it.unit_price) * 10000) / 10000;
+      const deviation = Math.abs(qtyDiff) > 0.004 || Math.abs(priceDiff) > 0.00004;
+      return {
+        item_id: it.id,
+        position_no: it.position_no,
+        description: it.short_text || it.description || '',
+        unit: it.unit,
+        quantity_ordered: it.quantity,
+        quantity_delivered: d.qty,
+        price_ordered: it.unit_price,
+        price_delivered: d.price,
+        qty_diff: qtyDiff,
+        price_diff: priceDiff,
+        deviation,
+      };
+    });
+    const deviations = items.filter((it) => it.deviation).length;
+    if (status === 'geprueft' && deviations > 0) {
+      throw new HttpError(400, 'Es gibt Abweichungen bei Menge oder Preis – bitte als „beanstandet“ speichern.');
+    }
+    result = { bestellung_nummer: detail.bestellnummer, items, deviations };
+  }
+
+  await pool.query(
+    `UPDATE delivery_notes
+        SET check_status = $1, check_note = $2, check_result = $3::jsonb, checked_by = $4, checked_at = now()
+      WHERE id = $5`,
+    [status, checkNote || null, result ? JSON.stringify(result) : null, req.user.id, id]
+  );
+  res.json({ note: await fetchNoteWithDb(id, req.user) });
 });
 
 // Lieferschein aus Lagermaterial erstellen (Admin/Bauleiter) – bucht den Bestand ab

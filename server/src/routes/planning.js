@@ -168,7 +168,29 @@ router.get('/', async (req, res) => {
     req.user.role === 'mitarbeiter'
       ? rows.map((p) => ({ ...p, devices: (p.devices || []).map((d) => ({ ...d, hourly_rate: null })) }))
       : rows;
-  res.json({ planning });
+
+  // Genehmigte Abwesenheiten im Zeitraum (Anzeige + Konfliktprüfung in der Einsatzplanung);
+  // Mitarbeiter sehen nur die eigenen.
+  const absenceParams = [from, to];
+  let absenceWhere = `a.date_from <= $2 AND a.date_to >= $1 AND a.status = 'genehmigt'`;
+  if (req.user.role === 'mitarbeiter') {
+    absenceParams.push(req.user.id);
+    absenceWhere += ` AND a.user_id = $${absenceParams.length}`;
+  }
+  const absences = (
+    await pool.query(
+      `SELECT a.id, a.user_id, u.name AS user_name, a.type,
+              to_char(a.date_from, 'YYYY-MM-DD') AS date_from, to_char(a.date_to, 'YYYY-MM-DD') AS date_to,
+              a.half_day_start, a.half_day_end
+         FROM absences a
+         JOIN users u ON u.id = a.user_id
+        WHERE ${absenceWhere}
+        ORDER BY a.date_from, u.name`,
+      absenceParams
+    )
+  ).rows;
+
+  res.json({ planning, absences });
 });
 
 // ---------- Einsätze (einzelne Mitarbeiter, optional mit Geräten) ----------

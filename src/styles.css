@@ -4668,7 +4668,7 @@ button.plan-item:hover {
 
 .kalk-card-totals {
   display: grid;
-  /* 2 Spalten: genug Platz für „Einzelkosten“ und „Zuschläge“ nebeneinander */
+  /* 2 Spalten: genug Platz für „Einzelkosten“ und „W&G (Wagnis und Gewinn)“ nebeneinander */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
   padding: 10px 12px;
@@ -7657,4 +7657,86 @@ h4.lv-title-edit {
   .bc-emps {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- Direkt editierbare Preisfelder in Tabellen (Projektseite: Material- und Geräteliste) ---------- */
+
+.price-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  vertical-align: middle;
+}
+
+.price-cell-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 96px;
+}
+
+.price-cell-input {
+  width: 84px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  line-height: 1.3;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.price-cell-input::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+  opacity: 1;
+}
+
+.price-cell-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--line);
+  background: #fff;
+}
+
+.price-cell-input:focus {
+  outline: none;
+  border-color: var(--brand-500);
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(42, 157, 99, 0.15);
+}
+
+.price-cell-input:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.price-cell-suffix {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.price-cell-busy {
+  color: var(--brand-700);
+  flex-shrink: 0;
+}
+
+.price-cell-error {
+  max-width: 170px;
+  color: #b91c1c;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: right;
+  white-space: normal;
+}
+
+.price-cell.is-invalid .price-cell-input {
+  border-color: #fca5a5;
+  background: #fff5f5;
 }

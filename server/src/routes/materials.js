@@ -189,6 +189,28 @@ router.put('/:id/rapport', async (req, res) => {
   res.json({ material: rows[0] });
 });
 
+// Preis (netto je Einheit) direkt in der Zeile ändern (Projektseite, nur Admin/Bauleiter);
+// leer/null entfernt den Preis. Lagerbuchungen bleiben unberührt.
+router.put('/:id/price', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await pool.query('SELECT id FROM materials WHERE id = $1', [id]);
+  if (!existing.rows[0]) throw new HttpError(404, 'Material nicht gefunden.');
+
+  const raw = req.body?.price;
+  let price = null;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const n = Number(String(raw).trim().replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > 100000000) {
+      throw new HttpError(400, 'Der Preis muss 0 oder größer sein.');
+    }
+    price = Math.round(n * 10000) / 10000;
+  }
+
+  await pool.query('UPDATE materials SET price = $1 WHERE id = $2', [price, id]);
+  const { rows } = await pool.query(`${materialSelectFor(req.user)} WHERE m.id = $1`, [id]);
+  res.json({ material: rows[0] });
+});
+
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
   const existing = (

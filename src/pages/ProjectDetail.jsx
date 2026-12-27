@@ -39,6 +39,7 @@ import { fmtDate, fmtDateLong, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTi
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import ProjectCockpit from '../components/ProjectCockpit.jsx';
+import InlinePriceInput from '../components/InlinePriceInput.jsx';
 import {
   Avatar,
   ConfirmDialog,
@@ -2724,6 +2725,8 @@ export default function ProjectDetail() {
   const [cockpitLoadError, setCockpitLoadError] = useState('');
   const [cockpitPdfBusy, setCockpitPdfBusy] = useState('');
   const [cockpitPdfError, setCockpitPdfError] = useState('');
+  // Direkt in der Zeile editierbare Preise (Material- und Geräteliste, nur Admin/Bauleiter)
+  const [priceBusy, setPriceBusy] = useState('');
 
   useEffect(() => {
     if (!canPlan) return undefined;
@@ -3003,6 +3006,53 @@ export default function ProjectDetail() {
       toast(err.message, 'error');
     } finally {
       setRapportPending(key, false);
+    }
+  }
+
+  // Preis je Einheit eines Materials direkt in der Zeile speichern (leer = Preis entfernen)
+  async function saveMaterialPrice(material, price) {
+    const key = `material-${material.id}`;
+    setPriceBusy(key);
+    try {
+      const res = await api(`/materials/${material.id}/price`, { method: 'PUT', body: { price } });
+      setMaterials((list) => list.map((m) => (m.id === material.id ? res.material : m)));
+      reload();
+      toast(
+        price === null
+          ? `Preis für „${material.name}“ wurde entfernt.`
+          : `Preis für „${material.name}“ gespeichert: ${fmtEuroUnit(price)}`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setPriceBusy('');
+    }
+  }
+
+  // Preis / Zeitwert (€/h) eines Geräts direkt in der Zeile speichern – gilt für die Geräteliste des Betriebs
+  async function saveDevicePrice(assignment, hourlyRate) {
+    const key = `device-${assignment.id}`;
+    setPriceBusy(key);
+    try {
+      const res = await api(`/devices/${assignment.device_id}/hourly-rate`, {
+        method: 'PUT',
+        body: { hourly_rate: hourlyRate },
+      });
+      const updated = res.device;
+      setDevices((list) => list.map((dev) => (dev.id === updated.id ? updated : dev)));
+      setProjectDevices((list) =>
+        list.map((d) => (d.device_id === updated.id ? { ...d, hourly_rate: updated.hourly_rate } : d))
+      );
+      reload();
+      toast(
+        hourlyRate === null
+          ? `Preis/Zeitwert für „${assignment.device_name}“ wurde entfernt.`
+          : `Preis/Zeitwert für „${assignment.device_name}“ gespeichert: ${fmtEuroUnit(hourlyRate)}/h`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setPriceBusy('');
     }
   }
 
@@ -3362,6 +3412,11 @@ export default function ProjectDetail() {
                   <th>Art</th>
                   <th className="num">Menge</th>
                   <th>Einheit</th>
+                  {canPlan && (
+                    <th className="num" title="Preis netto je Einheit – direkt in der Zeile bearbeitbar">
+                      Preis / Einheit
+                    </th>
+                  )}
                   <th>Verbucht am</th>
                   <th>Rapport</th>
                   <th>Notiz</th>
@@ -3386,6 +3441,17 @@ export default function ProjectDetail() {
                         <strong>{fmtNum(m.quantity, 2)}</strong>
                       </td>
                       <td>{m.unit}</td>
+                      {canPlan && (
+                        <td className="num nowrap">
+                          <InlinePriceInput
+                            value={m.price}
+                            busy={priceBusy === `material-${m.id}`}
+                            label={`Preis je Einheit für ${m.name}`}
+                            title="Preis netto je Einheit direkt bearbeiten – Enter oder Klick außerhalb speichert, Esc bricht ab"
+                            onCommit={(price) => saveMaterialPrice(m, price)}
+                          />
+                        </td>
+                      )}
                       <td className="nowrap">{fmtTimestampDate(m.created_at)}</td>
                       <td className="nowrap">
                         <RapportSwitch
@@ -3462,6 +3528,11 @@ export default function ProjectDetail() {
                   <th>Art</th>
                   <th>Verbucht am</th>
                   <th className="num">Einsatzzeit</th>
+                  {canPlan && (
+                    <th className="num" title="Preis/Zeitwert des Geräts (€/h) – direkt in der Zeile bearbeitbar">
+                      Preis / Zeitwert
+                    </th>
+                  )}
                   <th>Rapport</th>
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
@@ -3484,6 +3555,25 @@ export default function ProjectDetail() {
                         <span className="muted">–</span>
                       )}
                     </td>
+                    {canPlan && (
+                      <td className="num nowrap">
+                        {d.kind === 'geraet' ? (
+                          <InlinePriceInput
+                            value={d.hourly_rate}
+                            busy={priceBusy === `device-${d.id}`}
+                            suffix="€/h"
+                            max={100000}
+                            label={`Preis/Zeitwert für ${d.device_name}`}
+                            title="Preis/Zeitwert (€/h) direkt bearbeiten – gilt für die Geräteliste des Betriebs; Enter oder Klick außerhalb speichert, Esc bricht ab"
+                            onCommit={(rate) => saveDevicePrice(d, rate)}
+                          />
+                        ) : (
+                          <span className="muted" title="Kleingeräte werden pauschal erfasst – kein Preis/Zeitwert">
+                            pauschal
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="nowrap">
                       <RapportSwitch
                         checked={Boolean(d.rapport)}

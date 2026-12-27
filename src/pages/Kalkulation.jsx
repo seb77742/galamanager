@@ -876,9 +876,9 @@ export default function Kalkulation() {
                       <span>Einzelkosten</span>
                       <strong>{fmtEuro(k.base_total)}</strong>
                     </div>
-                    <div>
-                      <span>Zuschläge</span>
-                      <strong>{fmtEuro(k.surcharge_total)}</strong>
+                    <div title="W&G – Wagnis und Gewinn (Summe aus der Vorkalkulation)">
+                      <span>W&amp;G (Wagnis und Gewinn)</span>
+                      <strong>{fmtEuro(k.wug_total)}</strong>
                     </div>
                     <div>
                       <span>Netto</span>

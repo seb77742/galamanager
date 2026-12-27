@@ -63,6 +63,33 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   res.status(201).json({ device: rows[0] });
 });
 
+// Preis / Zeitwert (Stundensatz) direkt in der Zeile ändern (Projektseite, nur Admin/Bauleiter);
+// leer/null entfernt den Zeitwert. Kleingeräte werden pauschal erfasst und haben keinen Zeitwert.
+router.put('/:id/hourly-rate', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = (await pool.query('SELECT id, kind FROM devices WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Gerät nicht gefunden.');
+  if (existing.kind !== 'geraet') {
+    throw new HttpError(400, 'Kleingeräte werden pauschal erfasst – ein Preis/Zeitwert ist nur für Geräte möglich.');
+  }
+
+  const raw = req.body?.hourly_rate;
+  let hourly_rate = null;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const n = Number(String(raw).trim().replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > 100000) {
+      throw new HttpError(400, 'Der Zeitwert muss 0 oder größer sein.');
+    }
+    hourly_rate = round2(n);
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE devices SET hourly_rate = $1 WHERE id = $2 RETURNING ${DEVICE_COLUMNS}`,
+    [hourly_rate, id]
+  );
+  res.json({ device: rows[0] });
+});
+
 router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
   const existing = await pool.query('SELECT id FROM devices WHERE id = $1', [id]);

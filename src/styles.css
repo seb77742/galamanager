@@ -4228,6 +4228,90 @@ button.plan-item:hover {
   color: var(--muted);
 }
 
+/* Drag & Drop in der Bauakte */
+
+.bauakte-dropzone {
+  position: relative;
+  border-radius: 12px;
+}
+
+.bauakte-dropzone.is-drag {
+  outline: 2px dashed var(--brand-500);
+  outline-offset: 6px;
+}
+
+.bauakte-drop-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.bauakte-drop-hint svg {
+  flex-shrink: 0;
+  color: var(--brand-700);
+}
+
+.bauakte-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 20px;
+  border: 2px dashed var(--brand-500);
+  border-radius: 12px;
+  background: rgba(237, 247, 241, 0.95);
+  color: var(--brand-800);
+  text-align: center;
+  pointer-events: none;
+}
+
+.bauakte-drop-overlay strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.bauakte-drop-overlay > span:last-child {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.bauakte-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: var(--brand-100);
+  color: var(--brand-700);
+}
+
+/* Mehrere ausgewählte/abgelegte Dateien in Upload-Dialogen */
+
+.dn-picked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.dn-picked-list .dn-picked img {
+  width: 56px;
+  height: 56px;
+}
+
+.dn-picked-list > .field-hint {
+  margin: 0;
+}
+
 /* Rapport-Schalter in Material- und Geräteliste */
 
 .rapport-switch {

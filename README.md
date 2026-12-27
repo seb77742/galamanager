@@ -202,17 +202,33 @@ Die Oberfläche ist durchgängig deutsch.
 - **Ein Bereich für alle Projektdokumente:** Auf der Projektseite fasst der einklappbare Bereich **„Bauakte“** (direkt
   nach den Bestellungen / Preisvereinbarungen) die früheren Einzelbereiche Lieferscheine, Bilder, Aufmaße und Pläne und
   Dateien zusammen und ergänzt die Kategorien **Schriftverkehr** und **Dokumentation**. Die Zusammenfassung zeigt die
-  Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine).
+  Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine). Im Kopf der Bauakte stehen die
+  Schaltflächen **„Aus Lager erstellen“** (nur Admin/Bauleiter, direkt neben „Lieferschein hinzufügen“; zusätzlich in
+  der Kategorie Lieferscheine), **„+ Lieferschein hinzufügen“** und **„+ Dokument hinzufügen“** (bei Mitarbeitern
+  „Bild / Aufmaß hinzufügen“).
 - **Kategorien als Reiter/Ordner:** Innerhalb der Bauakte wählt man über Reiter zwischen **Alle**, **Lieferscheine**,
   **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** – jeweils mit Anzahl. **Alle**
   zeigt die Kategorien mit vorhandenen Dokumenten gruppiert untereinander; eine Kategorie ohne Dokumente zeigt einen
   Hinweis und die passende Schaltfläche zum Hochladen.
 - **Kategorie beim Hochladen hinterlegen:** Jede hochgeladene Datei wird einer Kategorie zugeordnet. Im Dialog
   **„Dokument hinzufügen“** (Kopf der Bauakte oder Kategorie) gibt es das Pflichtfeld **„Kategorie“** mit den Optionen
-  Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation; ein Kategorienwechsel setzt eine bereits
-  gewählte Datei zurück, weil sich die erlaubten Dateitypen unterscheiden. Lieferscheine werden über **„Lieferschein
+  Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation; ein Kategorienwechsel entfernt nicht passende
+  Dateien mit Hinweis, weil sich die erlaubten Dateitypen unterscheiden. Lieferscheine werden über **„Lieferschein
   hinzufügen“** hochgeladen und bilden die Kategorie Lieferscheine. Gespeichert wird die Kategorie bei Lieferscheinen in
   `delivery_notes`, bei allen anderen Dateien in `project_files.kind` (API-Feld `category` inkl. `category_label`).
+- **Mehrere Dateien:** In den Upload-Dialogen können mehrere Dateien gleichzeitig ausgewählt werden (Datei-Auswahl mit
+  Mehrfachauswahl, max. 20 Dateien pro Vorgang, max. 15 MB pro Datei); jede Datei wird einzeln hochgeladen. Bei mehreren
+  Dateien entfällt das Feld „Bezeichnung“ – jede Datei erscheint unter ihrem Dateinamen; Notiz und „Für Mitarbeiter
+  sichtbar“ gelten für alle Dateien. Schlägt eine Datei fehl, bleiben die noch nicht hochgeladenen Dateien im Dialog.
+- **Drag & Drop:** In der geöffneten Bauakte können Dateien direkt aus dem Datei-Explorer auf den Bereich gezogen und
+  abgelegt werden (Hinweiszeile am Ende der Bauakte). Beim Ziehen erscheint eine Ablagefläche („Dateien hier ablegen“)
+  mit der Ziel-Kategorie; beim Ablegen öffnet sich der passende Upload-Dialog mit den abgelegten Dateien als Vorschau –
+  dort lassen sich Kategorie, Notiz und Sichtbarkeit noch anpassen, erst „… speichern“ lädt hoch. Die Ziel-Kategorie
+  richtet sich nach dem aktiven Reiter: **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** oder
+  **Dokumentation** werden direkt vorbelegt; im Reiter **Lieferscheine** öffnet sich der Lieferschein-Dialog (mehrere
+  Dateien werden als einzelne Lieferscheine angelegt); in **Alle** wird die Kategorie vorausgewählt (nur Bilder → Bilder,
+  sonst Dokumentation für Admin/Bauleiter bzw. Aufmaße für Mitarbeiter) und ist im Dialog änderbar. Nicht zur Kategorie
+  passende Dateien werden mit Hinweis nicht übernommen; Mitarbeiter können nur Bilder/Aufmaße (bzw. Lieferscheine) ablegen.
 - **Schriftverkehr und Dokumentation:** Diese beiden Kategorien sind neu und verhalten sich wie **Pläne und Dateien**:
   erlaubt sind PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint und DWG bis 15 MB (Signaturprüfung); hochladen,
   freigeben und löschen dürfen nur Admin/Bauleiter; je Dokument ist über **„Für Mitarbeiter sichtbar“** einstellbar, ob
@@ -229,7 +245,9 @@ Die Oberfläche ist durchgängig deutsch.
 - Innerhalb der Bauakte bildet **„Lieferscheine“** eine eigene Kategorie mit einer Kachel-Übersicht aller hochgeladenen
   Lieferschein-Bilder. Über **„Lieferschein hinzufügen“** (im Kopf der Bauakte oder in der Kategorie) kann man ein Bild **auswählen** (Datei-Upload) oder
   **Bilder oder PDF-Dateien hochladen** oder **„Foto aufnehmen“** – auf dem Smartphone öffnet das direkt die Kamera
-  (`capture="environment"`). Bezeichnung/Lieferant und Notiz sind optional.
+  (`capture="environment"`). Bezeichnung/Lieferant und Notiz sind optional. Mehrere Dateien können gleichzeitig
+  ausgewählt oder im Reiter „Lieferscheine“ per Drag & Drop abgelegt werden; jede Datei wird als eigener Lieferschein
+  angelegt (die optionale Bestellzuordnung gilt dann für alle).
 - Erlaubt sind **Bilder (JPG, PNG, WebP) sowie PDF-Dateien bis 15 MB** (das Backend prüft die Dateisignatur); die
   Datei wird als `BYTEA` in der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung
   erfolgt über `GET /api/delivery-notes/:id/file` (nur angemeldet; `:id/image` bleibt für Bilder erhalten).

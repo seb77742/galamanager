@@ -211,7 +211,6 @@ const PLAN_FILE_TYPES = [
 const PLAN_FILE_ACCEPT =
   'image/jpeg,image/png,image/webp,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.dwg';
 const PLAN_FILE_EXT_RE = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|dwg)$/i;
-const PLAN_IMAGE_EXT_RE = /\.(jpe?g|png|webp)$/i;
 
 // Bauakte: Kategorien für die hochgeladenen Dateien. Lieferscheine liegen in einer eigenen Tabelle,
 // die übrigen Kategorien werden als project_files.kind (API: category) gespeichert.
@@ -245,6 +244,100 @@ function isPdfNote(note) {
 
 function fileKindNoun(kind) {
   return kind === 'bild' ? 'Bild' : kind === 'aufmass' ? 'Aufmaß' : kind === 'plan' ? 'Datei' : 'Dokument';
+}
+
+// Drag & Drop / Mehrfachauswahl in der Bauakte: höchstens so viele Dateien auf einmal
+const MAX_BAUAKTE_FILES = 20;
+const PHOTO_EXT_RE = /\.(jpe?g|png|webp)$/i;
+
+// Passt eine Datei (Name + MIME-Typ) zur gewählten Bauakte-Kategorie?
+function fileFitsCategory(file, category) {
+  const name = String(file?.name || '');
+  const type = String(file?.type || '');
+  const isPdf = () => type === 'application/pdf' || /\.pdf$/i.test(name);
+  const isImage = () => PHOTO_TYPES.includes(type) || (PHOTO_EXT_RE.test(name) && (!type || type.startsWith('image/')));
+  if (category === 'bild') return !isPdf() && isImage();
+  if (category === 'aufmass') return isPdf() || isImage();
+  // Dokument-Kategorien (Pläne und Dateien, Schriftverkehr, Dokumentation)
+  return isPdf() || PLAN_FILE_TYPES.includes(type) || PLAN_FILE_EXT_RE.test(name);
+}
+
+// Passt eine Datei zum Hochladen als Lieferschein (Bild oder PDF)?
+function deliveryNoteFits(file) {
+  const name = String(file?.name || '');
+  const type = String(file?.type || '');
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return true;
+  return PHOTO_TYPES.includes(type) || (PHOTO_EXT_RE.test(name) && (!type || type.startsWith('image/')));
+}
+
+// Datei als Data-URL einlesen (für Upload und Vorschau)
+function readUploadFile(file, { isPdf = false, isImage = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve({
+        name: file.name || (isPdf ? 'dokument.pdf' : isImage ? 'bild.jpg' : 'datei'),
+        size: file.size || 0,
+        type: file.type || '',
+        dataUrl: String(reader.result),
+        isPdf,
+        isImage,
+      });
+    reader.onerror = () => reject(new Error(`„${file.name || 'Datei'}“ konnte nicht gelesen werden.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function prepareProjectFileItem(file) {
+  const name = String(file?.name || '');
+  const type = String(file?.type || '');
+  const pdf = type === 'application/pdf' || /\.pdf$/i.test(name);
+  const image = !pdf && (PHOTO_TYPES.includes(type) || PHOTO_EXT_RE.test(name));
+  return readUploadFile(file, { isPdf: pdf, isImage: image });
+}
+
+function prepareDeliveryNoteItem(file) {
+  const name = String(file?.name || '');
+  const pdf = isPdfFile(name, file?.type);
+  return readUploadFile(file, { isPdf: pdf, isImage: !pdf });
+}
+
+// Automatische Kategorie-Vorauswahl, wenn Dateien im Reiter „Alle“ (oder ohne Ziel-Kategorie) abgelegt werden
+function guessBauakteCategory(files, canPlan) {
+  if (files.length > 0 && files.every((f) => fileFitsCategory(f, 'bild'))) return 'bild';
+  return canPlan ? 'dokumentation' : 'aufmass';
+}
+
+// Datei-Vorschau in Upload-Dialogen (einzelne oder mehrere Dateien)
+function PickedFileRow({ file, onRemove, disabled }) {
+  const meta = [
+    file.isPdf
+      ? 'PDF'
+      : file.isImage
+        ? 'Bild'
+        : fileExtLabel(file.name)
+          ? `${fileExtLabel(file.name)}-Datei`
+          : 'Dokument',
+    fmtSize(file.size),
+  ].join(' · ');
+  return (
+    <div className="dn-picked">
+      {file.isImage ? (
+        <img src={file.dataUrl} alt={`Vorschau ${file.name}`} />
+      ) : (
+        <span className="dn-picked-doc" aria-hidden="true">
+          <FileText size={36} />
+        </span>
+      )}
+      <div className="dn-picked-info">
+        <strong>{file.name}</strong>
+        <span className="cell-sub">{meta}</span>
+        <button type="button" className="link-btn" onClick={onRemove} disabled={disabled}>
+          Entfernen
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function fileExtLabel(name) {
@@ -1756,68 +1849,105 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
   );
 }
 
-function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false, onClose, onSaved }) {
+function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false, initialFiles = null, onClose, onSaved }) {
   const toast = useToast();
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
   const [form, setForm] = useState({ title: '', note: '', bestellungId: '' });
   const openOrders = bestellungen.filter((b) => b.status !== 'storniert');
-  const [file, setFile] = useState(null);
+  const [files, setFiles] = useState(() => (Array.isArray(initialFiles) ? initialFiles : []));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function onFile(e) {
+  async function addFiles(list) {
     setError('');
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    const pdf = isPdfFile(f.name, f.type);
-    if (f.type && !DELIVERY_FILE_TYPES.includes(f.type)) {
+    if (list.length === 0) return;
+    const tooBig = list.find((f) => f.size > MAX_PHOTO_BYTES);
+    if (tooBig) {
+      setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
+      return;
+    }
+    const fits = list.filter((f) => deliveryNoteFits(f));
+    const rejected = list.length - fits.length;
+    if (fits.length === 0) {
       setError('Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.');
       return;
     }
-    if (f.size > MAX_PHOTO_BYTES) {
-      setError('Die Datei ist zu groß (max. 15 MB). Bitte eine kleinere Datei wählen.');
+    const room = MAX_BAUAKTE_FILES - files.length;
+    if (room <= 0) {
+      setError(`Es können höchstens ${MAX_BAUAKTE_FILES} Lieferscheine auf einmal hochgeladen werden.`);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () =>
-      setFile({
-        name: f.name || (pdf ? 'lieferschein.pdf' : 'lieferschein.jpg'),
-        size: f.size,
-        dataUrl: String(reader.result),
-        isPdf: pdf,
-      });
-    reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
-    reader.readAsDataURL(f);
+    try {
+      const items = await Promise.all(fits.slice(0, room).map((f) => prepareDeliveryNoteItem(f)));
+      setFiles((prev) => [...prev, ...items]);
+      if (rejected > 0) {
+        setError(
+          `${rejected === 1 ? '1 Datei passt' : `${rejected} Dateien passen`} nicht (nur Bilder JPG, PNG, WebP oder PDF) und ${rejected === 1 ? 'wurde' : 'wurden'} nicht übernommen.`
+        );
+      } else if (fits.length > room) {
+        setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function onFile(e) {
+    const list = Array.from(e.target.files || []);
+    e.target.value = '';
+    addFiles(list);
+  }
+
+  function removeFile(index) {
+    if (busy) return;
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setError('');
   }
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!file) return setError('Bitte ein Bild oder eine PDF-Datei des Lieferscheins auswählen.');
+    if (files.length === 0) return setError('Bitte ein Bild oder eine PDF-Datei des Lieferscheins auswählen.');
     setBusy(true);
+    let uploaded = 0;
     try {
-      await api('/delivery-notes', {
-        method: 'POST',
-        body: {
-          project_id: projectId,
-          title: form.title,
-          note: form.note,
-          ...(canPlan && form.bestellungId ? { bestellung_id: Number(form.bestellungId) } : {}),
-          filename: file.name,
-          data_base64: file.dataUrl.split(',')[1] || '',
-        },
-      });
-      toast('Lieferschein wurde hochgeladen.');
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        try {
+          await api('/delivery-notes', {
+            method: 'POST',
+            body: {
+              project_id: projectId,
+              title: files.length === 1 ? form.title : '',
+              note: form.note,
+              ...(canPlan && form.bestellungId ? { bestellung_id: Number(form.bestellungId) } : {}),
+              filename: file.name,
+              data_base64: file.dataUrl.split(',')[1] || '',
+            },
+          });
+          uploaded += 1;
+        } catch (err) {
+          // Bereits hochgeladene Lieferscheine nicht erneut anbieten
+          setFiles(files.slice(i));
+          if (uploaded > 0) onSaved();
+          setError(
+            uploaded > 0
+              ? `${uploaded} ${uploaded === 1 ? 'Lieferschein wurde' : 'Lieferscheine wurden'} hochgeladen. „${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
+              : `„${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
+          );
+          return;
+        }
+      }
+      toast(files.length === 1 ? 'Lieferschein wurde hochgeladen.' : `${files.length} Lieferscheine wurden hochgeladen.`);
       onSaved();
       onClose();
-    } catch (err) {
-      setError(err.message);
     } finally {
       setBusy(false);
     }
   }
+
+  const multiple = files.length > 1;
 
   return (
     <Modal
@@ -1834,39 +1964,31 @@ function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false
           <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
             <Camera size={16} /> Foto aufnehmen
           </button>
-          <input ref={fileRef} hidden type="file" accept={DELIVERY_FILE_ACCEPT} onChange={onFile} />
+          <input ref={fileRef} hidden type="file" multiple accept={DELIVERY_FILE_ACCEPT} onChange={onFile} />
           <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onFile} />
         </div>
         <p className="field-hint">
-          JPG, PNG, WebP oder PDF, max. 15 MB. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+          JPG, PNG, WebP oder PDF, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. „Foto
+          aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
         </p>
-        {file && (
-          <div className="dn-picked">
-            {file.isPdf ? (
-              <span className="dn-picked-doc" aria-hidden="true">
-                <FileText size={36} />
-              </span>
-            ) : (
-              <img src={file.dataUrl} alt="Vorschau des Lieferscheins" />
+        {files.length > 0 && (
+          <div className="dn-picked-list">
+            {multiple && (
+              <p className="field-hint">{files.length} Lieferscheine ausgewählt – jede Datei wird als eigener Lieferschein angelegt.</p>
             )}
-            <div className="dn-picked-info">
-              <strong>{file.name}</strong>
-              <span className="cell-sub">
-                {file.isPdf ? 'PDF' : 'Bild'} · {fmtSize(file.size)}
-              </span>
-              <button type="button" className="link-btn" onClick={() => setFile(null)} disabled={busy}>
-                Entfernen
-              </button>
-            </div>
+            {files.map((f, i) => (
+              <PickedFileRow key={`${f.name}-${i}`} file={f} onRemove={() => removeFile(i)} disabled={busy} />
+            ))}
           </div>
         )}
         {canPlan && (
           <Field
             label="Bestellung / Preisvereinbarung"
             hint={
-              openOrders.length > 0
+              (openOrders.length > 0
                 ? 'optional – der Lieferschein kann anschließend gegen die Bestellung geprüft werden (Menge/Preis)'
-                : 'optional – noch keine Bestellung vorhanden (entsteht in den Projektdetails unter Bestellungen / Preisvereinbarungen)'
+                : 'optional – noch keine Bestellung vorhanden (entsteht in den Projektdetails unter Bestellungen / Preisvereinbarungen)') +
+              (multiple ? ' – gilt für alle ausgewählten Dateien' : '')
             }
           >
             <select
@@ -1883,13 +2005,15 @@ function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false
             </select>
           </Field>
         )}
-        <Field label="Bezeichnung / Lieferant" hint="optional">
-          <input
-            value={form.title}
-            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-            placeholder="z. B. Lieferschein Baustoffe"
-          />
-        </Field>
+        {!multiple && (
+          <Field label="Bezeichnung / Lieferant" hint="optional">
+            <input
+              value={form.title}
+              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+              placeholder="z. B. Lieferschein Baustoffe"
+            />
+          </Field>
+        )}
         <Field label="Notiz" hint="optional">
           <input
             value={form.note}
@@ -1902,8 +2026,14 @@ function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
             Abbrechen
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !file}>
-            {busy ? 'Wird hochgeladen …' : 'Lieferschein speichern'}
+          <button type="submit" className="btn btn-primary" disabled={busy || files.length === 0}>
+            {busy
+              ? multiple
+                ? 'Werden hochgeladen …'
+                : 'Wird hochgeladen …'
+              : multiple
+                ? `${files.length} Lieferscheine speichern`
+                : 'Lieferschein speichern'}
           </button>
         </div>
       </form>
@@ -2418,12 +2548,11 @@ function DeliveryNoteCheckModal({ note, bestellung, onClose, onSaved }) {
   );
 }
 
-function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onSaved }) {
+function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles = null, onClose, onSaved }) {
   const toast = useToast();
   // Kategorie beim Öffnen vorbelegen (nur Kategorien, die die Rolle hochladen darf)
-  const [category, setCategory] = useState(() =>
-    BAUAKTE_FILE_KINDS.includes(kind) && (canPlan || !isDocumentFileKind(kind)) ? kind : 'bild'
-  );
+  const initialCategory = BAUAKTE_FILE_KINDS.includes(kind) && (canPlan || !isDocumentFileKind(kind)) ? kind : 'bild';
+  const [category, setCategory] = useState(initialCategory);
   const isBild = category === 'bild';
   const isAufmass = category === 'aufmass';
   const isDoc = isDocumentFileKind(category);
@@ -2431,19 +2560,34 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
   const [form, setForm] = useState({ title: '', note: '', visibleToEmployees: true });
-  const [file, setFile] = useState(null);
+  // Bereits eingelesene Dateien (per Dateiauswahl, Kamera oder Drag & Drop in der Bauakte)
+  const [files, setFiles] = useState(() => {
+    if (!Array.isArray(initialFiles) || initialFiles.length === 0) return [];
+    return initialFiles.filter((f) => fileFitsCategory(f, initialCategory));
+  });
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    if (!Array.isArray(initialFiles) || initialFiles.length === 0) return '';
+    const rejected = initialFiles.filter((f) => !fileFitsCategory(f, initialCategory));
+    if (rejected.length === 0) return '';
+    return `${rejected.length === 1 ? `„${rejected[0].name}“ passt` : `${rejected.length} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(initialCategory)}“ und ${rejected.length === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
+  });
   const [busy, setBusy] = useState(false);
   // Mitarbeiter dürfen nur Bilder und Aufmaße hochladen; Dokument-Kategorien sind Admin/Bauleiter vorbehalten
   const categoryOptions = canPlan ? BAUAKTE_FILE_KINDS : ['bild', 'aufmass'];
 
-  // Kategorie wechseln: Datei zurücksetzen, weil sich die erlaubten Dateitypen unterscheiden
+  function mismatchMessage(count, nextCategory) {
+    return `${count === 1 ? '1 Datei passt' : `${count} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(nextCategory)}“ und ${count === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
+  }
+
+  // Kategorie wechseln: nicht passende Dateien entfernen (erlaubte Dateitypen unterscheiden sich je Kategorie)
   function changeCategory(next) {
     if (next === category || busy) return;
+    const kept = files.filter((f) => fileFitsCategory(f, next));
+    const removed = files.length - kept.length;
     setCategory(next);
-    setFile(null);
-    setError('');
+    setFiles(kept);
+    setError(removed > 0 ? mismatchMessage(removed, next) : '');
     setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
   }
 
@@ -2491,52 +2635,63 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
     );
   }
 
-  function onFile(e, source = 'file') {
+  async function addFiles(list, source = 'file') {
     setError('');
-    setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    const pdf = isBild ? false : isDoc ? f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '') : isPdfFile(f.name, f.type);
-    if (isBild) {
-      if (f.type && !PHOTO_TYPES.includes(f.type)) {
-        setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
-        return;
-      }
-    } else if (isDoc) {
-      if (!PLAN_FILE_EXT_RE.test(f.name || '') && !PLAN_FILE_TYPES.includes(f.type)) {
-        setError('Bitte eine PDF-, Bild-, Word-, Excel-, PowerPoint- oder DWG-Datei wählen.');
-        return;
-      }
-    } else if (f.type && !DELIVERY_FILE_TYPES.includes(f.type)) {
-      setError('Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.');
+    if (list.length === 0) return;
+    const tooBig = list.find((f) => f.size > MAX_PHOTO_BYTES);
+    if (tooBig) {
+      setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
       return;
     }
-    if (f.size > MAX_PHOTO_BYTES) {
-      setError('Die Datei ist zu groß (max. 15 MB). Bitte eine kleinere Datei wählen.');
+    const fits = list.filter((f) => fileFitsCategory(f, category));
+    const rejected = list.length - fits.length;
+    if (fits.length === 0) {
+      setError(
+        isBild
+          ? 'Bitte ein Bild im Format JPG, PNG oder WebP wählen.'
+          : isDoc
+            ? 'Bitte eine PDF-, Bild-, Word-, Excel-, PowerPoint- oder DWG-Datei wählen.'
+            : 'Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.'
+      );
       return;
     }
-    const isImage = !pdf && (!isDoc || PHOTO_TYPES.includes(f.type) || PLAN_IMAGE_EXT_RE.test(f.name || ''));
-    const reader = new FileReader();
-    reader.onload = () => {
-      setFile({
-        name: f.name || (pdf ? (isDoc ? 'dokument.pdf' : 'aufmass.pdf') : isBild ? 'bild.jpg' : isDoc ? 'dokument' : 'aufmass.jpg'),
-        size: f.size,
-        dataUrl: String(reader.result),
-        isPdf: pdf,
-        isImage,
-      });
+    const room = MAX_BAUAKTE_FILES - files.length;
+    if (room <= 0) {
+      setError(`Es können höchstens ${MAX_BAUAKTE_FILES} Dateien auf einmal hochgeladen werden.`);
+      return;
+    }
+    const accepted = fits.slice(0, room);
+    try {
+      const items = await Promise.all(accepted.map((f) => prepareProjectFileItem(f)));
+      setFiles((prev) => [...prev, ...items]);
       // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
       if (isBild && source === 'camera') requestLocation();
-    };
-    reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
-    reader.readAsDataURL(f);
+      if (rejected > 0) setError(mismatchMessage(rejected, category));
+      else if (fits.length > room) {
+        setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function onFile(e, source = 'file') {
+    const list = Array.from(e.target.files || []);
+    e.target.value = '';
+    addFiles(list, source);
+  }
+
+  function removeFile(index) {
+    if (busy) return;
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setError('');
+    if (isBild) setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
   }
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!file) {
+    if (files.length === 0) {
       return setError(
         isBild
           ? 'Bitte ein Bild auswählen oder aufnehmen.'
@@ -2546,40 +2701,70 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
       );
     }
     setBusy(true);
+    let uploaded = 0;
     try {
-      await api('/project-files', {
-        method: 'POST',
-        body: {
-          project_id: projectId,
-          category,
-          title: form.title,
-          note: form.note,
-          filename: file.name,
-          data_base64: file.dataUrl.split(',')[1] || '',
-          ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
-          ...(isDoc ? { visible_to_employees: form.visibleToEmployees } : {}),
-        },
-      });
-      toast(`${noun} wurde in „${fileCategoryLabel(category)}“ hochgeladen.`);
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        try {
+          await api('/project-files', {
+            method: 'POST',
+            body: {
+              project_id: projectId,
+              category,
+              title: files.length === 1 ? form.title : '',
+              note: form.note,
+              filename: file.name,
+              data_base64: file.dataUrl.split(',')[1] || '',
+              ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
+              ...(isDoc ? { visible_to_employees: form.visibleToEmployees } : {}),
+            },
+          });
+          uploaded += 1;
+        } catch (err) {
+          // Bereits hochgeladene Dateien nicht erneut anbieten
+          setFiles(files.slice(i));
+          if (uploaded > 0) onSaved();
+          setError(
+            uploaded > 0
+              ? `${uploaded} ${uploaded === 1 ? 'Datei wurde' : 'Dateien wurden'} hochgeladen. „${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
+              : `„${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
+          );
+          return;
+        }
+      }
+      toast(
+        files.length === 1
+          ? `${noun} wurde in „${fileCategoryLabel(category)}“ hochgeladen.`
+          : `${files.length} ${isBild ? 'Bilder' : isAufmass ? 'Aufmaße' : 'Dokumente'} wurden in „${fileCategoryLabel(category)}“ hochgeladen.`
+      );
       onSaved();
       onClose();
-    } catch (err) {
-      setError(err.message);
     } finally {
       setBusy(false);
     }
   }
 
+  const multiple = files.length > 1;
+  const nounPlural = isBild ? 'Bilder' : isAufmass ? 'Aufmaße' : category === 'plan' ? 'Dateien' : 'Dokumente';
+
   return (
     <Modal
       title={
         isBild
-          ? 'Bild hinzufügen'
+          ? multiple
+            ? 'Bilder hinzufügen'
+            : 'Bild hinzufügen'
           : isAufmass
-            ? 'Aufmaß hinzufügen'
+            ? multiple
+              ? 'Aufmaße hinzufügen'
+              : 'Aufmaß hinzufügen'
             : category === 'plan'
-              ? 'Datei hinzufügen'
-              : 'Dokument hinzufügen'
+              ? multiple
+                ? 'Dateien hinzufügen'
+                : 'Datei hinzufügen'
+              : multiple
+                ? 'Dokumente hinzufügen'
+                : 'Dokument hinzufügen'
       }
       subtitle={
         isBild
@@ -2614,6 +2799,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
             ref={fileRef}
             hidden
             type="file"
+            multiple
             accept={isBild ? 'image/jpeg,image/png,image/webp' : isDoc ? PLAN_FILE_ACCEPT : DELIVERY_FILE_ACCEPT}
             onChange={(e) => onFile(e, 'file')}
           />
@@ -2630,53 +2816,30 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
         </div>
         <p className="field-hint">
           {isDoc ? (
-            'PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB. Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Datei für Mitarbeiter freigegeben ist.'
+            'PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
           ) : (
             <>
-              {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB. „Foto aufnehmen“ öffnet auf dem
-              Smartphone direkt die Kamera.
+              {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB pro Datei. Mehrere Dateien können
+              gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
               {isBild
                 ? ' GPS-Daten aus der Bilddatei werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
                 : ''}
             </>
           )}
         </p>
-        {file && (
-          <div className="dn-picked">
-            {file.isImage ? (
-              <img src={file.dataUrl} alt={`Vorschau ${noun}`} />
-            ) : (
-              <span className="dn-picked-doc" aria-hidden="true">
-                <FileText size={36} />
-              </span>
+        {files.length > 0 && (
+          <div className="dn-picked-list">
+            {multiple && (
+              <p className="field-hint">
+                {files.length} Dateien ausgewählt – jede wird unter ihrem Dateinamen abgelegt.
+              </p>
             )}
-            <div className="dn-picked-info">
-              <strong>{file.name}</strong>
-              <span className="cell-sub">
-                {file.isPdf
-                  ? 'PDF'
-                  : file.isImage
-                    ? 'Bild'
-                    : fileExtLabel(file.name)
-                      ? `${fileExtLabel(file.name)}-Datei`
-                      : 'Dokument'}{' '}
-                · {fmtSize(file.size)}
-              </span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setFile(null);
-                  setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
-                }}
-                disabled={busy}
-              >
-                Entfernen
-              </button>
-            </div>
+            {files.map((f, i) => (
+              <PickedFileRow key={`${f.name}-${i}`} file={f} onRemove={() => removeFile(i)} disabled={busy} />
+            ))}
           </div>
         )}
-        {isBild && file && (
+        {isBild && files.length > 0 && (
           <div className="dn-geo-pick">
             {geo.status === 'pending' ? (
               <span className="dn-geo-status">
@@ -2703,23 +2866,25 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
             )}
           </div>
         )}
-        <Field label="Bezeichnung" hint="optional">
-          <input
-            value={form.title}
-            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-            placeholder={
-              isBild
-                ? 'z. B. Baustelle vor Beginn'
-                : category === 'plan'
-                  ? 'z. B. Pflasterplan Hof'
-                  : category === 'aufmass'
-                    ? 'z. B. Aufmaß Pflasterfläche Hof'
-                    : category === 'schriftverkehr'
-                      ? 'z. B. Schreiben an den Bauherrn'
-                      : 'z. B. Fotodokumentation Bauablauf'
-            }
-          />
-        </Field>
+        {!multiple && (
+          <Field label="Bezeichnung" hint="optional">
+            <input
+              value={form.title}
+              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+              placeholder={
+                isBild
+                  ? 'z. B. Baustelle vor Beginn'
+                  : category === 'plan'
+                    ? 'z. B. Pflasterplan Hof'
+                    : category === 'aufmass'
+                      ? 'z. B. Aufmaß Pflasterfläche Hof'
+                      : category === 'schriftverkehr'
+                        ? 'z. B. Schreiben an den Bauherrn'
+                        : 'z. B. Fotodokumentation Bauablauf'
+              }
+            />
+          </Field>
+        )}
         <Field label="Notiz" hint="optional">
           <input
             value={form.note}
@@ -2738,8 +2903,8 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
             <span className="dn-check-text">
               <strong>Für Mitarbeiter sichtbar</strong>
               <span className="cell-sub">
-                Ohne Häkchen ist die Datei nur für Admin und Bauleiter sichtbar – Mitarbeiter sehen sie weder in der
-                Liste noch über den Direktlink.
+                {multiple ? 'Ohne Häkchen sind die Dateien' : 'Ohne Häkchen ist die Datei'} nur für Admin und Bauleiter
+                sichtbar – Mitarbeiter sehen sie weder in der Liste noch über den Direktlink.
               </span>
             </span>
           </label>
@@ -2752,19 +2917,23 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, onClose, onS
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busy || !file || (isBild && geo.status === 'pending')}
+            disabled={busy || files.length === 0 || (isBild && geo.status === 'pending')}
           >
             {busy
-              ? 'Wird hochgeladen …'
+              ? multiple
+                ? 'Werden hochgeladen …'
+                : 'Wird hochgeladen …'
               : isBild && geo.status === 'pending'
                 ? 'Standort wird ermittelt …'
-                : isBild
-                  ? 'Bild speichern'
-                  : isAufmass
-                    ? 'Aufmaß speichern'
-                    : category === 'plan'
-                      ? 'Datei speichern'
-                      : 'Dokument speichern'}
+                : multiple
+                  ? `${files.length} ${nounPlural} speichern`
+                  : isBild
+                    ? 'Bild speichern'
+                    : isAufmass
+                      ? 'Aufmaß speichern'
+                      : category === 'plan'
+                        ? 'Datei speichern'
+                        : 'Dokument speichern'}
           </button>
         </div>
       </form>
@@ -3257,7 +3426,12 @@ function bauakteCategoryIcon(key, size = 15) {
 // Bauakte (Projektseite): fasst Lieferscheine, Bilder, Aufmaße, Pläne und Dateien sowie Schriftverkehr und
 // Dokumentation als Kategorien für die hochgeladenen Dateien in einem Bereich zusammen.
 function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onAddLieferschein, onAddStock, onAddFile }) {
+  const toast = useToast();
   const [category, setCategory] = useState('alle');
+  // Drag & Drop: Dateien aus dem Datei-Explorer in die Bauakte ziehen und ablegen
+  const [dragActive, setDragActive] = useState(false);
+  const [dropBusy, setDropBusy] = useState(false);
+  const dragDepth = useRef(0);
   const filesFor = (key) => projectFiles.filter((f) => f.kind === key);
   const countFor = (key) => (key === 'lieferscheine' ? notes.length : filesFor(key).length);
   const total = notes.length + projectFiles.length;
@@ -3267,7 +3441,84 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     category === 'alle'
       ? BAUAKTE_CATEGORIES.filter((c) => countFor(c.key) > 0)
       : BAUAKTE_CATEGORIES.filter((c) => c.key === category);
-  const defaultUploadKind = BAUAKTE_FILE_KINDS.includes(category) ? category : 'bild';
+  // Aktive Kategorie, in die abgelegte Dateien hochgeladen werden können (Mitarbeiter: nur Bilder/Aufmaße)
+  const activeFileKind =
+    BAUAKTE_FILE_KINDS.includes(category) && (canPlan || !isDocumentFileKind(category)) ? category : '';
+  const defaultUploadKind = activeFileKind || 'bild';
+  const dropTargetLabel =
+    category === 'lieferscheine'
+      ? 'als Lieferschein'
+      : activeFileKind
+        ? `in „${fileCategoryLabel(activeFileKind)}“`
+        : canPlan
+          ? 'Kategorie im Dialog wählbar'
+          : 'als Bild oder Aufmaß';
+
+  function hasDraggedFiles(e) {
+    const types = e.dataTransfer?.types;
+    return Boolean(types && Array.from(types).includes('Files'));
+  }
+
+  function onDragEnter(e) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragActive(true);
+  }
+
+  function onDragOver(e) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDragLeave(e) {
+    if (!hasDraggedFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragActive(false);
+  }
+
+  async function onDrop(e) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragActive(false);
+    const dropped = Array.from(e.dataTransfer.files || []);
+    if (dropped.length === 0) return;
+    if (dropped.length > MAX_BAUAKTE_FILES) {
+      toast(`Bitte höchstens ${MAX_BAUAKTE_FILES} Dateien auf einmal ablegen.`, 'error');
+      return;
+    }
+    const tooBig = dropped.find((f) => f.size > MAX_PHOTO_BYTES);
+    if (tooBig) {
+      toast(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei).`, 'error');
+      return;
+    }
+    setDropBusy(true);
+    try {
+      if (category === 'lieferscheine') {
+        const fitting = dropped.filter((f) => deliveryNoteFits(f));
+        const rejected = dropped.length - fitting.length;
+        if (rejected > 0) {
+          toast(
+            `${rejected === 1 ? '1 Datei passt' : `${rejected} Dateien passen`} nicht zu Lieferscheinen (nur Bilder JPG, PNG, WebP oder PDF) und ${rejected === 1 ? 'wurde' : 'wurden'} ignoriert.`,
+            'error'
+          );
+        }
+        if (fitting.length === 0) return;
+        const items = await Promise.all(fitting.map((f) => prepareDeliveryNoteItem(f)));
+        onAddLieferschein(items);
+        return;
+      }
+      const target = activeFileKind || guessBauakteCategory(dropped, canPlan);
+      const items = await Promise.all(dropped.map((f) => prepareProjectFileItem(f)));
+      onAddFile(target, items);
+    } catch (err) {
+      toast(err.message || 'Die Dateien konnten nicht gelesen werden.', 'error');
+    } finally {
+      setDropBusy(false);
+    }
+  }
 
   function groupActions(key) {
     if (key === 'lieferscheine') {
@@ -3278,7 +3529,7 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
               <FileText size={15} /> Aus Lager erstellen
             </button>
           )}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddLieferschein}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
             <Plus size={15} /> Lieferschein hinzufügen
           </button>
         </>
@@ -3447,7 +3698,12 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
       }
       actions={
         <>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddLieferschein}>
+          {canPlan && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
+              <FileText size={15} /> Aus Lager erstellen
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
             <Plus size={15} /> Lieferschein hinzufügen
           </button>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
@@ -3456,63 +3712,87 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
         </>
       }
     >
-      <div className="bauakte-tabs" role="tablist" aria-label="Bauakte-Kategorien">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={category === 'alle'}
-          className={`bauakte-tab ${category === 'alle' ? 'is-active' : ''}`}
-          onClick={() => setCategory('alle')}
-        >
-          <FolderArchive size={15} /> Alle <span className="bauakte-count">{total}</span>
-        </button>
-        {BAUAKTE_CATEGORIES.map((c) => (
+      <div
+        className={`bauakte-dropzone ${dragActive ? 'is-drag' : ''}`}
+        data-dropzone="bauakte"
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <div className="bauakte-tabs" role="tablist" aria-label="Bauakte-Kategorien">
           <button
-            key={c.key}
             type="button"
             role="tab"
-            aria-selected={category === c.key}
-            className={`bauakte-tab ${category === c.key ? 'is-active' : ''}`}
-            onClick={() => setCategory(c.key)}
+            aria-selected={category === 'alle'}
+            className={`bauakte-tab ${category === 'alle' ? 'is-active' : ''}`}
+            onClick={() => setCategory('alle')}
           >
-            {bauakteCategoryIcon(c.key)} {c.label} <span className="bauakte-count">{countFor(c.key)}</span>
+            <FolderArchive size={15} /> Alle <span className="bauakte-count">{total}</span>
           </button>
-        ))}
-      </div>
-
-      {category === 'alle' && total === 0 ? (
-        <EmptyState
-          icon={FolderArchive}
-          title="Noch keine Dokumente in der Bauakte"
-          text="Lege Lieferscheine, Bilder, Aufmaße, Pläne und Dateien oder Dokumente für Schriftverkehr und Dokumentation ab – jede Datei wird dabei einer Kategorie zugeordnet."
-          action={
-            <div className="empty-actions">
-              <button type="button" className="btn btn-primary" onClick={onAddLieferschein}>
-                <Plus size={16} /> Lieferschein hinzufügen
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => onAddFile(canPlan ? 'schriftverkehr' : 'bild')}>
-                <Upload size={16} /> {canPlan ? 'Dokument hinzufügen' : 'Bild hinzufügen'}
-              </button>
-            </div>
-          }
-        />
-      ) : (
-        <div className="bauakte-groups">
-          {visibleCategories.map((c) => (
-            <section key={c.key} className="bauakte-group" data-category={c.key}>
-              <div className="bauakte-group-head">
-                <span className="bauakte-group-title">
-                  {bauakteCategoryIcon(c.key, 16)} {c.label}
-                  <span className="bauakte-count">{countFor(c.key)}</span>
-                </span>
-                <div className="card-head-actions">{groupActions(c.key)}</div>
-              </div>
-              {c.key === 'lieferscheine' ? renderLieferscheine() : renderFiles(c.key)}
-            </section>
+          {BAUAKTE_CATEGORIES.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              role="tab"
+              aria-selected={category === c.key}
+              className={`bauakte-tab ${category === c.key ? 'is-active' : ''}`}
+              onClick={() => setCategory(c.key)}
+            >
+              {bauakteCategoryIcon(c.key)} {c.label} <span className="bauakte-count">{countFor(c.key)}</span>
+            </button>
           ))}
         </div>
-      )}
+
+        {category === 'alle' && total === 0 ? (
+          <EmptyState
+            icon={FolderArchive}
+            title="Noch keine Dokumente in der Bauakte"
+            text="Lege Lieferscheine, Bilder, Aufmaße, Pläne und Dateien oder Dokumente für Schriftverkehr und Dokumentation ab – jede Datei wird dabei einer Kategorie zugeordnet. Du kannst Dateien auch per Drag & Drop hierher ziehen."
+            action={
+              <div className="empty-actions">
+                <button type="button" className="btn btn-primary" onClick={() => onAddLieferschein()}>
+                  <Plus size={16} /> Lieferschein hinzufügen
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => onAddFile(canPlan ? 'schriftverkehr' : 'bild')}>
+                  <Upload size={16} /> {canPlan ? 'Dokument hinzufügen' : 'Bild hinzufügen'}
+                </button>
+              </div>
+            }
+          />
+        ) : (
+          <div className="bauakte-groups">
+            {visibleCategories.map((c) => (
+              <section key={c.key} className="bauakte-group" data-category={c.key}>
+                <div className="bauakte-group-head">
+                  <span className="bauakte-group-title">
+                    {bauakteCategoryIcon(c.key, 16)} {c.label}
+                    <span className="bauakte-count">{countFor(c.key)}</span>
+                  </span>
+                  <div className="card-head-actions">{groupActions(c.key)}</div>
+                </div>
+                {c.key === 'lieferscheine' ? renderLieferscheine() : renderFiles(c.key)}
+              </section>
+            ))}
+          </div>
+        )}
+
+        <p className="bauakte-drop-hint">
+          <Upload size={14} /> Dateien aus dem Datei-Explorer per Drag &amp; Drop hierher ziehen und ablegen.
+        </p>
+
+        {dragActive && (
+          <div className="bauakte-drop-overlay" aria-hidden="true">
+            <span className="bauakte-drop-icon">
+              <Upload size={26} />
+            </span>
+            <strong>{dropBusy ? 'Dateien werden gelesen …' : 'Dateien hier ablegen'}</strong>
+            <span>{dropBusy ? 'Einen Moment bitte …' : dropTargetLabel}</span>
+          </div>
+        )}
+      </div>
     </CollapsibleCard>
+
   );
 }
 
@@ -3550,6 +3830,8 @@ export default function ProjectDetail() {
   const [btDeleteBusy, setBtDeleteBusy] = useState(false);
   const [btDeleteError, setBtDeleteError] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
+  // Per Drag & Drop in der Bauakte abgelegte Lieferschein-Dateien (bereits eingelesen)
+  const [deliveryUploadFiles, setDeliveryUploadFiles] = useState(null);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [fileUpload, setFileUpload] = useState(null);
   const [fileViewer, setFileViewer] = useState(null);
@@ -4672,9 +4954,12 @@ export default function ProjectDetail() {
           setFileVisError('');
           setFileViewer(f);
         }}
-        onAddLieferschein={() => setUploadOpen(true)}
+        onAddLieferschein={(files = null) => {
+          setDeliveryUploadFiles(files);
+          setUploadOpen(true);
+        }}
         onAddStock={() => setStockModalOpen(true)}
-        onAddFile={(kind) => setFileUpload({ kind })}
+        onAddFile={(kind, files = null) => setFileUpload({ kind, files })}
       />
 
       <CollapsibleCard
@@ -4958,7 +5243,11 @@ export default function ProjectDetail() {
           projectId={project.id}
           bestellungen={bestellungen}
           canPlan={canPlan}
-          onClose={() => setUploadOpen(false)}
+          initialFiles={deliveryUploadFiles}
+          onClose={() => {
+            setUploadOpen(false);
+            setDeliveryUploadFiles(null);
+          }}
           onSaved={reload}
         />
       )}
@@ -5007,6 +5296,7 @@ export default function ProjectDetail() {
           projectId={project.id}
           kind={fileUpload.kind}
           canPlan={canPlan}
+          initialFiles={fileUpload.files || null}
           onClose={() => setFileUpload(null)}
           onSaved={reload}
         />

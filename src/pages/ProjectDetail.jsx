@@ -1398,7 +1398,7 @@ function BautagebuchModal({ projectId, day, allocation, lvTitles, onClose, onSav
           }
         >
           <select value={form.kind} onChange={set('kind')}>
-            <option value="lv">LV-Position (Vertragsarbeit)</option>
+            <option value="lv">Vertragliche Arbeiten</option>
             <option value="nicht_vertraglich">Nicht vertragliche Arbeit</option>
           </select>
         </Field>

@@ -479,7 +479,7 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   erfassten Stunden, die bereits verteilten Stunden, offene bzw. überverteilte Stunden, Rapportstunden und die
   einzelnen Zeiteinträge der Mitarbeiter (Name, Stunden, Von–Bis).
 - **Zeiten zuordnen:** Über **„Zeit zuordnen“** ordnet der Mitarbeiter die erfassten Stunden eines Tages zu:
-  - **LV-Position (Vertragsarbeit):** Auswahl einer Position aus dem Leistungsverzeichnis des Projekts (OZ, Kurztext
+  - **Vertragliche Arbeiten:** Auswahl einer Position aus dem Leistungsverzeichnis des Projekts (OZ, Kurztext
     und Titel werden angezeigt). Beim Zuordnen werden OZ und Kurztext als Momentaufnahme gespeichert; das Löschen
     einer LV-Position entfernt die Zuordnung nicht (`lv_item_id` wird `NULL`, OZ/Text bleiben erhalten).
   - **Vertragsarbeit ohne LV-Position:** Ist **kein Leistungsverzeichnis** hinterlegt (oder wählt man im Auswahlfeld
@@ -534,7 +534,7 @@ Das Leistungsverzeichnis auf der Projektseite folgt der GAEB-Struktur:
   in der eigenen Zeiterfassung ohne Projektfilter (`from`/`to`) sehen Mitarbeiter weiterhin nur die eigenen Einträge.
 - **Kennzahlen:** Die Karte fasst zusammen: Tage, erfasste Stunden, verteilte Stunden, offene/überverteilte Stunden und
   Rapportstunden. Die LV-Zuordnungen werden aus dem Leistungsverzeichnis (Baumstruktur) vorgeschlagen, solange
-  mindestens eine Position existiert; ohne LV-Positionen startet das Modal mit „LV-Position (Vertragsarbeit)“ und
+  mindestens eine Position existiert; ohne LV-Positionen startet das Modal mit "Vertragliche Arbeiten" und
   einem Feld für die Tätigkeiten. „Nicht vertragliche Arbeit“ bleibt für Arbeiten außerhalb des Vertrags wählbar.
 
 **Rapport-Kennzeichnung & Rapport-PDF**

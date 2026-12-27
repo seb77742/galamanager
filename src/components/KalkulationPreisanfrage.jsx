@@ -22,8 +22,34 @@ const STATUS_LABELS = {
   angebot: 'Angebot erhalten',
 };
 
-function initOfferDraft(pf) {
-  const draft = {};
+function supplierOfferTotal(item, supplier) {
+  let sum = 0;
+  let any = false;
+  for (const p of item.positions || []) {
+    const off = (supplier.offers || {})[String(p.id)] || (supplier.offers || {})[p.id];
+    if (!off || off.unit_price === null || off.unit_price === undefined || off.unit_price === '') continue;
+    const price = Number(off.unit_price);
+    if (!Number.isFinite(price)) continue;
+    const qty =
+      off.offered_quantity !== null && off.offered_quantity !== undefined && off.offered_quantity !== ''
+        ? Number(off.offered_quantity)
+        : Number(p.quantity) || 0;
+    if (!Number.isFinite(qty)) continue;
+    sum += price * qty;
+    any = true;
+  }
+  return any ? sum : null;
+}
+
+function inquiryOfferComparison(item) {
+  const offers = (item.suppliers || [])
+    .map((s) => ({ name: s.supplier_name, total: supplierOfferTotal(item, s) }))
+    .filter((o) => o.total !== null)
+    .sort((a, b) => a.total - b.total);
+  return { offers, best: offers[0] || null, worst: offers.length > 1 ? offers[offers.length - 1] : null };
+}
+
+function initOfferDraft(pf) {  const draft = {};
   for (const s of pf.suppliers || []) {
     draft[s.id] = {};
     for (const p of pf.positions || []) {
@@ -212,7 +238,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
           })),
         },
       });
-      toast('Preisspiegel wurde gespeichert.');
+      toast('Preisanfrage wurde gespeichert.');
       setPreisanfragen((list) => list.map((x) => (x.id === res.preisanfrage.id ? res.preisanfrage : x)));
       openDetail(res.preisanfrage);
     } catch (err) {
@@ -463,6 +489,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                     <th>Positionen</th>
                     <th>Lieferanten</th>
                     <th>Status</th>
+                    <th className="num">Angebote (netto)</th>
                     <th>Erstellt</th>
                     <th className="actions-col">Aktionen</th>
                   </tr>
@@ -471,6 +498,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                   {preisanfragen.map((item) => {
                     const angebote = (item.suppliers || []).filter((s) => s.status === 'angebot').length;
                     const angefragt = (item.suppliers || []).filter((s) => s.status === 'angefragt').length;
+                    const comparison = inquiryOfferComparison(item);
                     return (
                       <tr key={item.id}>
                         <td>
@@ -484,12 +512,36 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                           {angebote > 0 && <span className="badge badge-green"><span className="badge-dot" />{angebote} Angebot(e)</span>}{' '}
                           {angefragt === 0 && angebote === 0 && <span className="badge badge-gray"><span className="badge-dot" />offen</span>}
                         </td>
+                        <td className="num pf-compare-cell">
+                          {comparison.best ? (
+                            <>
+                              <strong className="pf-best-price">{fmtEuroUnit(comparison.best.total)}</strong>
+                              <span className="cell-sub cell-block">{comparison.best.name}</span>
+                              {comparison.worst && (
+                                <span className="cell-sub cell-block">
+                                  {comparison.offers.length} Angebote · höchstes {fmtEuroUnit(comparison.worst.total)} ({comparison.worst.name})
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="muted">–</span>
+                          )}
+                        </td>
                         <td className="nowrap">{fmtDate(String(item.created_at || '').slice(0, 10))}</td>
                         <td className="actions-col">
                           <div className="row-actions">
                             <button type="button" className="btn btn-sm btn-ghost" onClick={() => openDetail(item)}>
-                              Öffnen / Preisspiegel
+                              Öffnen
                             </button>
+                            <a
+                              className="btn btn-sm btn-ghost"
+                              href={`/api/kalkulation/preisanfragen/${item.id}/preisspiegel-pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Preisspiegel als PDF herunterladen"
+                            >
+                              <Download size={14} /> Preisspiegel-PDF
+                            </a>
                             <button
                               type="button"
                               className="icon-btn icon-btn-danger"
@@ -689,14 +741,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
             >
               <FileText size={15} /> Preisanfrage-PDF
             </a>
-            <a
-              className="btn btn-sm btn-ghost"
-              href={`/api/kalkulation/preisanfragen/${pf.id}/preisspiegel-pdf`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Download size={15} /> Preisspiegel-PDF
-            </a>
           </div>
 
           <details className="pf-meta-details">
@@ -821,7 +865,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               </span>
             </div>
             <button type="button" className="btn btn-primary btn-sm" onClick={savePreisspiegel} disabled={Boolean(busy)}>
-              {busy === 'save' ? 'Speichert …' : 'Preisspiegel speichern'}
+              {busy === 'save' ? 'Speichert …' : 'Preisanfrage speichern'}
             </button>
           </div>
 
@@ -921,7 +965,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
             </button>
             <div className="spacer" />
             <button type="button" className="btn btn-primary" onClick={savePreisspiegel} disabled={Boolean(busy)}>
-              {busy === 'save' ? 'Speichert …' : 'Preisspiegel speichern'}
+              {busy === 'save' ? 'Speichert …' : 'Preisanfrage speichern'}
             </button>
           </div>
         </div>

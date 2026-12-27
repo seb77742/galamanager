@@ -6483,3 +6483,17 @@ h4.lv-title-edit {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Preisanfragen-Übersicht: Vergleich der Angebote */
+.pf-list-table .row-actions {
+  flex-wrap: nowrap;
+}
+
+.pf-compare-cell {
+  min-width: 150px;
+}
+
+.pf-best-price {
+  color: var(--brand-800);
+  font-size: 13px;
+}

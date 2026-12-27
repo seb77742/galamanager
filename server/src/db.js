@@ -512,7 +512,7 @@ CREATE INDEX IF NOT EXISTS idx_kalk_positions_kalk ON kalkulation_positions(kalk
 CREATE INDEX IF NOT EXISTS idx_kalk_positions_title ON kalkulation_positions(title_id);
 ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS ansatz_override JSONB;
 
--- Kalkulationsbestandteile je LV-Position (DATAflor-Teilleistungen): Menge (gesamt für die Position) und Einzelkosten
+-- Kalkulationsbestandteile je LV-Position (DATAflor-Teilleistungen): Menge (Mengen-/Zeitansatz je Einheit der LV-Position) und Einzelkosten
 CREATE TABLE IF NOT EXISTS kalkulation_components (
   id SERIAL PRIMARY KEY,
   position_id INTEGER NOT NULL REFERENCES kalkulation_positions(id) ON DELETE CASCADE,
@@ -529,6 +529,32 @@ CREATE INDEX IF NOT EXISTS idx_kalk_components_pos ON kalkulation_components(pos
 ALTER TABLE kalkulation_components DROP CONSTRAINT IF EXISTS kalkulation_components_category_check;
 ALTER TABLE kalkulation_components ADD CONSTRAINT kalkulation_components_category_check
   CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
+
+-- Stammdatenpositionen: vorkalkulierte Positionen aus mehreren Teilleistungen (Beschreibung, Einheit, Bestandteile)
+CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_positionen (
+  id SERIAL PRIMARY KEY,
+  description TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  note TEXT,
+  arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_stamm_pos_ab ON kalkulation_stammdaten_positionen(arbeitsbereich_id);
+CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_position_components (
+  id SERIAL PRIMARY KEY,
+  stammdaten_position_id INTEGER NOT NULL REFERENCES kalkulation_stammdaten_positionen(id) ON DELETE CASCADE,
+  category TEXT NOT NULL CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer')),
+  stammdaten_id INTEGER REFERENCES kalkulation_stammdaten(id) ON DELETE SET NULL,
+  description TEXT NOT NULL,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  unit_cost NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_stamm_pos_comp ON kalkulation_stammdaten_position_components(stammdaten_position_id);
 
 -- Ausgegebene PDF-Dokumente je Vorkalkulation (Nummer und Datum bleiben stabil) + Nummernkreise
 CREATE TABLE IF NOT EXISTS kalkulation_documents (

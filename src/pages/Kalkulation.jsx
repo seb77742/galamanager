@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -19,10 +19,12 @@ import {
   Wrench,
   Sprout,
   Handshake,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { fmtEuro, fmtEuroUnit, fmtTimestampDate } from '../lib/format.js';
+import { fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js';
 import {
   KALK_CATEGORIES,
   KALK_CATEGORY_MAP,
@@ -34,6 +36,7 @@ import {
   normalizeAnsatz,
 } from '../lib/kalkulation.js';
 import AnsatzFields from '../components/KalkulationAnsatz.jsx';
+import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosition.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const CATEGORY_ICONS = {
@@ -318,10 +321,10 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
     try {
       if (isEdit) {
         await api(`/kalkulation/stammdaten/${item.id}`, { method: 'PUT', body: form });
-        toast('Stammdaten-Position wurde aktualisiert.');
+        toast('Teilleistung wurde aktualisiert.');
       } else {
         await api('/kalkulation/stammdaten', { method: 'POST', body: form });
-        toast('Stammdaten-Position wurde angelegt.');
+        toast('Teilleistung wurde angelegt.');
       }
       onSaved();
       onClose();
@@ -334,8 +337,8 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
 
   return (
     <Modal
-      title={isEdit ? 'Stammdaten-Position bearbeiten' : 'Neue Stammdaten-Position'}
-      subtitle="Grundlage für Positionen in der Vorkalkulation"
+      title={isEdit ? 'Teilleistung bearbeiten' : 'Neue Teilleistung (Kostenart)'}
+      subtitle="Stammdaten der Kostenart Lohn, Gerät, Material usw. – Grundlage für Bestandteile in Vorkalkulation und Stammdatenpositionen"
       onClose={busy ? undefined : onClose}
       size="md"
     >
@@ -388,7 +391,7 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
             Abbrechen
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Stammdaten-Position anlegen'}
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Teilleistung anlegen'}
           </button>
         </div>
       </form>
@@ -405,6 +408,7 @@ export default function Kalkulation() {
   });
   const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
+  const [stammPositionen, setStammPositionen] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -413,24 +417,33 @@ export default function Kalkulation() {
   const [search, setSearch] = useState('');
   const [stammSearch, setStammSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [expandedStammPos, setExpandedStammPos] = useState(null);
 
   const [kalkModalOpen, setKalkModalOpen] = useState(false);
   const [stammModal, setStammModal] = useState(null);
+  const [stammPosModal, setStammPosModal] = useState(null);
   const [abModal, setAbModal] = useState(null);
   const [deletingKalk, setDeletingKalk] = useState(null);
   const [deletingStamm, setDeletingStamm] = useState(null);
+  const [deletingStammPos, setDeletingStammPos] = useState(null);
   const [deletingAb, setDeletingAb] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api('/kalkulation'), api('/kalkulation/stammdaten'), api('/kalkulation/arbeitsbereiche')])
-      .then(([k, s, a]) => {
+    Promise.all([
+      api('/kalkulation'),
+      api('/kalkulation/stammdaten'),
+      api('/kalkulation/arbeitsbereiche'),
+      api('/kalkulation/stammdaten-positionen'),
+    ])
+      .then(([k, s, a, sp]) => {
         if (!alive) return;
         setKalkulationen(k.kalkulationen || []);
         setStammdaten(s.items || []);
         setArbeitsbereiche(a.items || []);
+        setStammPositionen(sp.items || []);
         setError('');
       })
       .catch((err) => {
@@ -503,8 +516,24 @@ export default function Kalkulation() {
     setDeleteError('');
     try {
       await api(`/kalkulation/stammdaten/${deletingStamm.id}`, { method: 'DELETE' });
-      toast(`Stammdaten-Position „${deletingStamm.name}“ wurde gelöscht.`);
+      toast(`Teilleistung „${deletingStamm.name}“ wurde gelöscht.`);
       setDeletingStamm(null);
+      reload();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function confirmDeleteStammPos() {
+    if (!deletingStammPos) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await api(`/kalkulation/stammdaten-positionen/${deletingStammPos.id}`, { method: 'DELETE' });
+      toast(`Stammdatenposition „${deletingStammPos.description}“ wurde gelöscht.`);
+      setDeletingStammPos(null);
       reload();
     } catch (err) {
       setDeleteError(err.message);
@@ -724,17 +753,20 @@ export default function Kalkulation() {
             <div className="spacer" />
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-ghost"
               onClick={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
             >
-              <Plus size={17} /> Stammdaten-Position
+              <Plus size={17} /> Teilleistung (Kostenart)
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setStammPosModal({ item: null })}>
+              <Plus size={17} /> Stammdatenposition
             </button>
           </div>
 
           <div className="card">
             <div className="card-head card-head-wrap">
               <div>
-                <h3>Kalkulations-Stammdaten</h3>
+                <h3>Kostenarten-Stammdaten (Teilleistungen)</h3>
                 <p>
                   Grundlage für die Vorkalkulation (DATAflor-Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
                   Entsorgung und Fremdleistung – mit Einheit und Preis (netto je Einheit).
@@ -744,10 +776,10 @@ export default function Kalkulation() {
             {filteredStamm.length === 0 ? (
               <EmptyState
                 icon={Layers}
-                title={stammdaten.length === 0 ? 'Noch keine Stammdaten' : 'Keine Stammdaten gefunden'}
+                title={stammdaten.length === 0 ? 'Noch keine Teilleistungen' : 'Keine Stammdaten gefunden'}
                 text={
                   stammdaten.length === 0
-                    ? 'Lege Stammdaten für die sechs Kostenarten an – daraus werden die Positionen der Vorkalkulation gebildet.'
+                    ? 'Lege Teilleistungen für die Kostenarten an – daraus werden die Bestandteile der Vorkalkulation und der Stammdatenpositionen gebildet.'
                     : 'Passe Suche oder Kostenart-Filter an, um andere Stammdaten-Positionen zu sehen.'
                 }
                 action={
@@ -757,7 +789,7 @@ export default function Kalkulation() {
                       className="btn btn-primary"
                       onClick={() => setStammModal({ item: null, category: 'lohn' })}
                     >
-                      <Plus size={17} /> Stammdaten-Position
+                      <Plus size={17} /> Teilleistung (Kostenart)
                     </button>
                   ) : hasStammFilter ? (
                     <button type="button" className="btn btn-ghost" onClick={resetStammFilters}>
@@ -805,7 +837,7 @@ export default function Kalkulation() {
                               <button
                                 type="button"
                                 className="icon-btn"
-                                title="Stammdaten bearbeiten"
+                                title="Teilleistung bearbeiten"
                                 onClick={() => setStammModal({ item: s, category: s.category })}
                               >
                                 <Pencil size={16} />
@@ -813,7 +845,7 @@ export default function Kalkulation() {
                               <button
                                 type="button"
                                 className="icon-btn icon-btn-danger"
-                                title="Stammdaten löschen"
+                                title="Teilleistung löschen"
                                 onClick={() => {
                                   setDeleteError('');
                                   setDeletingStamm(s);
@@ -824,6 +856,185 @@ export default function Kalkulation() {
                             </div>
                           </td>
                         </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="card kalk-stammpos-card">
+            <div className="card-head card-head-wrap">
+              <div>
+                <h3>Stammdatenpositionen (vorkalkuliert)</h3>
+                <p>
+                  Wiederverwendbare Positionen mit Beschreibung, Einheit und vorkalkulierten Bestandteilen aus mehreren
+                  Kostenarten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung). Beim Kalkulieren einer
+                  LV-Position lassen sich die Bestandteile übernehmen und werden dort mit dem Kalkulationsansatz des LV
+                  berechnet.
+                </p>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => setStammPosModal({ item: null })}>
+                <Plus size={17} /> Neue Stammdatenposition
+              </button>
+            </div>
+            {stammPositionen.length === 0 ? (
+              <EmptyState
+                icon={Layers}
+                title="Noch keine Stammdatenpositionen"
+                text="Lege eine Stammdatenposition mit Beschreibung, Einheit und Bestandteilen an – z. B. „Pflasterfläche herstellen“ aus Lohn, Material und Gerät."
+                action={
+                  <button type="button" className="btn btn-primary" onClick={() => setStammPosModal({ item: null })}>
+                    <Plus size={17} /> Neue Stammdatenposition
+                  </button>
+                }
+              />
+            ) : (
+              <div className="table-wrap">
+                <table className="table table-stammdaten table-stammpositionen">
+                  <thead>
+                    <tr>
+                      <th aria-label="Bestandteile anzeigen" />
+                      <th>Beschreibung</th>
+                      <th>Einheit</th>
+                      <th className="num">Bestandteile</th>
+                      <th className="num">EKT</th>
+                      <th className="num">EP netto (vorkalkuliert)</th>
+                      <th>Arbeitsbereich</th>
+                      <th>Notiz</th>
+                      <th className="actions-col">Aktionen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stammPositionen.map((sp) => {
+                      const open = expandedStammPos === sp.id;
+                      return (
+                        <Fragment key={sp.id}>
+                          <tr>
+                            <td className="nowrap">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title={open ? 'Bestandteile ausblenden' : 'Bestandteile anzeigen'}
+                                aria-expanded={open}
+                                onClick={() => setExpandedStammPos(open ? null : sp.id)}
+                              >
+                                {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                              </button>
+                            </td>
+                            <td>
+                              <strong>{sp.description}</strong>
+                            </td>
+                            <td className="nowrap">{sp.unit}</td>
+                            <td className="num nowrap">
+                              {sp.component_count} {sp.component_count === 1 ? 'Bestandteil' : 'Bestandteile'}
+                            </td>
+                            <td className="num nowrap">{fmtEuro(sp.calc?.base)}</td>
+                            <td className="num nowrap">
+                              <strong>{fmtEuro(sp.calc?.net)}</strong>
+                              <span className="cell-sub kalk-cell-sub">
+                                {sp.calc?.method === 'zuschlag2' ? 'Z2' : 'Z1'} · {sp.calc?.distribution === 'gleich' ? 'gleich' : 'ungleich'}
+                              </span>
+                            </td>
+                            <td>
+                              {sp.arbeitsbereich ? (
+                                <>
+                                  <span className="project-number">{sp.arbeitsbereich.number}</span> {sp.arbeitsbereich.name}
+                                </>
+                              ) : (
+                                <span className="muted">Standardansatz</span>
+                              )}
+                            </td>
+                            <td>{sp.note ? sp.note : <span className="muted">–</span>}</td>
+                            <td className="actions-col">
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="Stammdatenposition bearbeiten"
+                                  onClick={() => setStammPosModal({ item: sp })}
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn icon-btn-danger"
+                                  title="Stammdatenposition löschen"
+                                  onClick={() => {
+                                    setDeleteError('');
+                                    setDeletingStammPos(sp);
+                                  }}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          {open && (
+                            <tr className="kalk-stammpos-detail-row">
+                              <td colSpan={9}>
+                                <div className="kalk-stammpos-detail">
+                                  <div className="kalk-stammpos-detail-head">
+                                    <strong>Bestandteile je 1 {sp.unit || 'Einheit'}</strong>
+                                    <span className="cell-sub">
+                                      {sp.calc?.method === 'zuschlag2' ? 'Zuschlagskalkulation 2' : 'Zuschlagskalkulation 1'} ·{' '}
+                                      {sp.calc?.distribution === 'gleich' ? 'gleichbelastend' : 'ungleichbelastend'} ·{' '}
+                                      {sp.arbeitsbereich
+                                        ? `${sp.arbeitsbereich.number} · ${sp.arbeitsbereich.name}`
+                                        : 'Standardansatz'}
+                                    </span>
+                                  </div>
+                                  {sp.components.length === 0 ? (
+                                    <span className="muted">Keine Bestandteile hinterlegt.</span>
+                                  ) : (
+                                    <div className="table-wrap">
+                                      <table className="table kalk-comp-table kalk-stammpos-comps">
+                                        <thead>
+                                          <tr>
+                                            <th>Kostenart</th>
+                                            <th>Bezeichnung</th>
+                                            <th className="num">Menge je Einheit</th>
+                                            <th>Einheit</th>
+                                            <th className="num">EKT-Preis je Einheit</th>
+                                            <th className="num">BGK</th>
+                                            <th className="num">AGK</th>
+                                            <th className="num">WuG</th>
+                                            <th className="num">EKT</th>
+                                            <th className="num">Netto</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {sp.components.map((c) => (
+                                            <tr key={c.id}>
+                                              <td>
+                                                <span className={`badge badge-${KALK_CATEGORY_MAP[c.category]?.tone || 'gray'}`}>
+                                                  <span className="badge-dot" />
+                                                  {KALK_CATEGORY_MAP[c.category]?.label || c.category}
+                                                </span>
+                                              </td>
+                                              <td>{c.description}</td>
+                                              <td className="num nowrap">{fmtNum(c.quantity, 2)}</td>
+                                              <td>{c.unit || '–'}</td>
+                                              <td className="num nowrap">{fmtEuroUnit(c.base_unit_price ?? c.unit_cost)}</td>
+                                              <td className="num nowrap">{fmtEuro(c.bgk_amount)}</td>
+                                              <td className="num nowrap">{fmtEuro(c.agk_amount)}</td>
+                                              <td className="num nowrap">{fmtEuro(c.wug_amount)}</td>
+                                              <td className="num nowrap">{fmtEuro(c.base_cost)}</td>
+                                              <td className="num nowrap">
+                                                <strong>{fmtEuro(c.net_price)}</strong>
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
                       );
                     })}
                   </tbody>
@@ -948,6 +1159,16 @@ export default function Kalkulation() {
         />
       )}
 
+      {stammPosModal && (
+        <StammdatenPositionFormModal
+          item={stammPosModal.item}
+          stammdaten={stammdaten}
+          arbeitsbereiche={arbeitsbereiche}
+          onClose={() => setStammPosModal(null)}
+          onSaved={reload}
+        />
+      )}
+
       {deletingKalk && (
         <ConfirmDialog
           title="Vorkalkulation löschen?"
@@ -971,18 +1192,39 @@ export default function Kalkulation() {
 
       {deletingStamm && (
         <ConfirmDialog
-          title="Stammdaten-Position löschen?"
-          confirmLabel="Stammdaten-Position löschen"
+          title="Teilleistung löschen?"
+          confirmLabel="Teilleistung löschen"
           busy={deleteBusy}
           error={deleteError}
           onCancel={() => setDeletingStamm(null)}
           onConfirm={confirmDeleteStamm}
         >
           <p>
-            Soll die Stammdaten-Position <strong>„{deletingStamm.name}“</strong> (
+            Soll die Teilleistung <strong>„{deletingStamm.name}“</strong> (
             {KALK_CATEGORY_MAP[deletingStamm.category]?.label || deletingStamm.category}) gelöscht werden?
           </p>
-          <p className="muted">Bereits angelegte Vorkalkulationen behalten ihre Werte.</p>
+          <p className="muted">
+            Bereits angelegte Vorkalkulationen und Stammdatenpositionen behalten ihre Werte und Bestandteile.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {deletingStammPos && (
+        <ConfirmDialog
+          title="Stammdatenposition löschen?"
+          confirmLabel="Stammdatenposition löschen"
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => setDeletingStammPos(null)}
+          onConfirm={confirmDeleteStammPos}
+        >
+          <p>
+            Soll die Stammdatenposition <strong>„{deletingStammPos.description}“</strong> ({deletingStammPos.unit}) wirklich
+            gelöscht werden?
+          </p>
+          <p className="muted">
+            Bereits in LV-Positionen übernommene Bestandteile und bestehende Vorkalkulationen bleiben unverändert.
+          </p>
         </ConfirmDialog>
       )}
 

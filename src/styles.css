@@ -5504,3 +5504,215 @@ button.plan-item:hover {
     transition: none;
   }
 }
+
+/* Stammdatenpositionen (vorkalkuliert), Übernahme in LV-Positionen, automatische OZ */
+
+.kalk-stammpos-card {
+  margin-top: 16px;
+}
+
+.table-stammpositionen td {
+  vertical-align: middle;
+}
+
+.kalk-stammpos-detail-row td {
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.kalk-stammpos-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.kalk-stammpos-comps {
+  margin: 0;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.kalk-stammpos-comps th,
+.kalk-stammpos-comps td {
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.kalk-sp-pick {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kalk-sp-pick h4 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kalk-sp-pick .field-hint {
+  margin: 0;
+}
+
+.kalk-sp-pick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.kalk-sp-pick-row select {
+  flex: 1 1 320px;
+  min-width: 220px;
+}
+
+.kalk-sp-pick-empty {
+  margin-top: 8px !important;
+}
+
+.kalk-sp-pick-info {
+  margin-top: 8px !important;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.kalk-sp-summary {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.kalk-sp-summary h4 {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kalk-sp-summary .field-hint {
+  margin: 8px 0 0;
+}
+
+.kalk-sp-summary .kalk-item-preview {
+  margin: 0;
+}
+
+.kalk-sp-ansatz-name {
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+/* Kalkulieren-Fenster: 6 Kalkulationswerte einklappbar + Positionsnavigation */
+
+.kalk-pos-stats-wrap {
+  margin-top: 10px;
+}
+
+.kalk-pos-stats-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kalk-pos-stats-toggle:hover {
+  border-color: var(--line-strong);
+}
+
+.kalk-pos-stats-toggle-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kalk-pos-stats-toggle-title {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.kalk-pos-stats-toggle-fields {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.kalk-pos-stats-chevron {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.kalk-pos-stats-chevron svg {
+  transition: transform 0.18s ease;
+}
+
+.kalk-pos-stats-chevron.is-collapsed svg {
+  transform: rotate(-90deg);
+}
+
+.kalk-pos-stats-wrap .kalk-pos-stats {
+  margin-top: 8px;
+}
+
+.kalk-pos-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-right: auto;
+}
+
+.kalk-pos-nav-count {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kalk-pos-nav-count .cell-sub {
+  display: inline;
+  font-weight: 500;
+}
+
+@media (max-width: 700px) {
+  .kalk-pos-nav {
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .modal-foot {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kalk-pos-stats-chevron svg {
+    transition: none;
+  }
+}

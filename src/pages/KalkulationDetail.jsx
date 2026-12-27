@@ -211,7 +211,6 @@ function KalkTitleModal({ kalkulationId, title, defaultParentId = '', titles, on
   const toast = useToast();
   const isEdit = Boolean(title);
   const [form, setForm] = useState(() => ({
-    title_no: title?.title_no || '',
     name: title?.name || '',
     kind: title?.kind || (defaultParentId ? 'untertitel' : 'titel'),
     parent_id: title ? title.parent_id ?? '' : defaultParentId || '',
@@ -241,7 +240,6 @@ function KalkTitleModal({ kalkulationId, title, defaultParentId = '', titles, on
     setBusy(true);
     try {
       const body = {
-        title_no: form.title_no,
         name: form.name,
         kind: form.kind,
         parent_id: form.parent_id ? Number(form.parent_id) : null,
@@ -271,8 +269,17 @@ function KalkTitleModal({ kalkulationId, title, defaultParentId = '', titles, on
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
-          <Field label="Nummer / OZ" hint="optional, z. B. 01 oder 01.02">
-            <input value={form.title_no} onChange={set('title_no')} placeholder="z. B. 01" autoFocus />
+          <Field
+            label="Nummer / OZ"
+            hint={isEdit ? 'automatisch vergeben – bleibt bestehen' : 'wird automatisch vergeben (z. B. 01 oder 01.01)'}
+          >
+            <input
+              value={title?.title_no || ''}
+              placeholder="automatisch (z. B. 01.01)"
+              readOnly
+              disabled
+              aria-label="Automatisch vergebene Nummer / OZ"
+            />
           </Field>
           <Field label="Art" hint="GAEB-Gliederungsebene">
             <select value={form.kind} onChange={set('kind')}>
@@ -285,7 +292,7 @@ function KalkTitleModal({ kalkulationId, title, defaultParentId = '', titles, on
           </Field>
         </div>
         <Field label="Bezeichnung" required>
-          <input value={form.name} onChange={set('name')} placeholder="z. B. Erdarbeiten" required />
+          <input value={form.name} onChange={set('name')} placeholder="z. B. Erdarbeiten" autoFocus required />
         </Field>
         <Field
           label="Übergeordneter Titel"
@@ -322,7 +329,6 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
   const toast = useToast();
   const isEdit = Boolean(position);
   const [form, setForm] = useState(() => ({
-    position_no: position?.position_no || '',
     short_text: position?.short_text || '',
     description: position?.description || '',
     quantity: position ? String(position.quantity) : '',
@@ -345,7 +351,6 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
     setBusy(true);
     try {
       const body = {
-        position_no: form.position_no,
         short_text: form.short_text,
         description: form.description,
         quantity: qty,
@@ -377,8 +382,14 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-3">
-          <Field label="Pos. / OZ" hint="z. B. 01.02.0010">
-            <input value={form.position_no} onChange={set('position_no')} placeholder="01.02.0010" autoFocus />
+          <Field label="Pos. / OZ" hint="wird automatisch vergeben (z. B. 01.02.0010)">
+            <input
+              value={position?.position_no || ''}
+              placeholder="automatisch"
+              readOnly
+              disabled
+              aria-label="Automatisch vergebene Position / OZ"
+            />
           </Field>
           <Field label="Menge">
             <input type="number" min="0" step="0.01" value={form.quantity} onChange={set('quantity')} placeholder="z. B. 250" />
@@ -406,6 +417,7 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
             value={form.short_text}
             onChange={set('short_text')}
             placeholder="z. B. Oberboden abtragen"
+            autoFocus
           />
         </Field>
         <Field label="Langtext / Beschreibung" hint="Kurz- und/oder Langtext – mindestens eines angeben">
@@ -840,6 +852,7 @@ export default function KalkulationDetail() {
   const toast = useToast();
   const [data, setData] = useState(null);
   const [stammdaten, setStammdaten] = useState([]);
+  const [stammdatenPositionen, setStammdatenPositionen] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -874,13 +887,15 @@ export default function KalkulationDetail() {
       api('/kalkulation/stammdaten'),
       api('/addresses?type=kunde'),
       api('/kalkulation/arbeitsbereiche'),
+      api('/kalkulation/stammdaten-positionen'),
     ])
-      .then(([d, s, a, ab]) => {
+      .then(([d, s, a, ab, sp]) => {
         if (!alive) return;
         setData(d);
         setStammdaten(s.items || []);
         setCustomers(a.addresses || []);
         setArbeitsbereiche(ab.items || []);
+        setStammdatenPositionen(sp.items || []);
         setError('');
       })
       .catch((err) => {
@@ -1007,7 +1022,7 @@ export default function KalkulationDetail() {
       const res = await api(`/kalkulation/${kalk.id}/auftrag`, { method: 'POST' });
       setData(res);
       setAuftragOpen(false);
-      toast(`Auftrag angelegt: Projekt ${res.project?.project_number || ''}`);
+      toast(`Auftrag angelegt: Projekt ${res.project?.project_number || ''} – PDFs unter „Pläne und Dateien“ abgelegt.`);
       reload();
     } catch (err) {
       setAuftragError(err.message);
@@ -1506,9 +1521,13 @@ export default function KalkulationDetail() {
 
       {calcPosition && (
         <KalkulationPositionCalc
+          key={calcPosition.id}
           kalkulation={kalk}
           position={calcPosition}
+          positions={kalk.positions}
           stammdaten={stammdaten}
+          stammdatenPositionen={stammdatenPositionen}
+          onSelectPosition={setCalcPositionId}
           onClose={() => setCalcPositionId(null)}
           onChanged={reload}
         />
@@ -1600,6 +1619,11 @@ export default function KalkulationDetail() {
             Aus der Vorkalkulation <strong>„{kalk.title}“</strong> wird automatisch ein <strong>Projekt</strong> im Bereich
             Projekte angelegt. Das Leistungsverzeichnis (Angebot) wird mit allen Gliederungsebenen und kalkulierten
             Preisen ins Projekt übernommen.
+          </p>
+          <p>
+            Kopien von <strong>Angebot</strong> und <strong>Auftragsbestätigung</strong> (sowie vom{' '}
+            <strong>Kostenvoranschlag</strong>, falls vorhanden) werden als PDF-Dateien unter „Pläne und Dateien“ des
+            Projekts abgelegt – für Mitarbeiter nicht sichtbar.
           </p>
           <p className="muted">
             Positionen: {positionCount}

@@ -93,23 +93,9 @@ export function kalkulationPdfFilename(docType, docNumber) {
   return `${base}_${safe}.pdf`;
 }
 
-/**
- * Erzeugt ein Kunden-Dokument (Kostenvoranschlag, Angebot, Auftragsbestätigung oder Rechnung) als PDF-Download.
- */
-export function sendKalkulationPdf(res, { kalkulation, calc, document: docMeta, docType }) {
+// Zeichnet ein Kunden-Dokument (Kostenvoranschlag, Angebot, Auftragsbestätigung oder Rechnung) in ein PDFDocument
+function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType }) {
   const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
-  const filename = kalkulationPdfFilename(docType, docMeta.doc_number);
-  const doc = new PDFDocument({
-    size: 'A4',
-    margin: 50,
-    bufferPages: true,
-    info: { Title: `${docLabel} ${docMeta.doc_number}`, Author: 'Galamanager' },
-  });
-
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Cache-Control', 'no-store');
-  doc.pipe(res);
 
   // Kopf: Logo links, Dokumenttyp + Nummer/Datum rechts
   doc.image(LOGO_PATH, LEFT, 42, { width: 150 });
@@ -287,6 +273,44 @@ export function sendKalkulationPdf(res, { kalkulation, calc, document: docMeta, 
     doc.text(`Seite ${i + 1} von ${range.count}`, RIGHT - 80, 812, { width: 80, align: 'right', lineBreak: false });
     doc.page.margins.bottom = oldBottom;
   }
+}
 
+function createDocument(input) {
+  const docLabel = KALK_DOC_LABELS[input.docType] || 'Dokument';
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: 50,
+    bufferPages: true,
+    info: { Title: `${docLabel} ${input.document.doc_number}`, Author: 'Galamanager' },
+  });
+  drawKalkulationPdf(doc, input);
+  return doc;
+}
+
+/**
+ * Erzeugt ein Kunden-Dokument als PDF-Puffer (z. B. zum Archivieren in project_files).
+ * @returns {Promise<Buffer>}
+ */
+export function generateKalkulationPdfBuffer(input) {
+  return new Promise((resolve, reject) => {
+    const doc = createDocument(input);
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    doc.end();
+  });
+}
+
+/**
+ * Erzeugt ein Kunden-Dokument und sendet es als PDF-Download.
+ */
+export function sendKalkulationPdf(res, input) {
+  const filename = kalkulationPdfFilename(input.docType, input.document.doc_number);
+  const doc = createDocument(input);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  doc.pipe(res);
   doc.end();
 }

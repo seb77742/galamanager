@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
 import { fmtEuro, fmtEuroUnit, fmtNum } from '../lib/format.js';
@@ -42,11 +42,21 @@ const POSITION_TYPES_MAP = {
 
 // LV-Position nach DATAflor kalkulieren: Teilleistungen (Bestandteile) aus Stammdaten/manuel,
 // Zuschlagskalkulation 1/2 aus dem Kalkulationsansatz (LV bzw. abweichend je Position)
-export default function KalkulationPositionCalc({ kalkulation, position, stammdaten, onClose, onChanged }) {
+export default function KalkulationPositionCalc({
+  kalkulation,
+  position,
+  positions = [],
+  stammdaten,
+  stammdatenPositionen = [],
+  onSelectPosition,
+  onClose,
+  onChanged,
+}) {
   const toast = useToast();
   const ansatz = normalizeAnsatz(kalkulation.ansatz);
   const override = position.ansatz_override || null;
   const method = ansatz.method;
+  const [statsOpen, setStatsOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_COMPONENT_FORM);
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState('');
@@ -54,6 +64,43 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
   const [deletingComp, setDeletingComp] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [spId, setSpId] = useState('');
+  const [spBusy, setSpBusy] = useState(false);
+  const [spError, setSpError] = useState('');
+
+  const pickedSp = stammdatenPositionen.find((s) => String(s.id) === spId) || null;
+
+  // Navigation zwischen den LV-Positionen (Buttons + Pfeiltasten, außer in Eingabefeldern)
+  const navPositions = positions.length > 0 ? positions : [position];
+  const posIndex = navPositions.findIndex((p) => p.id === position.id);
+  const hasPrev = posIndex > 0;
+  const hasNext = posIndex >= 0 && posIndex < navPositions.length - 1;
+  const navBusy = busy || spBusy || deleteBusy || Boolean(deletingComp);
+
+  useEffect(() => {
+    const list = positions.length > 0 ? positions : [position];
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target;
+      const tag = (target?.tagName || '').toLowerCase();
+      // In Eingabefeldern (Cursor/Select/Auswahl) Pfeiltasten nicht abfangen
+      if (target?.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (navBusy) return;
+      const idx = list.findIndex((p) => p.id === position.id);
+      if (idx < 0) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        if (idx <= 0) return;
+        e.preventDefault();
+        onSelectPosition?.(list[idx - 1].id);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        if (idx >= list.length - 1) return;
+        e.preventDefault();
+        onSelectPosition?.(list[idx + 1].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [positions, position, navBusy, onSelectPosition]);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -146,6 +193,29 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
     }
   }
 
+  async function addFromStammdatenPosition() {
+    setSpError('');
+    if (!spId) return setSpError('Bitte eine Stammdatenposition auswählen.');
+    setSpBusy(true);
+    try {
+      const res = await api(
+        `/kalkulation/${kalkulation.id}/positions/${position.id}/components/from-stammdatenposition`,
+        { method: 'POST', body: { stammdaten_position_id: Number(spId) } }
+      );
+      toast(
+        `Stammdatenposition „${res.stammdaten_position?.description || 'Stammdatenposition'}“ mit ${
+          res.components?.length || 0
+        } Bestandteilen übernommen.`
+      );
+      setSpId('');
+      onChanged();
+    } catch (err) {
+      setSpError(err.message);
+    } finally {
+      setSpBusy(false);
+    }
+  }
+
   async function confirmDeleteComponent() {
     if (!deletingComp) return;
     setDeleteBusy(true);
@@ -172,8 +242,41 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
       <Modal
         title={`Position kalkulieren${position.position_no ? ` · ${position.position_no}` : ''}`}
         subtitle={position.short_text || (position.description || '').split('\n')[0] || 'LV-Position'}
-        onClose={busy || deleteBusy ? undefined : onClose}
+        onClose={busy || deleteBusy || spBusy ? undefined : onClose}
         size="xl"
+        footer={
+          <>
+            <div className="kalk-pos-nav">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => hasPrev && onSelectPosition?.(navPositions[posIndex - 1].id)}
+                disabled={!hasPrev || navBusy}
+                title="Vorherige Position (Pfeiltaste links)"
+                aria-label="Vorherige Position"
+              >
+                <ChevronLeft size={16} /> Vorherige
+              </button>
+              <span className="kalk-pos-nav-count">
+                Position {posIndex >= 0 ? posIndex + 1 : 1} von {navPositions.length}
+                <span className="cell-sub"> · Pfeiltasten ← →</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => hasNext && onSelectPosition?.(navPositions[posIndex + 1].id)}
+                disabled={!hasNext || navBusy}
+                title="Nächste Position (Pfeiltaste rechts)"
+                aria-label="Nächste Position"
+              >
+                Nächste <ChevronRight size={16} />
+              </button>
+            </div>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy || deleteBusy || spBusy}>
+              Schließen
+            </button>
+          </>
+        }
       >
         <div className="kalk-pos-head">
           {position.description && position.description !== position.short_text && (
@@ -199,39 +302,58 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
               </span>
             )}
           </div>
-          <div className="kalk-pos-stats is-dataflor">
-            <div>
-              <span>EKT je Einheit</span>
-              <strong>{fmtEuro(position.einzelkosten)}</strong>
-              <span className="cell-sub">Einzelkosten der Teilleistungen</span>
-            </div>
-            <div>
-              <span>BGK je Einheit</span>
-              <strong>{fmtEuro(position.bgk)}</strong>
-              <span className="cell-sub">Baustellengemeinkosten</span>
-            </div>
-            <div>
-              <span>AGK je Einheit</span>
-              <strong>{fmtEuro(position.agk)}</strong>
-              <span className="cell-sub">Allgemeine Geschäftskosten</span>
-            </div>
-            <div>
-              <span>WuG je Einheit</span>
-              <strong>{fmtEuro(position.wug)}</strong>
-              <span className="cell-sub">Wagnis und Gewinn</span>
-            </div>
-            <div>
-              <span>EP netto (je Einheit)</span>
-              <strong>{position.calculated ? fmtEuroUnit(position.unit_price) : '–'}</strong>
-              <span className="cell-sub">Summe der Bestandteile je LE</span>
-            </div>
-            <div>
-              <span>GP netto (Position)</span>
-              <strong>{fmtEuro(position.netto)}</strong>
-              <span className="cell-sub">
-                {fmtNum(position.quantity, 2)} {position.unit || ''} × EP
+          <div className="kalk-pos-stats-wrap">
+            <button
+              type="button"
+              className="kalk-pos-stats-toggle"
+              aria-expanded={statsOpen}
+              aria-controls="kalk-pos-stats"
+              onClick={() => setStatsOpen((v) => !v)}
+            >
+              <span className="kalk-pos-stats-toggle-label">
+                <span className="kalk-pos-stats-toggle-title">Kalkulationswerte (6 Felder)</span>
+                <span className="kalk-pos-stats-toggle-fields">EKT · BGK · AGK · WuG · EP netto · GP netto</span>
               </span>
-            </div>
+              <span className={`kalk-pos-stats-chevron ${statsOpen ? '' : 'is-collapsed'}`}>
+                <ChevronDown size={16} />
+              </span>
+            </button>
+            {statsOpen && (
+              <div className="kalk-pos-stats is-dataflor" id="kalk-pos-stats">
+                <div>
+                  <span>EKT je Einheit</span>
+                  <strong>{fmtEuro(position.einzelkosten)}</strong>
+                  <span className="cell-sub">Einzelkosten der Teilleistungen</span>
+                </div>
+                <div>
+                  <span>BGK je Einheit</span>
+                  <strong>{fmtEuro(position.bgk)}</strong>
+                  <span className="cell-sub">Baustellengemeinkosten</span>
+                </div>
+                <div>
+                  <span>AGK je Einheit</span>
+                  <strong>{fmtEuro(position.agk)}</strong>
+                  <span className="cell-sub">Allgemeine Geschäftskosten</span>
+                </div>
+                <div>
+                  <span>WuG je Einheit</span>
+                  <strong>{fmtEuro(position.wug)}</strong>
+                  <span className="cell-sub">Wagnis und Gewinn</span>
+                </div>
+                <div>
+                  <span>EP netto (je Einheit)</span>
+                  <strong>{position.calculated ? fmtEuroUnit(position.unit_price) : '–'}</strong>
+                  <span className="cell-sub">Summe der Bestandteile je LE</span>
+                </div>
+                <div>
+                  <span>GP netto (Position)</span>
+                  <strong>{fmtEuro(position.netto)}</strong>
+                  <span className="cell-sub">
+                    {fmtNum(position.quantity, 2)} {position.unit || ''} × EP
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -241,6 +363,66 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
           kalk={kalkulation}
           onChanged={onChanged}
         />
+
+        <div className="kalk-sp-pick">
+          <div>
+            <h4>Aus Stammdatenposition übernehmen</h4>
+            <p className="field-hint">
+              Übernimmt alle vorkalkulierten Bestandteile (Menge je LE) einer Stammdatenposition in diese LV-Position. Die
+              Preise werden hier mit dem Kalkulationsansatz des LV bzw. der Position berechnet.
+            </p>
+          </div>
+          {stammdatenPositionen.length === 0 ? (
+            <p className="field-hint kalk-sp-pick-empty">
+              Noch keine Stammdatenpositionen angelegt –{' '}
+              <a href="/kalkulation?tab=stammdaten" className="inline-link">
+                Stammdatenpositionen pflegen
+              </a>
+              .
+            </p>
+          ) : (
+            <div className="kalk-sp-pick-row">
+              <select
+                value={spId}
+                onChange={(e) => {
+                  setSpId(e.target.value);
+                  setSpError('');
+                }}
+                disabled={spBusy || busy}
+                aria-label="Stammdatenposition auswählen"
+              >
+                <option value="">Stammdatenposition wählen …</option>
+                {stammdatenPositionen.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.description} · {sp.unit} · {sp.component_count} {sp.component_count === 1 ? 'Bestandteil' : 'Bestandteile'}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={addFromStammdatenPosition}
+                disabled={!spId || spBusy || busy}
+              >
+                {spBusy ? 'Wird übernommen …' : 'Bestandteile übernehmen'}
+              </button>
+            </div>
+          )}
+          {pickedSp && (
+            <p className="field-hint kalk-sp-pick-info">
+              {pickedSp.component_count} Bestandteile je 1 {pickedSp.unit}:{' '}
+              {pickedSp.components
+                .map(
+                  (c) =>
+                    `${KALK_CATEGORY_MAP[c.category]?.label || c.category} ${c.description} (${fmtNum(c.quantity, 2)} ${
+                      c.unit || ''
+                    } × ${fmtEuroUnit(c.unit_cost)})`
+                )
+                .join(' · ')}
+            </p>
+          )}
+          {spError && <div className="alert alert-error">{spError}</div>}
+        </div>
 
         <div className="kalk-comp-section">
           <h4>Teilleistungen / Kalkulationsbestandteile (je Einheit der LV-Position)</h4>
@@ -463,12 +645,6 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
             </button>
           </div>
         </form>
-
-        <div className="form-actions kalk-comp-close">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy || deleteBusy}>
-            Schließen
-          </button>
-        </div>
       </Modal>
 
       {deletingComp && (

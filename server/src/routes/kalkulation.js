@@ -6,6 +6,7 @@ import {
   KALK_CATEGORY_KEYS,
   KALK_DOC_TYPES,
   KALK_DOC_PREFIX,
+  KALK_DOC_LABELS,
   KALK_ANSATZ_METHODS,
   KALK_DISTRIBUTIONS,
   normalizeKalkulation,
@@ -17,7 +18,7 @@ import {
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
-import { sendKalkulationPdf } from '../kalkulationPdf.js';
+import { sendKalkulationPdf, generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
 
 const router = Router();
 // Kalkulation ist ausschließlich für Admin und Bauleiter – Mitarbeiter sehen den Bereich nicht (auch nicht über die API)
@@ -35,6 +36,9 @@ const KALK_SELECT = `
 `;
 
 const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, created_at, updated_at';
+const STAMM_POSITION_COLUMNS = 'id, description, unit, note, arbeitsbereich_id, created_at, updated_at';
+const STAMM_POSITION_COMPONENT_COLUMNS =
+  'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const ARBEITSBEREICH_COLUMNS = 'id, number, name, method, distribution, settings, created_at, updated_at';
 const POSITION_COLUMNS =
   'id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, ansatz_override, created_at';
@@ -58,6 +62,10 @@ function parsePrice(value, label) {
 
 function normalizeStammdaten(row) {
   return { ...row, unit_price: Number(row.unit_price) || 0 };
+}
+
+function normalizeStammPositionComponent(row) {
+  return { ...row, quantity: Number(row.quantity) || 0, unit_cost: Number(row.unit_cost) || 0 };
 }
 
 function normalizePositionRow(row) {
@@ -383,6 +391,212 @@ router.delete('/stammdaten/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Stammdatenpositionen (vorkalkulierte Positionen aus mehreren Teilleistungen) ---
+
+function parseStammPositionFields(body, existing = null) {
+  const b = body || {};
+  const description = clean(b.description !== undefined ? b.description : existing?.description);
+  if (!description) throw new HttpError(400, 'Bitte eine Beschreibung angeben.');
+  if (description.length > 1000) throw new HttpError(400, 'Die Beschreibung ist zu lang.');
+  const unit = clean(b.unit !== undefined ? b.unit : existing?.unit);
+  if (!unit) throw new HttpError(400, 'Bitte eine Einheit angeben.');
+  if (unit.length > 20) throw new HttpError(400, 'Die Einheit ist zu lang.');
+  const note = clean(b.note !== undefined ? b.note : existing?.note);
+  if (note && note.length > 500) throw new HttpError(400, 'Die Notiz ist zu lang.');
+  let arbeitsbereichId = existing?.arbeitsbereich_id ?? null;
+  if (b.arbeitsbereich_id !== undefined) {
+    if (b.arbeitsbereich_id === null || b.arbeitsbereich_id === '') {
+      arbeitsbereichId = null;
+    } else {
+      const n = Number(b.arbeitsbereich_id);
+      if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Arbeitsbereich ist ungültig.');
+      arbeitsbereichId = n;
+    }
+  }
+  return { description, unit, note: note || null, arbeitsbereich_id: arbeitsbereichId };
+}
+
+async function parseStammPositionComponents(db, rawComponents) {
+  if (!Array.isArray(rawComponents)) throw new HttpError(400, 'Bitte die Bestandteile angeben.');
+  if (rawComponents.length === 0) throw new HttpError(400, 'Bitte mindestens einen Bestandteil angeben.');
+  if (rawComponents.length > 200) throw new HttpError(400, 'Zu viele Bestandteile (maximal 200).');
+  const out = [];
+  for (const raw of rawComponents) {
+    if (!raw || typeof raw !== 'object') throw new HttpError(400, 'Bestandteil ist ungültig.');
+    out.push(await parseComponentBody(db, raw));
+  }
+  return out;
+}
+
+async function requireArbeitsbereich(db, id) {
+  if (id === null || id === undefined) return;
+  const found = await db.query('SELECT 1 FROM kalkulation_arbeitsbereiche WHERE id = $1', [id]);
+  if (!found.rowCount) throw new HttpError(400, 'Arbeitsbereich nicht gefunden.');
+}
+
+// Stammdatenpositionen inkl. Bestandteile und vorkalkuliertem Preis (Ansatz des Arbeitsbereichs bzw. Standardansatz)
+async function fetchStammdatenPositionen(db = pool, id = null) {
+  const params = [];
+  let where = '';
+  if (id !== null) {
+    params.push(id);
+    where = 'WHERE id = $1';
+  }
+  const positions = (
+    await db.query(
+      `SELECT ${STAMM_POSITION_COLUMNS} FROM kalkulation_stammdaten_positionen ${where} ORDER BY description, id`,
+      params
+    )
+  ).rows;
+  if (positions.length === 0) return [];
+  const ids = positions.map((p) => p.id);
+  const compRows = (
+    await db.query(
+      `SELECT ${STAMM_POSITION_COMPONENT_COLUMNS} FROM kalkulation_stammdaten_position_components
+        WHERE stammdaten_position_id = ANY($1::int[]) ORDER BY stammdaten_position_id, sort_order, id`,
+      [ids]
+    )
+  ).rows.map(normalizeStammPositionComponent);
+  const compsByPos = new Map();
+  for (const comp of compRows) {
+    if (!compsByPos.has(comp.stammdaten_position_id)) compsByPos.set(comp.stammdaten_position_id, []);
+    compsByPos.get(comp.stammdaten_position_id).push(comp);
+  }
+  const abIds = [...new Set(positions.map((p) => p.arbeitsbereich_id).filter(Boolean))];
+  const abRows = abIds.length
+    ? (await db.query(`SELECT ${ARBEITSBEREICH_COLUMNS} FROM kalkulation_arbeitsbereiche WHERE id = ANY($1::int[])`, [abIds])).rows
+    : [];
+  const abMap = new Map(abRows.map((r) => [r.id, normalizeArbeitsbereich(r)]));
+  return positions.map((p) => {
+    const ab = p.arbeitsbereich_id ? abMap.get(p.arbeitsbereich_id) || null : null;
+    const ansatz = ab ? ab.settings : defaultAnsatz('zuschlag1');
+    const components = compsByPos.get(p.id) || [];
+    const calc = calcKalkulation(
+      { ansatz, vat_rate: 0 },
+      [{ id: 0, quantity: 1, unit: p.unit, components }]
+    );
+    const pos = calc.positions[0];
+    return {
+      ...p,
+      components: pos.components,
+      component_count: pos.components.length,
+      calculated: pos.calculated,
+      arbeitsbereich: ab
+        ? { id: ab.id, number: ab.number, name: ab.name, method: ab.method, distribution: ab.distribution }
+        : null,
+      ansatz_source: ab ? `${ab.number} · ${ab.name}` : 'Standardansatz (Zuschlagskalkulation 1)',
+      calc: {
+        method: calc.method,
+        distribution: calc.distribution,
+        base: pos.einzelkosten,
+        bgk: pos.bgk,
+        agk: pos.agk,
+        wug: pos.wug,
+        surcharge: pos.zuschlag,
+        herstellkosten: pos.herstellkosten,
+        selbstkosten: pos.selbstkosten,
+        net: pos.unit_price,
+      },
+    };
+  });
+}
+
+router.get('/stammdaten-positionen', async (req, res) => {
+  res.json({ items: await fetchStammdatenPositionen() });
+});
+
+router.post('/stammdaten-positionen', async (req, res) => {
+  const data = parseStammPositionFields(req.body || {});
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await requireArbeitsbereich(client, data.arbeitsbereich_id);
+    const components = await parseStammPositionComponents(client, (req.body || {}).components);
+    const posRes = await client.query(
+      `INSERT INTO kalkulation_stammdaten_positionen (description, unit, note, arbeitsbereich_id, created_by)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [data.description, data.unit, data.note, data.arbeitsbereich_id, req.user.id]
+    );
+    const posId = posRes.rows[0].id;
+    for (let i = 0; i < components.length; i++) {
+      const c = components[i];
+      await client.query(
+        `INSERT INTO kalkulation_stammdaten_position_components
+           (stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [posId, c.category, c.stammdaten_id, c.description, c.quantity, c.unit, c.unit_cost, i + 1]
+      );
+    }
+    await client.query('COMMIT');
+    const [item] = await fetchStammdatenPositionen(pool, posId);
+    res.status(201).json({ item });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+router.put('/stammdaten-positionen/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Stammdatenpositions-ID ist ungültig.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = (
+      await client.query(`SELECT ${STAMM_POSITION_COLUMNS} FROM kalkulation_stammdaten_positionen WHERE id = $1 FOR UPDATE`, [id])
+    ).rows[0];
+    if (!existing) throw new HttpError(404, 'Stammdatenposition nicht gefunden.');
+    const data = parseStammPositionFields(req.body || {}, existing);
+    await requireArbeitsbereich(client, data.arbeitsbereich_id);
+    const rawComponents =
+      (req.body || {}).components !== undefined
+        ? (req.body || {}).components
+        : (
+            await client.query(
+              `SELECT category, stammdaten_id, description, quantity, unit, unit_cost
+                 FROM kalkulation_stammdaten_position_components
+                WHERE stammdaten_position_id = $1 ORDER BY sort_order, id`,
+              [id]
+            )
+          ).rows;
+    const components = await parseStammPositionComponents(client, rawComponents);
+    await client.query(
+      `UPDATE kalkulation_stammdaten_positionen
+          SET description = $1, unit = $2, note = $3, arbeitsbereich_id = $4, updated_at = now()
+        WHERE id = $5`,
+      [data.description, data.unit, data.note, data.arbeitsbereich_id, id]
+    );
+    await client.query('DELETE FROM kalkulation_stammdaten_position_components WHERE stammdaten_position_id = $1', [id]);
+    for (let i = 0; i < components.length; i++) {
+      const c = components[i];
+      await client.query(
+        `INSERT INTO kalkulation_stammdaten_position_components
+           (stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [id, c.category, c.stammdaten_id, c.description, c.quantity, c.unit, c.unit_cost, i + 1]
+      );
+    }
+    await client.query('COMMIT');
+    const [item] = await fetchStammdatenPositionen(pool, id);
+    res.json({ item });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+router.delete('/stammdaten-positionen/:id', async (req, res) => {
+  const { rowCount } = await pool.query('DELETE FROM kalkulation_stammdaten_positionen WHERE id = $1', [
+    Number(req.params.id),
+  ]);
+  if (!rowCount) throw new HttpError(404, 'Stammdatenposition nicht gefunden.');
+  res.json({ ok: true });
+});
+
 // --- Vorkalkulationen (Kopfdaten, Arbeitsbereich, Kalkulationsansatz DATAflor) ---
 
 function legacyAnsatzFromBody(b) {
@@ -551,14 +765,86 @@ router.post('/', async (req, res) => {
   }
 });
 
-// --- Leistungsverzeichnis: Gliederungsebenen (Los / Titel / Untertitel) ---
+// --- Leistungsverzeichnis: Gliederungsebenen (Los / Titel / Untertitel), OZ automatisch nummerieren ---
+
+const padNo = (n, len) => String(n).padStart(len, '0');
+
+function trailingNumber(value) {
+  const match = /(\d+)\s*$/.exec(String(value || '').trim());
+  return match ? parseInt(match[1], 10) : null;
+}
+
+// Nächste Titelnummer: oberste Ebene fortlaufend 01, 02 …; Untertitel hierarchisch 01.01, 01.02 …
+async function nextTitleNo(db, kalkulationId, parentId) {
+  let parentNo = null;
+  if (parentId) {
+    const parent = (
+      await db.query('SELECT id, title_no FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
+        parentId,
+        kalkulationId,
+      ])
+    ).rows[0];
+    if (!parent) throw new HttpError(400, 'Übergeordneter Titel nicht gefunden.');
+    parentNo = clean(parent.title_no) || (await ensureTitleNo(db, kalkulationId, parent));
+  }
+  const rows = parentId
+    ? (
+        await db.query('SELECT title_no FROM kalkulation_titles WHERE kalkulation_id = $1 AND parent_id = $2', [
+          kalkulationId,
+          parentId,
+        ])
+      ).rows
+    : (
+        await db.query('SELECT title_no FROM kalkulation_titles WHERE kalkulation_id = $1 AND parent_id IS NULL', [
+          kalkulationId,
+        ])
+      ).rows;
+  let max = 0;
+  for (const r of rows) {
+    const n = trailingNumber(r.title_no);
+    if (n !== null) max = Math.max(max, n);
+  }
+  return parentNo ? `${parentNo}.${padNo(max + 1, 2)}` : padNo(max + 1, 2);
+}
+
+async function ensureTitleNo(db, kalkulationId, title) {
+  const current = clean(title.title_no);
+  if (current) return current;
+  const titleNo = await nextTitleNo(db, kalkulationId, title.parent_id || null);
+  await db.query('UPDATE kalkulation_titles SET title_no = $1 WHERE id = $2 AND kalkulation_id = $3', [
+    titleNo,
+    title.id,
+    kalkulationId,
+  ]);
+  return titleNo;
+}
+
+// Nächste Positions-OZ innerhalb eines Titels: <Titel-OZ>.<fortlaufend 4-stellig in 10er-Schritten> (z. B. 01.02.0010)
+async function nextPositionNo(db, kalkulationId, title) {
+  const titleNo = clean(title.title_no) || (await ensureTitleNo(db, kalkulationId, title));
+  const rows = (
+    await db.query('SELECT position_no FROM kalkulation_positions WHERE kalkulation_id = $1 AND title_id = $2', [
+      kalkulationId,
+      title.id,
+    ])
+  ).rows;
+  let max = 0;
+  for (const r of rows) {
+    const n = trailingNumber(r.position_no);
+    if (n !== null) max = Math.max(max, n);
+  }
+  const next = (Math.floor(max / 10) + 1) * 10;
+  return `${titleNo}.${padNo(next, 4)}`;
+}
 
 async function parseTitleBody(db, kalkulationId, body, existing = null) {
   const b = body || {};
   const name = b.name !== undefined ? clean(b.name) : existing?.name || null;
   if (!name) throw new HttpError(400, 'Bitte eine Titelbezeichnung angeben.');
   if (name.length > 200) throw new HttpError(400, 'Die Titelbezeichnung ist zu lang.');
-  const title_no = b.title_no !== undefined ? clean(b.title_no) : existing ? existing.title_no : null;
+  let title_no = b.title_no !== undefined ? clean(b.title_no) : existing ? existing.title_no : null;
+  // Bestehende Titel behalten ihre OZ; neue Titel werden ohne Angabe automatisch nummeriert.
+  if (!title_no && existing) title_no = clean(existing.title_no);
   if (title_no && title_no.length > 50) throw new HttpError(400, 'Die Nummer / OZ ist zu lang.');
 
   const rawParent = b.parent_id !== undefined ? b.parent_id : existing ? existing.parent_id : null;
@@ -601,6 +887,8 @@ router.post('/:id/titles', async (req, res) => {
   const kalkulationId = Number(req.params.id);
   await requireKalkulation(kalkulationId);
   const data = await parseTitleBody(pool, kalkulationId, req.body || {});
+  // OZ automatisch vergeben, wenn keine angegeben wurde (Standard in der Oberfläche)
+  if (!data.title_no) data.title_no = await nextTitleNo(pool, kalkulationId, data.parent_id);
   const maxRes = await pool.query(
     `SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_titles
       WHERE kalkulation_id = $1 AND parent_id IS NOT DISTINCT FROM $2::int`,
@@ -652,7 +940,9 @@ router.delete('/:id/titles/:titleId', async (req, res) => {
 
 function parsePositionBody(body, existing = null) {
   const b = body || {};
-  const position_no = b.position_no !== undefined ? clean(b.position_no) : existing ? existing.position_no : null;
+  let position_no = b.position_no !== undefined ? clean(b.position_no) : existing ? existing.position_no : null;
+  // Bestehende Positionen behalten ihre OZ; neue Positionen werden ohne Angabe automatisch nummeriert.
+  if (!position_no && existing) position_no = clean(existing.position_no);
   if (position_no && position_no.length > 80) throw new HttpError(400, 'Die Position / OZ ist zu lang.');
   const short_text = b.short_text !== undefined ? clean(b.short_text) : existing ? existing.short_text : null;
   const rawDesc = b.description !== undefined ? clean(b.description) : existing ? existing.description : null;
@@ -679,10 +969,14 @@ router.post('/:id/positions', async (req, res) => {
   const titleId = Number(body.title_id);
   if (!Number.isInteger(titleId) || titleId <= 0) throw new HttpError(400, 'Bitte einen Titel auswählen.');
   const title = (
-    await pool.query('SELECT id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [titleId, kalkulationId])
+    await pool.query('SELECT id, title_no, parent_id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
+      titleId,
+      kalkulationId,
+    ])
   ).rows[0];
   if (!title) throw new HttpError(400, 'Titel nicht gefunden.');
   const data = parsePositionBody(body);
+  if (!data.position_no) data.position_no = await nextPositionNo(pool, kalkulationId, title);
   const maxRes = await pool.query(
     'SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_positions WHERE title_id = $1',
     [titleId]
@@ -864,6 +1158,57 @@ router.post('/:id/positions/:positionId/components', async (req, res) => {
   );
   await touchKalkulation(pool, kalkulationId);
   res.status(201).json({ component: normalizeComponentRow(rows[0]) });
+});
+
+// Bestandteile einer Stammdatenposition (vorkalkulierte Position) als Teilleistungen in die LV-Position übernehmen
+router.post('/:id/positions/:positionId/components/from-stammdatenposition', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const positionId = Number(req.params.positionId);
+  await requireKalkulation(kalkulationId);
+  await requirePosition(pool, kalkulationId, positionId);
+  const spId = Number((req.body || {}).stammdaten_position_id);
+  if (!Number.isInteger(spId) || spId <= 0) throw new HttpError(400, 'Bitte eine Stammdatenposition auswählen.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const sp = (
+      await client.query('SELECT id, description FROM kalkulation_stammdaten_positionen WHERE id = $1', [spId])
+    ).rows[0];
+    if (!sp) throw new HttpError(404, 'Stammdatenposition nicht gefunden.');
+    const comps = (
+      await client.query(
+        `SELECT category, stammdaten_id, description, quantity, unit, unit_cost
+           FROM kalkulation_stammdaten_position_components
+          WHERE stammdaten_position_id = $1 ORDER BY sort_order, id`,
+        [spId]
+      )
+    ).rows;
+    if (comps.length === 0) throw new HttpError(400, 'Die Stammdatenposition enthält keine Bestandteile.');
+    const maxRes = await client.query(
+      'SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_components WHERE position_id = $1',
+      [positionId]
+    );
+    let order = Number(maxRes.rows[0].m) || 0;
+    const components = [];
+    for (const c of comps) {
+      order += 1;
+      const { rows } = await client.query(
+        `INSERT INTO kalkulation_components (
+           position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${COMPONENT_COLUMNS}`,
+        [positionId, c.category, c.stammdaten_id, c.description, c.quantity, c.unit, c.unit_cost, order]
+      );
+      components.push(normalizeComponentRow(rows[0]));
+    }
+    await touchKalkulation(client, kalkulationId);
+    await client.query('COMMIT');
+    res.status(201).json({ components, stammdaten_position: sp });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 router.put('/:id/positions/:positionId/components/:componentId', async (req, res) => {
@@ -1080,45 +1425,50 @@ router.get('/:id/gaeb-export', async (req, res) => {
 
 // --- Dokumente als PDF (Kostenvoranschlag, Angebot, Auftragsbestätigung, Rechnung) ---
 
+// Dokumentnummer/Datum sicherstellen – läuft innerhalb einer bestehenden Transaktion (db = Client)
+async function ensureKalkulationDocumentWithDb(db, kalkulationId, docType) {
+  let doc = (
+    await db.query(
+      `SELECT id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at
+         FROM kalkulation_documents WHERE kalkulation_id = $1 AND doc_type = $2`,
+      [kalkulationId, docType]
+    )
+  ).rows[0];
+  if (doc) return doc;
+  const year = await berlinYear(db);
+  const prefix = KALK_DOC_PREFIX[docType];
+  // Bereits vergebene Nummern (z. B. vorhandene Dokumente ohne Zählerstand) berücksichtigen
+  const maxRes = await db.query(
+    `SELECT COALESCE(MAX((regexp_match(doc_number, '([0-9]+)$'))[1]::int), 0) AS m
+       FROM kalkulation_documents
+      WHERE doc_type = $1 AND doc_number LIKE $2`,
+    [docType, `${prefix}-${year}-%`]
+  );
+  const nextFromDocs = (Number(maxRes.rows[0].m) || 0) + 1;
+  const counter = await db.query(
+    `INSERT INTO kalkulation_document_counters (doc_type, year, last_no) VALUES ($1, $2, $3)
+     ON CONFLICT (doc_type, year) DO UPDATE SET last_no = GREATEST(kalkulation_document_counters.last_no, $3 - 1) + 1
+     RETURNING last_no`,
+    [docType, year, nextFromDocs]
+  );
+  const docNumber = `${prefix}-${year}-${String(counter.rows[0].last_no).padStart(4, '0')}`;
+  doc = (
+    await db.query(
+      `INSERT INTO kalkulation_documents (kalkulation_id, doc_type, doc_number, doc_date)
+       VALUES ($1, $2, $3, (now() AT TIME ZONE 'Europe/Berlin')::date)
+       ON CONFLICT (kalkulation_id, doc_type) DO UPDATE SET doc_type = EXCLUDED.doc_type
+       RETURNING id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at`,
+      [kalkulationId, docType, docNumber]
+    )
+  ).rows[0];
+  return doc;
+}
+
 async function ensureKalkulationDocument(kalkulationId, docType) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let doc = (
-      await client.query(
-        `SELECT id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at
-           FROM kalkulation_documents WHERE kalkulation_id = $1 AND doc_type = $2`,
-        [kalkulationId, docType]
-      )
-    ).rows[0];
-    if (!doc) {
-      const year = await berlinYear(client);
-      const prefix = KALK_DOC_PREFIX[docType];
-      // Bereits vergebene Nummern (z. B. vorhandene Dokumente ohne Zählerstand) berücksichtigen
-      const maxRes = await client.query(
-        `SELECT COALESCE(MAX((regexp_match(doc_number, '([0-9]+)$'))[1]::int), 0) AS m
-           FROM kalkulation_documents
-          WHERE doc_type = $1 AND doc_number LIKE $2`,
-        [docType, `${prefix}-${year}-%`]
-      );
-      const nextFromDocs = (Number(maxRes.rows[0].m) || 0) + 1;
-      const counter = await client.query(
-        `INSERT INTO kalkulation_document_counters (doc_type, year, last_no) VALUES ($1, $2, $3)
-         ON CONFLICT (doc_type, year) DO UPDATE SET last_no = GREATEST(kalkulation_document_counters.last_no, $3 - 1) + 1
-         RETURNING last_no`,
-        [docType, year, nextFromDocs]
-      );
-      const docNumber = `${prefix}-${year}-${String(counter.rows[0].last_no).padStart(4, '0')}`;
-      doc = (
-        await client.query(
-          `INSERT INTO kalkulation_documents (kalkulation_id, doc_type, doc_number, doc_date)
-           VALUES ($1, $2, $3, (now() AT TIME ZONE 'Europe/Berlin')::date)
-           ON CONFLICT (kalkulation_id, doc_type) DO UPDATE SET doc_type = EXCLUDED.doc_type
-           RETURNING id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at`,
-          [kalkulationId, docType, docNumber]
-        )
-      ).rows[0];
-    }
+    const doc = await ensureKalkulationDocumentWithDb(client, kalkulationId, docType);
     await client.query('COMMIT');
     return doc;
   } catch (err) {
@@ -1271,6 +1621,46 @@ router.post('/:id/auftrag', async (req, res) => {
         WHERE id = $2`,
       [projectId, id]
     );
+
+    // Kopien der Dokumente als PDF unter „Pläne und Dateien“ ablegen – nur für Admin/Bauleiter sichtbar:
+    // Angebot und Auftragsbestätigung immer, Kostenvoranschlag nur falls bereits vorhanden.
+    const detailTx = await fetchKalkulationDetail(id, client);
+    const calcPdf = { ...detailTx.kalkulation.calc, positions: detailTx.kalkulation.positions };
+    const kvExists = (
+      await client.query(
+        "SELECT 1 FROM kalkulation_documents WHERE kalkulation_id = $1 AND doc_type = 'kostenvoranschlag'",
+        [id]
+      )
+    ).rowCount > 0;
+    const archiveTypes = kvExists
+      ? ['kostenvoranschlag', 'angebot', 'auftragsbestaetigung']
+      : ['angebot', 'auftragsbestaetigung'];
+    for (const docType of archiveTypes) {
+      const docMeta = await ensureKalkulationDocumentWithDb(client, id, docType);
+      const pdfBuf = await generateKalkulationPdfBuffer({
+        kalkulation: detailTx.kalkulation,
+        calc: calcPdf,
+        document: docMeta,
+        docType,
+      });
+      const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
+      const title = `${docLabel} ${docMeta.doc_number}`.slice(0, 200);
+      const filename = kalkulationPdfFilename(docType, docMeta.doc_number);
+      await client.query(
+        `INSERT INTO project_files (
+           project_id, kind, title, note, filename, mime_type, size_bytes, data, visible_to_employees, created_by)
+         VALUES ($1, 'plan', $2, $3, $4, 'application/pdf', $5, $6, FALSE, $7)`,
+        [
+          projectId,
+          title,
+          `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
+          filename,
+          pdfBuf.length,
+          pdfBuf,
+          req.user.id,
+        ]
+      );
+    }
     await client.query('COMMIT');
     const detail = await fetchKalkulationDetail(id);
     res.status(201).json(detail);

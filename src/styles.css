@@ -4125,6 +4125,109 @@ button.plan-item:hover {
   }
 }
 
+/* ---------- Bauakte (Projektseite): Kategorien für hochgeladene Dateien ---------- */
+
+.bauakte-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.bauakte-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.bauakte-tab:hover {
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+  color: var(--brand-800);
+}
+
+.bauakte-tab.is-active {
+  background: var(--brand-700);
+  border-color: var(--brand-700);
+  color: #ffffff;
+}
+
+.bauakte-tab svg {
+  flex-shrink: 0;
+}
+
+.bauakte-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.bauakte-tab.is-active .bauakte-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.bauakte-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bauakte-group + .bauakte-group {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.bauakte-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bauakte-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.bauakte-group-title svg {
+  flex-shrink: 0;
+  color: var(--brand-700);
+}
+
+.bauakte-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* Rapport-Schalter in Material- und Geräteliste */
 
 .rapport-switch {

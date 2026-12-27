@@ -390,11 +390,11 @@ CREATE TABLE IF NOT EXISTS bautagebuch (
 );
 CREATE INDEX IF NOT EXISTS idx_bautagebuch_project_date ON bautagebuch(project_id, date);
 
--- Projektdateien: Bilder („Bilder“), Aufmaße („Aufmaße“, Bilder oder PDFs) und Pläne/Dateien („Pläne und Dateien“) je Projekt
+-- Projektdateien (Bauakte): Kategorien Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr, Dokumentation je Projekt
 CREATE TABLE IF NOT EXISTS project_files (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('bild', 'aufmass', 'plan')),
+  kind TEXT NOT NULL CHECK (kind IN ('bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation')),
   title TEXT,
   note TEXT,
   filename TEXT NOT NULL,
@@ -415,6 +415,9 @@ ALTER TABLE project_files ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE project_files DROP CONSTRAINT IF EXISTS project_files_kind_check;
 ALTER TABLE project_files ADD CONSTRAINT project_files_kind_check CHECK (kind IN ('bild', 'aufmass', 'plan'));
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS visible_to_employees BOOLEAN NOT NULL DEFAULT TRUE;
+-- Nachrüstung Bauakte: Kategorien Schriftverkehr ('schriftverkehr') und Dokumentation ('dokumentation')
+ALTER TABLE project_files DROP CONSTRAINT IF EXISTS project_files_kind_check;
+ALTER TABLE project_files ADD CONSTRAINT project_files_kind_check CHECK (kind IN ('bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation'));
 
 -- Bautagebuch-Prüfung/Genehmigung je Tag (Bauleiter/Admin); kein Eintrag = noch ungeprüft (offen)
 CREATE TABLE IF NOT EXISTS bautagebuch_reviews (

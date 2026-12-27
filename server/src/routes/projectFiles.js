@@ -12,12 +12,39 @@ import {
 const router = Router();
 router.use(requireAuth);
 
-// Art der Projektdatei:
-// - bild:    Bilder („Bilder“) – nur JPG/PNG/WebP (mit EXIF-/Gerätestandort)
-// - aufmass: Aufmaße – Bilder (JPG/PNG/WebP) oder PDF
-// - plan:    Pläne und Dateien – PDF, Bilder, Word/Excel/PowerPoint oder DWG;
-//            nur Admin/Bauleiter pflegen, je Datei einstellbar ob Mitarbeiter sie einsehen dürfen
-const FILE_KINDS = ['bild', 'aufmass', 'plan'];
+// Kategorien der Bauakte für hochgeladene Projektdateien (Spalte project_files.kind):
+// - bild:           Bilder – nur JPG/PNG/WebP (mit EXIF-/Gerätestandort)
+// - aufmass:        Aufmaße – Bilder (JPG/PNG/WebP) oder PDF
+// - plan:           Pläne und Dateien – PDF, Bilder, Word/Excel/PowerPoint oder DWG
+// - schriftverkehr: Schriftverkehr – wie Pläne und Dateien
+// - dokumentation:  Dokumentation – wie Pläne und Dateien
+// Dokument-Kategorien (plan, schriftverkehr, dokumentation): nur Admin/Bauleiter pflegen,
+// je Datei einstellbar, ob Mitarbeiter sie einsehen dürfen.
+const FILE_CATEGORIES = ['bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation'];
+const DOCUMENT_CATEGORIES = ['plan', 'schriftverkehr', 'dokumentation'];
+const CATEGORY_LABELS = {
+  bild: 'Bilder',
+  aufmass: 'Aufmaße',
+  plan: 'Pläne und Dateien',
+  schriftverkehr: 'Schriftverkehr',
+  dokumentation: 'Dokumentation',
+};
+
+function isDocumentCategory(kind) {
+  return DOCUMENT_CATEGORIES.includes(kind);
+}
+
+// Kategorie aus Anfrage lesen: neuer Name `category`, alter Name `kind` bleibt als Alias gültig
+function readCategory(value) {
+  const category = clean(value);
+  return FILE_CATEGORIES.includes(category) ? category : '';
+}
+
+// Datei-Metadaten inkl. Kategorie und Kategorie-Bezeichnung für die Bauakte
+function withCategory(row) {
+  if (!row) return row;
+  return { ...row, category: row.kind, category_label: CATEGORY_LABELS[row.kind] || row.kind };
+}
 
 const MIME_EXT = {
   'image/jpeg': 'jpg',
@@ -69,56 +96,69 @@ function parseVisibleToEmployees(value) {
   return !(value === false || value === 'false' || value === 0 || value === '0');
 }
 
-// Dateien eines Projekts (optional gefiltert nach kind=bild|aufmass|plan), ohne Dateiinhalt.
-// Mitarbeiter sehen nur Dateien, die für sie freigegeben sind (bei „Pläne und Dateien“ je Datei einstellbar).
+// Dateien eines Projekts (optional gefiltert nach category bzw. kind), ohne Dateiinhalt.
+// Mitarbeiter sehen nur Dateien, die für sie freigegeben sind (bei Dokumenten je Datei einstellbar).
 router.get('/', async (req, res) => {
   const projectId = Number(req.query.project_id);
   if (!projectId) throw new HttpError(400, 'Bitte project_id angeben.');
-  const kind = clean(req.query.kind);
-  if (kind && !FILE_KINDS.includes(kind)) {
-    throw new HttpError(400, 'Bitte kind=bild, kind=aufmass oder kind=plan angeben.');
+  const rawCategory = req.query.category !== undefined ? req.query.category : req.query.kind;
+  const category = clean(rawCategory);
+  if (category && !FILE_CATEGORIES.includes(category)) {
+    throw new HttpError(
+      400,
+      'Bitte eine gültige Kategorie angeben (bild, aufmass, plan, schriftverkehr oder dokumentation).'
+    );
   }
   const params = [projectId];
   let where = 'WHERE f.project_id = $1';
-  if (kind) {
-    params.push(kind);
+  if (category) {
+    params.push(category);
     where += ` AND f.kind = $${params.length}`;
   }
   if (req.user.role === 'mitarbeiter') {
     where += ' AND f.visible_to_employees = TRUE';
   }
   const { rows } = await pool.query(`${FILE_SELECT} ${where} ORDER BY f.created_at DESC, f.id DESC`, params);
-  res.json({ files: rows });
+  res.json({
+    files: rows.map(withCategory),
+    categories: FILE_CATEGORIES.map((key) => ({ key, label: CATEGORY_LABELS[key] })),
+  });
 });
 
-// Datei hochladen (Base64) – alle angemeldeten Rollen:
-// „bild“: nur Bilder; „aufmass“: Bilder oder PDF; „plan“: nur Admin/Bauleiter (Dokumente/Pläne)
+// Datei hochladen (Base64) und einer Bauakte-Kategorie zuordnen:
+// „bild“: nur Bilder; „aufmass“: Bilder oder PDF; „plan“/„schriftverkehr“/„dokumentation“:
+// PDF, Bilder, Word/Excel/PowerPoint oder DWG – nur Admin/Bauleiter (Dokumente)
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
-  const kind = clean(body.kind);
+  const rawCategory = body.category !== undefined && body.category !== null && body.category !== '' ? body.category : body.kind;
+  const category = readCategory(rawCategory);
   if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
-  if (!FILE_KINDS.includes(kind)) {
-    throw new HttpError(400, 'Bitte die Art wählen (Bild, Aufmaß oder Datei).');
+  if (!category) {
+    throw new HttpError(
+      400,
+      'Bitte eine Kategorie wählen (Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr oder Dokumentation).'
+    );
   }
-  if (kind === 'plan' && req.user.role === 'mitarbeiter') {
-    throw new HttpError(403, 'Nur Admin und Bauleiter können Pläne und Dateien hochladen.');
+  const isDoc = isDocumentCategory(category);
+  if (isDoc && req.user.role === 'mitarbeiter') {
+    throw new HttpError(403, `Nur Admin und Bauleiter können Dateien in der Kategorie „${CATEGORY_LABELS[category]}“ hochladen.`);
   }
   const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
   const filenameInput = clean(body.filename);
   const { buf, mime } =
-    kind === 'bild'
+    category === 'bild'
       ? decodeImageBase64(body.data_base64)
-      : kind === 'aufmass'
+      : category === 'aufmass'
         ? decodeDeliveryNoteFileBase64(body.data_base64)
         : decodeProjectDocumentBase64(body.data_base64, filenameInput);
   // GPS-Daten nur bei „Bilder“-Uploads: zuerst EXIF aus dem Foto, sonst vom Gerät übermittelter Standort
   // (Browser-Standortabfrage beim Fotografieren/„Standort abfragen“, falls das Foto keine GPS-Daten enthält)
   let latitude = null;
   let longitude = null;
-  if (kind === 'bild') {
+  if (category === 'bild') {
     const exif = await readImageGps(buf);
     latitude = exif.latitude;
     longitude = exif.longitude;
@@ -132,25 +172,25 @@ router.post('/', async (req, res) => {
     }
   }
 
-  // Sichtbarkeit für Mitarbeiter: bei „Pläne und Dateien“ wählbar (Standard: freigegeben), sonst immer sichtbar
-  const visibleToEmployees = kind === 'plan' ? parseVisibleToEmployees(body.visible_to_employees) : true;
+  // Sichtbarkeit für Mitarbeiter: bei Dokument-Kategorien wählbar (Standard: freigegeben), sonst immer sichtbar
+  const visibleToEmployees = isDoc ? parseVisibleToEmployees(body.visible_to_employees) : true;
 
   const title = clean(body.title);
   const note = clean(body.note);
-  const fallback = `${kind}.${MIME_EXT[mime] || 'bin'}`;
+  const fallback = `${category}.${MIME_EXT[mime] || 'bin'}`;
   const filename = (filenameInput || fallback).slice(0, 200);
 
   const { rows } = await pool.query(
     `INSERT INTO project_files
        (project_id, kind, title, note, filename, mime_type, size_bytes, data, latitude, longitude, visible_to_employees, created_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-    [projectId, kind, title, note, filename, mime, buf.length, buf, latitude, longitude, visibleToEmployees, req.user.id]
+    [projectId, category, title, note, filename, mime, buf.length, buf, latitude, longitude, visibleToEmployees, req.user.id]
   );
   const created = await pool.query(`${FILE_SELECT} WHERE f.id = $1`, [rows[0].id]);
-  res.status(201).json({ file: created.rows[0] });
+  res.status(201).json({ file: withCategory(created.rows[0]) });
 });
 
-// Datei ausliefern (Bild, PDF oder Dokument). Mitarbeiter bekommen nicht freigegebene Pläne/Dateien nicht.
+// Datei ausliefern (Bild, PDF oder Dokument). Mitarbeiter bekommen nicht freigegebene Dokumente nicht.
 router.get('/:id/file', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query(
@@ -159,7 +199,7 @@ router.get('/:id/file', async (req, res) => {
   );
   const file = rows[0];
   if (!file) throw new HttpError(404, 'Datei nicht gefunden.');
-  if (req.user.role === 'mitarbeiter' && file.kind === 'plan' && !file.visible_to_employees) {
+  if (req.user.role === 'mitarbeiter' && isDocumentCategory(file.kind) && !file.visible_to_employees) {
     throw new HttpError(403, 'Diese Datei ist für Mitarbeiter nicht freigegeben.');
   }
   const mime = file.mime_type || 'application/octet-stream';
@@ -179,7 +219,7 @@ router.get('/:id/file', async (req, res) => {
   res.send(file.data);
 });
 
-// Freigabe für Mitarbeiter ändern (nur „Pläne und Dateien“; nur Admin/Bauleiter)
+// Freigabe für Mitarbeiter ändern (nur Dokument-Kategorien; nur Admin/Bauleiter)
 router.patch('/:id/visibility', async (req, res) => {
   if (req.user.role === 'mitarbeiter') {
     throw new HttpError(403, 'Nur Admin und Bauleiter können festlegen, welche Dateien Mitarbeiter einsehen dürfen.');
@@ -187,8 +227,11 @@ router.patch('/:id/visibility', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query('SELECT id, kind FROM project_files WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Datei nicht gefunden.');
-  if (rows[0].kind !== 'plan') {
-    throw new HttpError(400, 'Die Sichtbarkeit für Mitarbeiter lässt sich nur bei „Pläne und Dateien“ einstellen.');
+  if (!isDocumentCategory(rows[0].kind)) {
+    throw new HttpError(
+      400,
+      'Die Sichtbarkeit für Mitarbeiter lässt sich nur bei Dokumenten (Pläne und Dateien, Schriftverkehr, Dokumentation) einstellen.'
+    );
   }
   const visible = req.body?.visible_to_employees;
   if (typeof visible !== 'boolean') {
@@ -196,16 +239,19 @@ router.patch('/:id/visibility', async (req, res) => {
   }
   await pool.query('UPDATE project_files SET visible_to_employees = $1 WHERE id = $2', [visible, id]);
   const updated = await pool.query(`${FILE_SELECT} WHERE f.id = $1`, [id]);
-  res.json({ file: updated.rows[0] });
+  res.json({ file: withCategory(updated.rows[0]) });
 });
 
-// Datei löschen: Admin/Bauleiter alle, Mitarbeiter nur eigene (und keine „Pläne und Dateien“)
+// Datei löschen: Admin/Bauleiter alle, Mitarbeiter nur eigene (und keine Dokumente)
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query('SELECT id, kind, created_by FROM project_files WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Datei nicht gefunden.');
-  if (rows[0].kind === 'plan' && req.user.role === 'mitarbeiter') {
-    throw new HttpError(403, 'Nur Admin und Bauleiter können Pläne und Dateien löschen.');
+  if (isDocumentCategory(rows[0].kind) && req.user.role === 'mitarbeiter') {
+    throw new HttpError(
+      403,
+      'Nur Admin und Bauleiter können Dokumente (Pläne und Dateien, Schriftverkehr, Dokumentation) löschen.'
+    );
   }
   if (req.user.role === 'mitarbeiter' && rows[0].created_by !== req.user.id) {
     throw new HttpError(403, 'Du kannst nur eigene Dateien löschen.');

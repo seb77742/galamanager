@@ -476,6 +476,8 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAUL
 -- Nachrüstung DATAflor: Arbeitsbereich und Kalkulationsansatz des LV (JSONB: Verfahren, Verteilung, BGK/AGK/WuG, Pflanzen, DB)
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS ansatz JSONB;
+-- Nachrüstung: Bestandteile beziehen sich auf EINE Einheit der LV-Position (Mengen je LE statt Gesamtmenge)
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS component_basis TEXT;
 
 -- Leistungsverzeichnis der Vorkalkulation: Gliederungsebenen (Los / Titel / Untertitel) als Baum
 CREATE TABLE IF NOT EXISTS kalkulation_titles (
@@ -896,6 +898,23 @@ async function seedKalkulationStammdaten(client) {
   console.log('Kalkulations-Stammdaten wurden angelegt.');
 }
 
+// Nachrüstung: Bestandteile wurden bisher als Gesamtmengen der Position erfasst. Für die Umstellung auf
+// DATAflor (Mengenansatz je Einheit der LV-Position) werden vorhandene Mengen einmalig durch die Positionsmenge
+// geteilt, damit die bisherigen Positionspreise erhalten bleiben.
+async function migrateComponentBasis(client) {
+  const rows = (await client.query('SELECT id FROM kalkulationen WHERE component_basis IS NULL')).rows;
+  for (const row of rows) {
+    await client.query(
+      `UPDATE kalkulation_components c
+          SET quantity = ROUND(c.quantity / p.quantity, 2)
+         FROM kalkulation_positions p
+        WHERE c.position_id = p.id AND p.kalkulation_id = $1 AND p.quantity > 0`,
+      [row.id]
+    );
+    await client.query("UPDATE kalkulationen SET component_basis = 'einheit' WHERE id = $1", [row.id]);
+  }
+}
+
 // Nachrüstung DATAflor: vorhandene Vorkalkulationen erhalten einen Kalkulationsansatz (bisherige Zuschläge
 // werden als BGK je Kostenart im Verfahren Zuschlagskalkulation 1 / ungleichbelastend übernommen).
 async function migrateKalkulationAnsatz(client) {
@@ -975,13 +994,15 @@ async function migrateLegacyKalkulationItems(client) {
            VALUES ($1,$2,$3,$4,$5,$6,$7,'normal',$8) RETURNING id`,
           [kalkId, titleId, String(order).padStart(4, '0'), it.description, it.description, it.quantity, it.unit, order]
         );
+        // Menge je Einheit der LV-Position = 1 (alte Zeile war eine Position mit Gesamtmenge it.quantity)
         await client.query(
           `INSERT INTO kalkulation_components (
              position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,1)`,
-          [posRes.rows[0].id, it.category, it.stammdaten_id, it.description, it.quantity, it.unit, it.unit_cost]
+           VALUES ($1,$2,$3,$4,1,$5,$6,1)`,
+          [posRes.rows[0].id, it.category, it.stammdaten_id, it.description, it.unit, it.unit_cost]
         );
       }
+      await client.query("UPDATE kalkulationen SET component_basis = 'einheit' WHERE id = $1", [kalkId]);
     }
     await client.query('DELETE FROM kalkulation_items WHERE kalkulation_id = ANY($1::int[])', [
       [...groups.keys()],
@@ -999,6 +1020,7 @@ export async function initDb() {
   try {
     await client.query(SCHEMA);
     await migrateLegacyKalkulationItems(client);
+    await migrateComponentBasis(client);
     await migrateKalkulationAnsatz(client);
     const { rows } = await client.query('SELECT COUNT(*) AS c FROM users');
     if (rows[0].c === 0) {

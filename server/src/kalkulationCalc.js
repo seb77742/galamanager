@@ -313,11 +313,11 @@ export function calcKalkulation(kalk, positions) {
           rate_agk: r.agk,
           rate_wug: r.wug,
           item_count: 0,
-          base: 0,
-          bgk: 0,
-          agk: 0,
-          wug: 0,
-          net: 0,
+          baseRaw: 0,
+          bgkRaw: 0,
+          agkRaw: 0,
+          wugRaw: 0,
+          netRaw: 0,
         },
       ];
     })
@@ -325,8 +325,11 @@ export function calcKalkulation(kalk, positions) {
 
   const calcPositions = (positions || []).map((rawPos) => {
     const override = normalizeStoredOverride(rawPos.ansatz_override);
+    const quantity = Number(rawPos.quantity) || 0;
     const sums = { base: 0, bgk: 0, agk: 0, wug: 0, net: 0 };
-    let hours = 0;
+    let lohnAnsatzHours = 0;
+
+    // Bestandteile (Teilleistungen) kalkulieren EINE Einheit der LV-Position (Mengen = Mengen-/Zeitansatz je LE)
     const components = (rawPos.components || []).map((rawComp) => {
       const comp = normalizeComponent(rawComp);
       const cat = catMap.get(comp.category) || catMap.get('sonstiges');
@@ -343,6 +346,7 @@ export function calcKalkulation(kalk, positions) {
           baseUnitPrice = comp.unit_cost * (1 - ansatz.ek_rabatt_pct / 100);
         }
       }
+      // EKT-Anteil je Einheit der LV-Position (Menge je LE × EKT-Preis je Einheit)
       const base = round2(comp.quantity * baseUnitPrice);
       let bgkAmt = 0;
       let agkAmt = 0;
@@ -361,21 +365,19 @@ export function calcKalkulation(kalk, positions) {
         wugAmt = round2((base * rates.wug) / 100);
         net = round2(base + bgkAmt + agkAmt + wugAmt);
       }
+      // Kostenarten-Summen für das gesamte LV = Anteil je LE × LV-Menge der Position
       cat.item_count += 1;
-      cat.base += base;
-      cat.bgk += bgkAmt;
-      cat.agk += agkAmt;
-      cat.wug += wugAmt;
-      cat.net += net;
+      cat.baseRaw += quantity * base;
+      cat.bgkRaw += quantity * bgkAmt;
+      cat.agkRaw += quantity * agkAmt;
+      cat.wugRaw += quantity * wugAmt;
+      cat.netRaw += quantity * net;
       sums.base += base;
       sums.bgk += bgkAmt;
       sums.agk += agkAmt;
       sums.wug += wugAmt;
       sums.net += net;
-      hours += lohnHours(comp);
-      const surcharge = round2(bgkAmt + agkAmt + wugAmt);
-      const herstellkosten = round2(base + bgkAmt);
-      const selbstkosten = round2(herstellkosten + agkAmt);
+      lohnAnsatzHours += lohnHours(comp);
       return {
         ...comp,
         category_label: cat.label,
@@ -384,30 +386,31 @@ export function calcKalkulation(kalk, positions) {
         bgk_pct: rates.bgk,
         agk_pct: rates.agk,
         wug_pct: rates.wug,
+        // Alle Beträge der Bestandteile beziehen sich auf EINE Einheit der LV-Position
         base_cost: base,
         bgk_amount: bgkAmt,
         agk_amount: agkAmt,
         wug_amount: wugAmt,
-        surcharge_amount: surcharge,
+        surcharge_amount: round2(bgkAmt + agkAmt + wugAmt),
         surcharge_pct: round2(rates.bgk + rates.agk + rates.wug),
-        herstellkosten,
-        selbstkosten,
+        herstellkosten: round2(base + bgkAmt),
+        selbstkosten: round2(base + bgkAmt + agkAmt),
         net_price: net,
-        total_price: net,
-        unit_price: comp.quantity > 0 ? round4(net / comp.quantity) : 0,
+        unit_price: net,
+        total_price: round2(quantity * net),
       };
     });
 
     const position = { ...rawPos };
     delete position.components;
-    const quantity = Number(rawPos.quantity) || 0;
     const einzelkosten = round2(sums.base);
     const bgk = round2(sums.bgk);
     const agk = round2(sums.agk);
     const wug = round2(sums.wug);
+    const unit_price = round2(sums.net);
     const herstellkosten = round2(einzelkosten + bgk);
     const selbstkosten = round2(herstellkosten + agk);
-    const netto = round2(sums.net);
+    const total_price = round2(quantity * unit_price);
     return {
       ...position,
       ansatz_override: override,
@@ -416,33 +419,42 @@ export function calcKalkulation(kalk, positions) {
       component_count: components.length,
       calculated: components.length > 0,
       has_custom_ansatz: Boolean(override),
+      // Werte je Einheit der LV-Position (EP-Anteile)
       einzelkosten,
       bgk,
       agk,
       wug,
-      zuschlag: round2(netto - einzelkosten),
+      zuschlag: round2(unit_price - einzelkosten),
       herstellkosten,
       selbstkosten,
-      netto,
-      unit_price: quantity > 0 ? round4(netto / quantity) : 0,
-      total_price: netto,
-      lohn_hours: round2(hours),
+      unit_price,
+      // Gesamtpreis der Position = LV-Menge × EP netto
+      netto: total_price,
+      total_price,
+      lohn_hours: round2(quantity * lohnAnsatzHours),
     };
   });
 
   const categories = KALK_CATEGORIES.map((c) => {
     const cat = catMap.get(c.key);
-    const bgk = round2(cat.bgk);
-    const agk = round2(cat.agk);
-    const wug = round2(cat.wug);
+    const base = round2(cat.baseRaw);
+    const bgk = round2(cat.bgkRaw);
+    const agk = round2(cat.agkRaw);
+    const wug = round2(cat.wugRaw);
+    const net = round2(cat.netRaw);
     return {
-      ...cat,
-      base: round2(cat.base),
+      category: cat.category,
+      label: cat.label,
+      rate_bgk: cat.rate_bgk,
+      rate_agk: cat.rate_agk,
+      rate_wug: cat.rate_wug,
+      item_count: cat.item_count,
+      base,
       bgk,
       agk,
       wug,
       surcharge: round2(bgk + agk + wug),
-      net: round2(cat.net),
+      net,
     };
   });
 
@@ -450,10 +462,11 @@ export function calcKalkulation(kalk, positions) {
   const bgk_total = round2(categories.reduce((s, c) => s + c.bgk, 0));
   const agk_total = round2(categories.reduce((s, c) => s + c.agk, 0));
   const wug_total = round2(categories.reduce((s, c) => s + c.wug, 0));
-  const surcharge_total = round2(bgk_total + agk_total + wug_total);
+  const surcharge_total = round2(categories.reduce((s, c) => s + c.surcharge, 0));
   const herstellkosten_total = round2(base_total + bgk_total);
   const selbstkosten_total = round2(herstellkosten_total + agk_total);
-  const net_total = round2(base_total + surcharge_total);
+  // Gesamtpreis aus den Positions-Gesamtpreisen (LV-Menge × EP netto) – LV/Auftrag/PDF sind exakt diese Summe
+  const net_total = round2(calcPositions.reduce((s, p) => s + (Number(p.total_price) || 0), 0));
   const vat_rate = Number(k.vat_rate) || 0;
   const vat_amount = round2((net_total * vat_rate) / 100);
   const gross_total = round2(net_total + vat_amount);

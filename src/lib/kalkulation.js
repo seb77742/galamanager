@@ -146,7 +146,8 @@ export function overrideFromLV(ansatz) {
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const round4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
 
-// Vorschauberechnung eines Bestandteils (identisch zur Serverberechnung)
+// Vorschauberechnung eines Bestandteils je Einheit der LV-Position (identisch zur Serverberechnung):
+// quantity = Mengen-/Zeitansatz je LE, unitCost = EKT-Preis je Einheit; Ergebnis = Anteile je LE
 export function calcComponent({ category, quantity, unitCost, ansatz, override = null }) {
   const a = normalizeAnsatz(ansatz);
   const qty = Number(quantity) || 0;
@@ -193,7 +194,7 @@ export function calcComponent({ category, quantity, unitCost, ansatz, override =
     herstellkosten: round2(base + bgkAmt),
     selbstkosten: round2(base + bgkAmt + agkAmt),
     net,
-    epUnit: qty > 0 ? round4(net / qty) : 0,
+    epUnit: net,
     surchargePct: round2(rates.bgk + rates.agk + rates.wug),
   };
 }

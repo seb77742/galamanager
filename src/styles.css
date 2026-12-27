@@ -5436,3 +5436,71 @@ button.plan-item:hover {
     width: 100%;
   }
 }
+
+/* Kalkulationsansatz einklappbar */
+
+.kalk-ansatz-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 420px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kalk-ansatz-toggle:hover .kalk-ansatz-heading h3 {
+  color: var(--brand-700);
+}
+
+.kalk-ansatz-chevron {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--muted);
+}
+
+.kalk-ansatz-chevron svg {
+  transition: transform 0.18s ease;
+}
+
+.kalk-ansatz-card.is-collapsed .kalk-ansatz-chevron svg {
+  transform: rotate(-90deg);
+}
+
+.kalk-ansatz-card.is-collapsed .card-head {
+  margin-bottom: 0;
+}
+
+.kalk-ansatz-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kalk-ansatz-summary {
+  align-items: center;
+}
+
+.kalk-ansatz-ab {
+  white-space: normal;
+}
+
+.kalk-ansatz-form {
+  margin-top: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kalk-ansatz-chevron svg {
+    transition: none;
+  }
+}

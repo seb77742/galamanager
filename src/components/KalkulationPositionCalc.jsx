@@ -201,33 +201,36 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
           </div>
           <div className="kalk-pos-stats is-dataflor">
             <div>
-              <span>EKT (Einzelkosten)</span>
+              <span>EKT je Einheit</span>
               <strong>{fmtEuro(position.einzelkosten)}</strong>
+              <span className="cell-sub">Einzelkosten der Teilleistungen</span>
             </div>
             <div>
-              <span>BGK</span>
+              <span>BGK je Einheit</span>
               <strong>{fmtEuro(position.bgk)}</strong>
               <span className="cell-sub">Baustellengemeinkosten</span>
             </div>
             <div>
-              <span>AGK</span>
+              <span>AGK je Einheit</span>
               <strong>{fmtEuro(position.agk)}</strong>
               <span className="cell-sub">Allgemeine Geschäftskosten</span>
             </div>
             <div>
-              <span>WuG</span>
+              <span>WuG je Einheit</span>
               <strong>{fmtEuro(position.wug)}</strong>
               <span className="cell-sub">Wagnis und Gewinn</span>
             </div>
             <div>
-              <span>Netto (GP)</span>
-              <strong>{fmtEuro(position.netto)}</strong>
-              <span className="cell-sub">Kalkulationspreis</span>
+              <span>EP netto (je Einheit)</span>
+              <strong>{position.calculated ? fmtEuroUnit(position.unit_price) : '–'}</strong>
+              <span className="cell-sub">Summe der Bestandteile je LE</span>
             </div>
             <div>
-              <span>EP netto</span>
-              <strong>{position.calculated ? fmtEuroUnit(position.unit_price) : '–'}</strong>
-              <span className="cell-sub">= Netto ÷ Menge (4 Stellen)</span>
+              <span>GP netto (Position)</span>
+              <strong>{fmtEuro(position.netto)}</strong>
+              <span className="cell-sub">
+                {fmtNum(position.quantity, 2)} {position.unit || ''} × EP
+              </span>
             </div>
           </div>
         </div>
@@ -240,11 +243,12 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
         />
 
         <div className="kalk-comp-section">
-          <h4>Teilleistungen / Kalkulationsbestandteile</h4>
+          <h4>Teilleistungen / Kalkulationsbestandteile (je Einheit der LV-Position)</h4>
           {position.components.length === 0 ? (
             <p className="field-hint kalk-comp-empty">
               Noch keine Bestandteile – die Position ist noch nicht kalkuliert. Füge unten Teilleistungen aus den
-              Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) hinzu.
+              Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) mit dem Mengen-/Zeitansatz
+              je Einheit der LV-Position hinzu.
             </p>
           ) : (
             <div className="table-wrap">
@@ -253,14 +257,14 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
                   <tr>
                     <th>Kostenart</th>
                     <th>Bezeichnung</th>
-                    <th className="num">Menge</th>
+                    <th className="num">Menge je LE</th>
                     <th>Einheit</th>
-                    <th className="num">EP EKT</th>
-                    <th className="num">BGK</th>
-                    <th className="num">AGK</th>
-                    <th className="num">WuG</th>
+                    <th className="num">EKT je LE</th>
+                    <th className="num">BGK je LE</th>
+                    <th className="num">AGK je LE</th>
+                    <th className="num">WuG je LE</th>
                     <th className="num">EP Verkauf</th>
-                    <th className="num">Netto</th>
+                    <th className="num">Netto je LE</th>
                     <th className="actions-col">Aktionen</th>
                   </tr>
                 </thead>
@@ -333,12 +337,11 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
         <form className="kalk-comp-form" onSubmit={submitComponent}>
           <h4>{editingId ? 'Bestandteil bearbeiten' : 'Bestandteil hinzufügen'}</h4>
           <p className="field-hint">
-            Mengen gelten für die gesamte LV-Position (nicht je Einheit). Die Zuschläge BGK/AGK/WuG kommen aus dem
-            Kalkulationsansatz ({methodLabel}
+            Alle Angaben je <strong>1 Einheit der LV-Position</strong> (Mengen-/Zeitansatz je LE, z. B. 0,10 h/m² oder
+            1,05 m²/m² – nicht die Gesamtmenge der Position). Der Gesamtpreis der Position = LV-Menge × EP. Die Zuschläge
+            BGK/AGK/WuG kommen aus dem Kalkulationsansatz ({methodLabel}
             {position.ansatz_override ? ', für diese Position abweichend' : ''}).
-            {form.category === 'pflanze'
-              ? ` Pflanzen: ${plantModeLabel(ansatz.plant_mode)}.`
-              : ''}
+            {form.category === 'pflanze' ? ` Pflanzen: ${plantModeLabel(ansatz.plant_mode)}.` : ''}
           </p>
           <div className="form-grid form-grid-2">
             <Field label="Kostenart (Teilleistung)" required>
@@ -369,7 +372,7 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
                 required
               />
             </Field>
-            <Field label="Menge (gesamt)" required>
+            <Field label="Menge je LE (Mengen-/Zeitansatz)" required hint="je 1 Einheit der LV-Position">
               <input
                 type="number"
                 min="0"
@@ -420,31 +423,31 @@ export default function KalkulationPositionCalc({ kalkulation, position, stammda
           {form.category === 'pflanze' && <p className="field-hint">Pflanzenpreis: {plantModeLabel(ansatz.plant_mode)}</p>}
           <div className="kalk-item-preview kalk-item-preview-dataflor">
             <div>
-              <span>EKT</span>
+              <span>EKT je LE</span>
               <strong>{preview ? fmtEuro(preview.base) : '–'}</strong>
-              <span className="cell-sub">EP {preview ? fmtEuroUnit(preview.baseUnitPrice) : '–'}</span>
+              <span className="cell-sub">EP {preview ? fmtEuroUnit(preview.baseUnitPrice) : '–'} × Menge je LE</span>
             </div>
             <div>
-              <span>BGK</span>
+              <span>BGK je LE</span>
               <strong>{preview ? fmtEuro(preview.bgk) : '–'}</strong>
               <span className="cell-sub">{preview ? `${fmtNum(preview.rates.bgk, 2)} %` : '–'}</span>
             </div>
             <div>
-              <span>AGK</span>
+              <span>AGK je LE</span>
               <strong>{preview ? fmtEuro(preview.agk) : '–'}</strong>
               <span className="cell-sub">{preview ? `${fmtNum(preview.rates.agk, 2)} %` : '–'}</span>
             </div>
             <div>
-              <span>WuG</span>
+              <span>WuG je LE</span>
               <strong>{preview ? fmtEuro(preview.wug) : '–'}</strong>
               <span className="cell-sub">{preview ? `${fmtNum(preview.rates.wug, 2)} %` : '–'}</span>
             </div>
             <div>
-              <span>EP Verkauf</span>
+              <span>EP Verkauf (je LE)</span>
               <strong>{preview ? fmtEuroUnit(preview.epUnit) : '–'}</strong>
             </div>
             <div>
-              <span>Netto</span>
+              <span>Netto je LE</span>
               <strong>{preview ? fmtEuro(preview.net) : '–'}</strong>
             </div>
           </div>

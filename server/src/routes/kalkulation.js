@@ -525,8 +525,8 @@ router.post('/', async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO kalkulationen (
          kalkulation_number, title, client_name, client_address, site_address, description, note,
-         vat_rate, currency, arbeitsbereich_id, ansatz, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EUR',$9,$10::jsonb,$11) RETURNING id`,
+         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EUR',$9,$10::jsonb,'einheit',$11) RETURNING id`,
       [
         number,
         data.title,
@@ -1093,13 +1093,22 @@ async function ensureKalkulationDocument(kalkulationId, docType) {
     ).rows[0];
     if (!doc) {
       const year = await berlinYear(client);
-      const counter = await client.query(
-        `INSERT INTO kalkulation_document_counters (doc_type, year, last_no) VALUES ($1, $2, 1)
-         ON CONFLICT (doc_type, year) DO UPDATE SET last_no = kalkulation_document_counters.last_no + 1
-         RETURNING last_no`,
-        [docType, year]
+      const prefix = KALK_DOC_PREFIX[docType];
+      // Bereits vergebene Nummern (z. B. vorhandene Dokumente ohne Zählerstand) berücksichtigen
+      const maxRes = await client.query(
+        `SELECT COALESCE(MAX((regexp_match(doc_number, '([0-9]+)$'))[1]::int), 0) AS m
+           FROM kalkulation_documents
+          WHERE doc_type = $1 AND doc_number LIKE $2`,
+        [docType, `${prefix}-${year}-%`]
       );
-      const docNumber = `${KALK_DOC_PREFIX[docType]}-${year}-${String(counter.rows[0].last_no).padStart(4, '0')}`;
+      const nextFromDocs = (Number(maxRes.rows[0].m) || 0) + 1;
+      const counter = await client.query(
+        `INSERT INTO kalkulation_document_counters (doc_type, year, last_no) VALUES ($1, $2, $3)
+         ON CONFLICT (doc_type, year) DO UPDATE SET last_no = GREATEST(kalkulation_document_counters.last_no, $3 - 1) + 1
+         RETURNING last_no`,
+        [docType, year, nextFromDocs]
+      );
+      const docNumber = `${prefix}-${year}-${String(counter.rows[0].last_no).padStart(4, '0')}`;
       doc = (
         await client.query(
           `INSERT INTO kalkulation_documents (kalkulation_id, doc_type, doc_number, doc_date)

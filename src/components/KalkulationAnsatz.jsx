@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   KALK_CATEGORIES,
   KALK_CATEGORY_KEYS,
@@ -378,6 +379,7 @@ export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
   const [vatRate, setVatRate] = useState(() => String(kalk.vat_rate ?? 19));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
 
   const selectedAb = arbeitsbereiche.find((a) => String(a.id) === abId);
 
@@ -423,20 +425,42 @@ export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
   }
 
   return (
-    <form className="card kalk-ansatz-card" onSubmit={save}>
+    <section className={`card kalk-ansatz-card ${open ? '' : 'is-collapsed'}`}>
       <div className="card-head card-head-wrap">
-        <div>
-          <h3>Kalkulationsansatz (DATAflor)</h3>
-          <p>
-            Arbeitsbereich als Kalkulationsgrundlage und LV-Ansatz: Verfahren (Zuschlagskalkulation 1 oder 2), BGK/AGK/WuG,
-            Pflanzenpreise und Deckungsbeitrag – je LV individuell anpassbar.
-          </p>
+        <button
+          type="button"
+          className="kalk-ansatz-toggle"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          title={open ? 'Kalkulationsansatz einklappen' : 'Kalkulationsansatz ausklappen'}
+        >
+          <span className="kalk-ansatz-chevron" aria-hidden="true">
+            <ChevronDown size={18} />
+          </span>
+          <span className="kalk-ansatz-heading">
+            <h3>Kalkulationsansatz (DATAflor)</h3>
+            <p>
+              Arbeitsbereich als Kalkulationsgrundlage und LV-Ansatz: Verfahren (Zuschlagskalkulation 1 oder 2), BGK/AGK/WuG,
+              Pflanzenpreise und Deckungsbeitrag – je LV individuell anpassbar.
+            </p>
+          </span>
+        </button>
+        <div className="card-head-actions kalk-ansatz-summary">
+          <span className="badge badge-blue">
+            <span className="badge-dot" />
+            {KALK_ANSATZ_METHODS.find(([v]) => v === ansatz.method)?.[1]}
+          </span>
+          <span className="badge badge-gray">
+            <span className="badge-dot" />
+            {KALK_DISTRIBUTIONS.find(([v]) => v === ansatz.distribution)?.[1]}
+          </span>
+          <span className="cell-sub kalk-ansatz-ab">
+            {selectedAb ? `${selectedAb.number} · ${selectedAb.name}` : 'Kein Arbeitsbereich (eigener Ansatz)'}
+          </span>
         </div>
-        <span className="badge badge-blue">
-          <span className="badge-dot" />
-          {KALK_ANSATZ_METHODS.find(([v]) => v === ansatz.method)?.[1]}
-        </span>
       </div>
+      {open && (
+      <form className="kalk-ansatz-form" onSubmit={save}>
       <div className="kalk-ab-row">
         <Field
           label="Arbeitsbereich"
@@ -482,7 +506,9 @@ export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
           {busy ? 'Speichern …' : 'Kalkulationsansatz speichern'}
         </button>
       </div>
-    </form>
+      </form>
+      )}
+    </section>
   );
 }
 

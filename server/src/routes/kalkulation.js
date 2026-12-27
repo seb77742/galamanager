@@ -36,7 +36,7 @@ const KALK_SELECT = `
 `;
 
 const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, created_at, updated_at';
-const STAMM_POSITION_COLUMNS = 'id, description, unit, note, arbeitsbereich_id, created_at, updated_at';
+const STAMM_POSITION_COLUMNS = 'id, description, long_text, unit, note, arbeitsbereich_id, created_at, updated_at';
 const STAMM_POSITION_COMPONENT_COLUMNS =
   'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const ARBEITSBEREICH_COLUMNS = 'id, number, name, method, distribution, settings, created_at, updated_at';
@@ -396,8 +396,10 @@ router.delete('/stammdaten/:id', async (req, res) => {
 function parseStammPositionFields(body, existing = null) {
   const b = body || {};
   const description = clean(b.description !== undefined ? b.description : existing?.description);
-  if (!description) throw new HttpError(400, 'Bitte eine Beschreibung angeben.');
-  if (description.length > 1000) throw new HttpError(400, 'Die Beschreibung ist zu lang.');
+  if (!description) throw new HttpError(400, 'Bitte einen Kurztext angeben.');
+  if (description.length > 1000) throw new HttpError(400, 'Der Kurztext ist zu lang.');
+  const longText = clean(b.long_text !== undefined ? b.long_text : existing?.long_text);
+  if (longText && longText.length > 20000) throw new HttpError(400, 'Der Langtext ist zu lang.');
   const unit = clean(b.unit !== undefined ? b.unit : existing?.unit);
   if (!unit) throw new HttpError(400, 'Bitte eine Einheit angeben.');
   if (unit.length > 20) throw new HttpError(400, 'Die Einheit ist zu lang.');
@@ -413,7 +415,7 @@ function parseStammPositionFields(body, existing = null) {
       arbeitsbereichId = n;
     }
   }
-  return { description, unit, note: note || null, arbeitsbereich_id: arbeitsbereichId };
+  return { description, long_text: longText || null, unit, note: note || null, arbeitsbereich_id: arbeitsbereichId };
 }
 
 async function parseStammPositionComponents(db, rawComponents) {
@@ -513,9 +515,9 @@ router.post('/stammdaten-positionen', async (req, res) => {
     await requireArbeitsbereich(client, data.arbeitsbereich_id);
     const components = await parseStammPositionComponents(client, (req.body || {}).components);
     const posRes = await client.query(
-      `INSERT INTO kalkulation_stammdaten_positionen (description, unit, note, arbeitsbereich_id, created_by)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-      [data.description, data.unit, data.note, data.arbeitsbereich_id, req.user.id]
+      `INSERT INTO kalkulation_stammdaten_positionen (description, long_text, unit, note, arbeitsbereich_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [data.description, data.long_text, data.unit, data.note, data.arbeitsbereich_id, req.user.id]
     );
     const posId = posRes.rows[0].id;
     for (let i = 0; i < components.length; i++) {
@@ -564,9 +566,9 @@ router.put('/stammdaten-positionen/:id', async (req, res) => {
     const components = await parseStammPositionComponents(client, rawComponents);
     await client.query(
       `UPDATE kalkulation_stammdaten_positionen
-          SET description = $1, unit = $2, note = $3, arbeitsbereich_id = $4, updated_at = now()
-        WHERE id = $5`,
-      [data.description, data.unit, data.note, data.arbeitsbereich_id, id]
+          SET description = $1, long_text = $2, unit = $3, note = $4, arbeitsbereich_id = $5, updated_at = now()
+        WHERE id = $6`,
+      [data.description, data.long_text, data.unit, data.note, data.arbeitsbereich_id, id]
     );
     await client.query('DELETE FROM kalkulation_stammdaten_position_components WHERE stammdaten_position_id = $1', [id]);
     for (let i = 0; i < components.length; i++) {
@@ -936,6 +938,187 @@ router.delete('/:id/titles/:titleId', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Titel verschieben: neuer übergeordneter Titel (null = oberste Ebene) und Zielindex bei den Geschwistern
+router.put('/:id/titles/:titleId/move', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const titleId = Number(req.params.titleId);
+  await requireKalkulation(kalkulationId);
+  if (!Number.isInteger(titleId) || titleId <= 0) throw new HttpError(400, 'Titel-ID ist ungültig.');
+  const body = req.body || {};
+  let parentId = null;
+  if (body.parent_id !== undefined && body.parent_id !== null && body.parent_id !== '') {
+    parentId = Number(body.parent_id);
+    if (!Number.isInteger(parentId) || parentId <= 0) throw new HttpError(400, 'Übergeordneter Titel ist ungültig.');
+  }
+  const index = Number(body.index);
+  if (!Number.isInteger(index) || index < 0) throw new HttpError(400, 'Zielposition ist ungültig.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = (
+      await client.query('SELECT id, parent_id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2 FOR UPDATE', [
+        titleId,
+        kalkulationId,
+      ])
+    ).rows[0];
+    if (!existing) throw new HttpError(404, 'Titel nicht gefunden.');
+    if (parentId === titleId) throw new HttpError(400, 'Ein Titel kann nicht unter sich selbst verschoben werden.');
+    if (parentId !== null) {
+      const parent = (
+        await client.query('SELECT id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [parentId, kalkulationId])
+      ).rows[0];
+      if (!parent) throw new HttpError(400, 'Übergeordneter Titel nicht gefunden.');
+      // Zieltitel darf kein Nachfahre des verschobenen Titels sein
+      let cursor = parentId;
+      for (let i = 0; i < 500 && cursor; i++) {
+        if (cursor === titleId) {
+          throw new HttpError(400, 'Ein Titel kann nicht unter einen eigenen Untertitel verschoben werden.');
+        }
+        const row = (
+          await client.query('SELECT parent_id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
+            cursor,
+            kalkulationId,
+          ])
+        ).rows[0];
+        cursor = row?.parent_id || null;
+      }
+    }
+    // Zielgeschwister ohne den verschobenen Titel in aktueller Reihenfolge
+    const destRows = parentId === null
+      ? (
+          await client.query(
+            `SELECT id FROM kalkulation_titles
+              WHERE kalkulation_id = $1 AND parent_id IS NULL AND id <> $2
+              ORDER BY sort_order, id`,
+            [kalkulationId, titleId]
+          )
+        ).rows
+      : (
+          await client.query(
+            `SELECT id FROM kalkulation_titles
+              WHERE kalkulation_id = $1 AND parent_id = $2 AND id <> $3
+              ORDER BY sort_order, id`,
+            [kalkulationId, parentId, titleId]
+          )
+        ).rows;
+    const destIds = destRows.map((r) => r.id);
+    destIds.splice(Math.min(index, destIds.length), 0, titleId);
+    const oldParentId = existing.parent_id || null;
+    if (oldParentId !== parentId) {
+      // Alte Geschwister lückenlos neu nummerieren
+      const oldRows = oldParentId === null
+        ? (
+            await client.query(
+              `SELECT id FROM kalkulation_titles
+                WHERE kalkulation_id = $1 AND parent_id IS NULL AND id <> $2
+                ORDER BY sort_order, id`,
+              [kalkulationId, titleId]
+            )
+          ).rows
+        : (
+            await client.query(
+              `SELECT id FROM kalkulation_titles
+                WHERE kalkulation_id = $1 AND parent_id = $2 AND id <> $3
+                ORDER BY sort_order, id`,
+              [kalkulationId, oldParentId, titleId]
+            )
+          ).rows;
+      for (let i = 0; i < oldRows.length; i++) {
+        await client.query('UPDATE kalkulation_titles SET sort_order = $1 WHERE id = $2 AND kalkulation_id = $3', [
+          i + 1,
+          oldRows[i].id,
+          kalkulationId,
+        ]);
+      }
+      await client.query(
+        'UPDATE kalkulation_titles SET parent_id = $1 WHERE id = $2 AND kalkulation_id = $3',
+        [parentId, titleId, kalkulationId]
+      );
+    }
+    for (let i = 0; i < destIds.length; i++) {
+      await client.query(
+        'UPDATE kalkulation_titles SET sort_order = $1 WHERE id = $2 AND kalkulation_id = $3',
+        [i + 1, destIds[i], kalkulationId]
+      );
+    }
+    await touchKalkulation(client, kalkulationId);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+// Alle Titel- und Positions-OZ anhand der aktuellen LV-Struktur neu vergeben (fortlaufend)
+async function renumberTitlesAndPositions(db, kalkulationId) {
+  const titles = (
+    await db.query('SELECT id, parent_id, sort_order FROM kalkulation_titles WHERE kalkulation_id = $1 ORDER BY sort_order, id', [
+      kalkulationId,
+    ])
+  ).rows;
+  const childrenByParent = new Map();
+  for (const t of titles) {
+    const key = t.parent_id || null;
+    if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+    childrenByParent.get(key).push(t);
+  }
+  for (const list of childrenByParent.values()) {
+    list.sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || a.id - b.id);
+  }
+  let titleCount = 0;
+  let positionCount = 0;
+  async function visit(parentId, prefix) {
+    const rows = childrenByParent.get(parentId) || [];
+    for (let i = 0; i < rows.length; i++) {
+      const t = rows[i];
+      const titleNo = prefix ? `${prefix}.${padNo(i + 1, 2)}` : padNo(i + 1, 2);
+      await db.query(
+        'UPDATE kalkulation_titles SET title_no = $1, sort_order = $2 WHERE id = $3 AND kalkulation_id = $4',
+        [titleNo, i + 1, t.id, kalkulationId]
+      );
+      titleCount += 1;
+      const posRows = (
+        await db.query(
+          'SELECT id FROM kalkulation_positions WHERE kalkulation_id = $1 AND title_id = $2 ORDER BY sort_order, id',
+          [kalkulationId, t.id]
+        )
+      ).rows;
+      for (let j = 0; j < posRows.length; j++) {
+        const positionNo = `${titleNo}.${padNo((j + 1) * 10, 4)}`;
+        await db.query(
+          'UPDATE kalkulation_positions SET position_no = $1, sort_order = $2 WHERE id = $3 AND kalkulation_id = $4',
+          [positionNo, j + 1, posRows[j].id, kalkulationId]
+        );
+        positionCount += 1;
+      }
+      await visit(t.id, titleNo);
+    }
+  }
+  await visit(null, '');
+  return { titles: titleCount, positions: positionCount };
+}
+
+router.post('/:id/renumber', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  await requireKalkulation(kalkulationId);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const counts = await renumberTitlesAndPositions(client, kalkulationId);
+    await touchKalkulation(client, kalkulationId);
+    await client.query('COMMIT');
+    res.json({ ok: true, ...counts });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
 // --- LV-Positionen ---
 
 function parsePositionBody(body, existing = null) {
@@ -990,7 +1173,7 @@ router.post('/:id/positions', async (req, res) => {
     let stammComponents = [];
     if (stammPositionId) {
       stammPosition = (
-        await client.query('SELECT id, description, unit FROM kalkulation_stammdaten_positionen WHERE id = $1', [
+        await client.query('SELECT id, description, long_text, unit FROM kalkulation_stammdaten_positionen WHERE id = $1', [
           stammPositionId,
         ])
       ).rows[0];
@@ -1014,7 +1197,7 @@ router.post('/:id/positions', async (req, res) => {
       const hasDesc = clean(bodyForParse.description);
       if (!hasShort && !hasDesc) {
         bodyForParse.short_text = stammPosition.description.slice(0, 500);
-        bodyForParse.description = stammPosition.description;
+        bodyForParse.description = stammPosition.long_text || stammPosition.description;
       }
       if (clean(bodyForParse.unit) === null) bodyForParse.unit = stammPosition.unit;
     }
@@ -1106,6 +1289,80 @@ router.delete('/:id/positions/:positionId', async (req, res) => {
   if (!rowCount) throw new HttpError(404, 'Position nicht gefunden.');
   await touchKalkulation(pool, kalkulationId);
   res.json({ ok: true });
+});
+
+// Position verschieben: Ziel-Titel und Zielindex innerhalb dieses Titels
+router.put('/:id/positions/:positionId/move', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const positionId = Number(req.params.positionId);
+  await requireKalkulation(kalkulationId);
+  if (!Number.isInteger(positionId) || positionId <= 0) throw new HttpError(400, 'Positions-ID ist ungültig.');
+  const body = req.body || {};
+  const titleId = Number(body.title_id);
+  if (!Number.isInteger(titleId) || titleId <= 0) throw new HttpError(400, 'Bitte einen Titel auswählen.');
+  const index = Number(body.index);
+  if (!Number.isInteger(index) || index < 0) throw new HttpError(400, 'Zielposition ist ungültig.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = (
+      await client.query(
+        'SELECT id, title_id FROM kalkulation_positions WHERE id = $1 AND kalkulation_id = $2 FOR UPDATE',
+        [positionId, kalkulationId]
+      )
+    ).rows[0];
+    if (!existing) throw new HttpError(404, 'Position nicht gefunden.');
+    const targetTitle = (
+      await client.query('SELECT id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
+        titleId,
+        kalkulationId,
+      ])
+    ).rows[0];
+    if (!targetTitle) throw new HttpError(400, 'Titel nicht gefunden.');
+    const destRows = (
+      await client.query(
+        `SELECT id FROM kalkulation_positions
+          WHERE kalkulation_id = $1 AND title_id = $2 AND id <> $3
+          ORDER BY sort_order, id`,
+        [kalkulationId, titleId, positionId]
+      )
+    ).rows;
+    const destIds = destRows.map((r) => r.id);
+    destIds.splice(Math.min(index, destIds.length), 0, positionId);
+    const oldTitleId = existing.title_id;
+    if (oldTitleId !== titleId) {
+      // Alte Geschwister im bisherigen Titel lückenlos neu nummerieren
+      const oldRows = (
+        await client.query(
+          `SELECT id FROM kalkulation_positions
+            WHERE kalkulation_id = $1 AND title_id = $2 AND id <> $3
+            ORDER BY sort_order, id`,
+          [kalkulationId, oldTitleId, positionId]
+        )
+      ).rows;
+      for (let i = 0; i < oldRows.length; i++) {
+        await client.query('UPDATE kalkulation_positions SET sort_order = $1 WHERE id = $2 AND kalkulation_id = $3', [
+          i + 1,
+          oldRows[i].id,
+          kalkulationId,
+        ]);
+      }
+    }
+    for (let i = 0; i < destIds.length; i++) {
+      await client.query(
+        'UPDATE kalkulation_positions SET title_id = $1, sort_order = $2 WHERE id = $3 AND kalkulation_id = $4',
+        [titleId, i + 1, destIds[i], kalkulationId]
+      );
+    }
+    await touchKalkulation(client, kalkulationId);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 // Abweichende Zuschläge einer Position (DATAflor: Kalkulationsansatz der Position) speichern / zurücksetzen

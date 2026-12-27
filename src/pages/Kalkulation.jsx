@@ -869,9 +869,9 @@ export default function Kalkulation() {
               <div>
                 <h3>Stammdatenpositionen (vorkalkuliert)</h3>
                 <p>
-                  Wiederverwendbare Positionen mit Beschreibung, Einheit und vorkalkulierten Bestandteilen aus mehreren
-                  Kostenarten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung). Beim Kalkulieren einer
-                  LV-Position lassen sich die Bestandteile übernehmen und werden dort mit dem Kalkulationsansatz des LV
+                  Wiederverwendbare Positionen mit Kurztext, optionalem Langtext, Einheit und vorkalkulierten Bestandteilen aus
+                  mehreren Kostenarten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung). Beim Kalkulieren
+                  einer LV-Position lassen sich die Bestandteile übernehmen und werden dort mit dem Kalkulationsansatz des LV
                   berechnet.
                 </p>
               </div>
@@ -883,7 +883,7 @@ export default function Kalkulation() {
               <EmptyState
                 icon={Layers}
                 title="Noch keine Stammdatenpositionen"
-                text="Lege eine Stammdatenposition mit Beschreibung, Einheit und Bestandteilen an – z. B. „Pflasterfläche herstellen“ aus Lohn, Material und Gerät."
+                text="Lege eine Stammdatenposition mit Kurztext, optionalem Langtext, Einheit und Bestandteilen an – z. B. „Pflasterfläche herstellen“ aus Lohn, Material und Gerät."
                 action={
                   <button type="button" className="btn btn-primary" onClick={() => setStammPosModal({ item: null })}>
                     <Plus size={17} /> Neue Stammdatenposition
@@ -896,7 +896,7 @@ export default function Kalkulation() {
                   <thead>
                     <tr>
                       <th aria-label="Bestandteile anzeigen" />
-                      <th>Beschreibung</th>
+                      <th>Kurztext</th>
                       <th>Einheit</th>
                       <th className="num">Bestandteile</th>
                       <th className="num">EKT</th>
@@ -925,6 +925,11 @@ export default function Kalkulation() {
                             </td>
                             <td>
                               <strong>{sp.description}</strong>
+                              {sp.long_text && (
+                                <span className="cell-sub kalk-cell-sub kalk-stammpos-longtext" title={sp.long_text}>
+                                  {sp.long_text}
+                                </span>
+                              )}
                             </td>
                             <td className="nowrap">{sp.unit}</td>
                             <td className="num nowrap">
@@ -975,6 +980,11 @@ export default function Kalkulation() {
                             <tr className="kalk-stammpos-detail-row">
                               <td colSpan={9}>
                                 <div className="kalk-stammpos-detail">
+                                  {sp.long_text && (
+                                    <p className="kalk-stammpos-longtext-full">
+                                      <strong>Langtext:</strong> {sp.long_text}
+                                    </p>
+                                  )}
                                   <div className="kalk-stammpos-detail-head">
                                     <strong>Bestandteile je 1 {sp.unit || 'Einheit'}</strong>
                                     <span className="cell-sub">

@@ -534,6 +534,7 @@ ALTER TABLE kalkulation_components ADD CONSTRAINT kalkulation_components_categor
 CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_positionen (
   id SERIAL PRIMARY KEY,
   description TEXT NOT NULL,
+  long_text TEXT,
   unit TEXT NOT NULL DEFAULT '',
   note TEXT,
   arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
@@ -541,6 +542,7 @@ CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_positionen (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE kalkulation_stammdaten_positionen ADD COLUMN IF NOT EXISTS long_text TEXT;
 CREATE INDEX IF NOT EXISTS idx_kalk_stamm_pos_ab ON kalkulation_stammdaten_positionen(arbeitsbereich_id);
 CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_position_components (
   id SERIAL PRIMARY KEY,

@@ -5867,3 +5867,107 @@ button.plan-item:hover {
 .kalk-pos-sp-info strong {
   color: var(--ink-2);
 }
+
+/* LV: Titel und Positionen per Drag & Drop verschieben */
+
+.lv-title-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.lv-title-main .lv-title-name {
+  flex: 1 1 auto;
+}
+
+.lv-drag-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+}
+
+.lv-drag-handle:hover {
+  background: rgba(28, 122, 73, 0.1);
+  color: var(--brand-700);
+}
+
+.lv-drag-handle:active {
+  cursor: grabbing;
+}
+
+.lv-title-head.is-dragging {
+  opacity: 0.5;
+}
+
+.lv-title-head.is-drop-before {
+  box-shadow: inset 0 3px 0 var(--brand-600);
+}
+
+.lv-title-head.is-drop-after {
+  box-shadow: inset 0 -3px 0 var(--brand-600);
+}
+
+.lv-title-head.is-drop-inside {
+  outline: 2px dashed var(--brand-600);
+  outline-offset: -2px;
+  background: #e8f4ec;
+}
+
+.kalk-lv-table tr.is-dragging td {
+  opacity: 0.5;
+}
+
+.kalk-lv-table tr.is-drop-before td {
+  box-shadow: inset 0 2px 0 var(--brand-600);
+}
+
+.kalk-lv-table tr.is-drop-after td {
+  box-shadow: inset 0 -2px 0 var(--brand-600);
+}
+
+.kalk-lv-table th.lv-drag-col,
+.kalk-lv-table td.lv-drag-col {
+  width: 28px;
+  padding-right: 0;
+  padding-left: 8px;
+}
+
+.kalk-lv-table td.lv-drag-col {
+  vertical-align: middle;
+}
+
+/* Stammdatenpositionen: Langtext in Tabelle und Detail */
+
+.kalk-stammpos-longtext {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  text-align: left;
+  white-space: normal;
+}
+
+.kalk-stammpos-longtext-full {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.kalk-stammpos-longtext-full strong {
+  color: var(--ink);
+}

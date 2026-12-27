@@ -17,6 +17,8 @@ import {
   Calculator,
   Upload,
   ListTree,
+  GripVertical,
+  ListOrdered,
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
@@ -350,11 +352,11 @@ function KalkPositionModal({ kalkulationId, title, position, stammdatenPositione
     setError('');
     const sp = stammdatenPositionen.find((x) => String(x.id) === value);
     if (!sp) return;
-    // Beschreibung und Einheit aus der Stammdatenposition übernehmen – bleiben frei änderbar
+    // Kurztext, Langtext und Einheit aus der Stammdatenposition übernehmen – bleiben frei änderbar
     setForm((f) => ({
       ...f,
       short_text: (sp.description || '').slice(0, 500),
-      description: sp.description || '',
+      description: sp.long_text || sp.description || '',
       unit: sp.unit || '',
     }));
   }
@@ -418,7 +420,7 @@ function KalkPositionModal({ kalkulationId, title, position, stammdatenPositione
           <>
             <Field
               label="Aus Stammdatenposition (vorkalkuliert)"
-              hint="optional – übernimmt Beschreibung, Einheit und alle Bestandteile (Menge je LE) in die neue Position"
+              hint="optional – übernimmt Kurztext, Langtext, Einheit und alle Bestandteile (Menge je LE) in die neue Position"
             >
               <select
                 value={stammdatenPositionId}
@@ -755,6 +757,18 @@ function KalkGaebExportModal({ kalkulation, onClose }) {
 function KalkTitleNode({
   node,
   depth,
+  dragItem,
+  dropTarget,
+  moveBusy,
+  onDragStartTitle,
+  onDragStartPosition,
+  onDragEnd,
+  onTitleDragOver,
+  onTitleDragLeave,
+  onTitleDrop,
+  onPositionDragOver,
+  onPositionDragLeave,
+  onPositionDrop,
   onAddPosition,
   onAddChild,
   onEditTitle,
@@ -768,21 +782,47 @@ function KalkTitleNode({
   const nodeTotal = items.reduce((sum, it) => sum + (Number(it.total_price) || 0), 0);
   const hasCalculated = items.some((it) => it.calculated);
   const kindTone = LV_KIND_TONE[node.kind] || 'gray';
+  const isDraggingTitle = dragItem?.type === 'title' && dragItem.id === node.id;
+  const titleDropPlace = dropTarget?.type === 'title' && dropTarget.id === node.id ? dropTarget.place : null;
+  const titleHeadClass = [
+    'lv-title-head',
+    isDraggingTitle ? 'is-dragging' : '',
+    titleDropPlace ? `is-drop-${titleDropPlace}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <div className={`lv-node lv-depth-${Math.min(depth, 4)}`}>
       <section className="lv-title">
-        <div className="lv-title-head">
-          <div className="lv-title-name">
-            {node.title_no && <span className="lv-no">{node.title_no}</span>}
-            <span className={`badge badge-${kindTone} lv-kind-badge`}>
-              <span className="badge-dot" />
-              {LV_KIND_LABEL[node.kind] || 'Titel'}
+        <div
+          className={titleHeadClass}
+          onDragOver={(e) => onTitleDragOver(e, node)}
+          onDragLeave={(e) => onTitleDragLeave(e, node)}
+          onDrop={(e) => onTitleDrop(e, node)}
+        >
+          <div className="lv-title-main">
+            <span
+              className="lv-drag-handle"
+              draggable={!moveBusy}
+              title="Titel verschieben (ziehen): auf Titel = davor/danach oder als Untertitel"
+              aria-label="Titel verschieben"
+              onDragStart={(e) => onDragStartTitle(e, node.id)}
+              onDragEnd={onDragEnd}
+            >
+              <GripVertical size={15} />
             </span>
-            <h4>{node.name}</h4>
-            <span className="cell-sub">
-              {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
-            </span>
-            {hasCalculated && <span className="cell-sub">· {fmtEuro(nodeTotal)}</span>}
+            <div className="lv-title-name">
+              {node.title_no && <span className="lv-no">{node.title_no}</span>}
+              <span className={`badge badge-${kindTone} lv-kind-badge`}>
+                <span className="badge-dot" />
+                {LV_KIND_LABEL[node.kind] || 'Titel'}
+              </span>
+              <h4>{node.name}</h4>
+              <span className="cell-sub">
+                {items.length} {items.length === 1 ? 'Position' : 'Positionen'}
+              </span>
+              {hasCalculated && <span className="cell-sub">· {fmtEuro(nodeTotal)}</span>}
+            </div>
           </div>
           <div className="row-actions">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddPosition(node)}>
@@ -810,6 +850,7 @@ function KalkTitleNode({
             <table className="table lv-table kalk-lv-table">
               <thead>
                 <tr>
+                  <th className="lv-drag-col" aria-label="Verschieben" />
                   <th>Pos.</th>
                   <th>Kurztext / Langtext</th>
                   <th className="num">Menge</th>
@@ -822,9 +863,36 @@ function KalkTitleNode({
                 </tr>
               </thead>
               <tbody>
-                {items.map((it) => (
-                  <tr key={it.id}>
-                    <td className="nowrap lv-pos">{it.position_no || '–'}</td>
+                {items.map((it) => {
+                  const isDraggingPos = dragItem?.type === 'position' && dragItem.id === it.id;
+                  const posDropPlace = dropTarget?.type === 'position' && dropTarget.id === it.id ? dropTarget.place : null;
+                  const rowClass = [
+                    isDraggingPos ? 'is-dragging' : '',
+                    posDropPlace ? `is-drop-${posDropPlace}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+                  return (
+                    <tr
+                      key={it.id}
+                      className={rowClass}
+                      onDragOver={(e) => onPositionDragOver(e, node, it)}
+                      onDragLeave={(e) => onPositionDragLeave(e, node, it)}
+                      onDrop={(e) => onPositionDrop(e, node, it)}
+                    >
+                      <td className="lv-drag-col">
+                        <span
+                          className="lv-drag-handle"
+                          draggable={!moveBusy}
+                          title="Position verschieben (ziehen): auf andere Position = davor/danach, auf Titel = ans Ende des Titels"
+                          aria-label="Position verschieben"
+                          onDragStart={(e) => onDragStartPosition(e, it)}
+                          onDragEnd={onDragEnd}
+                        >
+                          <GripVertical size={14} />
+                        </span>
+                      </td>
+                      <td className="nowrap lv-pos">{it.position_no || '–'}</td>
                     <td className="lv-text-cell">
                       {it.short_text && <span className="lv-short">{it.short_text}</span>}
                       {it.description && (
@@ -903,8 +971,9 @@ function KalkTitleNode({
                         </button>
                       </div>
                     </td>
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -923,6 +992,18 @@ function KalkTitleNode({
               key={child.id}
               node={child}
               depth={depth + 1}
+              dragItem={dragItem}
+              dropTarget={dropTarget}
+              moveBusy={moveBusy}
+              onDragStartTitle={onDragStartTitle}
+              onDragStartPosition={onDragStartPosition}
+              onDragEnd={onDragEnd}
+              onTitleDragOver={onTitleDragOver}
+              onTitleDragLeave={onTitleDragLeave}
+              onTitleDrop={onTitleDrop}
+              onPositionDragOver={onPositionDragOver}
+              onPositionDragLeave={onPositionDragLeave}
+              onPositionDrop={onPositionDrop}
               onAddPosition={onAddPosition}
               onAddChild={onAddChild}
               onEditTitle={onEditTitle}
@@ -970,6 +1051,10 @@ export default function KalkulationDetail() {
   const [auftragOpen, setAuftragOpen] = useState(false);
   const [auftragBusy, setAuftragBusy] = useState(false);
   const [auftragError, setAuftragError] = useState('');
+  const [dragItem, setDragItem] = useState(null);
+  const [dropTarget, setDropTarget] = useState(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [renumberBusy, setRenumberBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -1004,6 +1089,17 @@ export default function KalkulationDetail() {
   const project = data?.project || null;
 
   const treeFlat = useMemo(() => flattenTree(kalk?.titles || []), [kalk]);
+  const titleMap = useMemo(() => {
+    const map = new Map();
+    const walk = (nodes) => {
+      for (const n of nodes || []) {
+        map.set(n.id, n);
+        walk(n.children || []);
+      }
+    };
+    walk(kalk?.titles || []);
+    return map;
+  }, [kalk]);
   const calcPosition = calcPositionId
     ? (kalk?.positions || []).find((p) => p.id === calcPositionId) || null
     : null;
@@ -1015,6 +1111,215 @@ export default function KalkulationDetail() {
   function retry() {
     setLoading(true);
     reload();
+  }
+
+  // --- Leistungsverzeichnis: Titel/Positionen per Drag & Drop verschieben ---
+
+  function clearDragState() {
+    setDragItem(null);
+    setDropTarget(null);
+  }
+
+  function getSiblingTitles(parentId) {
+    if (!parentId) return kalk?.titles || [];
+    return titleMap.get(parentId)?.children || [];
+  }
+
+  function getTitlePositions(titleId) {
+    return titleMap.get(titleId)?.items || [];
+  }
+
+  function isTitleWithin(rootId, nodeId) {
+    let cur = titleMap.get(nodeId);
+    let guard = 0;
+    while (cur && guard < 500) {
+      if (cur.id === rootId) return true;
+      if (!cur.parent_id) return false;
+      cur = titleMap.get(cur.parent_id);
+      guard += 1;
+    }
+    return false;
+  }
+
+  async function moveTitleTo(titleId, parentId, index) {
+    if (!kalk || moveBusy) return;
+    setMoveBusy(true);
+    try {
+      await api(`/kalkulation/${kalk.id}/titles/${titleId}/move`, {
+        method: 'PUT',
+        body: { parent_id: parentId, index },
+      });
+      toast('Titel wurde verschoben.');
+      reload();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setMoveBusy(false);
+    }
+  }
+
+  async function movePositionTo(positionId, titleId, index) {
+    if (!kalk || moveBusy) return;
+    setMoveBusy(true);
+    try {
+      await api(`/kalkulation/${kalk.id}/positions/${positionId}/move`, {
+        method: 'PUT',
+        body: { title_id: titleId, index },
+      });
+      toast('Position wurde verschoben.');
+      reload();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setMoveBusy(false);
+    }
+  }
+
+  function handleDragStartTitle(e, titleId) {
+    if (moveBusy) {
+      e.preventDefault();
+      return;
+    }
+    setDragItem({ type: 'title', id: titleId });
+    setDropTarget(null);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try {
+        e.dataTransfer.setData('text/plain', `title:${titleId}`);
+      } catch {
+        // DataTransfer nicht verfügbar
+      }
+    }
+  }
+
+  function handleDragStartPosition(e, pos) {
+    if (moveBusy) {
+      e.preventDefault();
+      return;
+    }
+    setDragItem({ type: 'position', id: pos.id });
+    setDropTarget(null);
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try {
+        e.dataTransfer.setData('text/plain', `position:${pos.id}`);
+      } catch {
+        // DataTransfer nicht verfügbar
+      }
+    }
+  }
+
+  function handleDragEnd() {
+    clearDragState();
+  }
+
+  function handleTitleDragOver(e, node) {
+    if (!dragItem || moveBusy) return;
+    // Titel nicht auf sich selbst oder eigene Untertitel ziehen
+    if (dragItem.type === 'title' && isTitleWithin(dragItem.id, node.id)) return;
+    let place = 'inside';
+    if (dragItem.type === 'title') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const y = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+      if (y < 0.3) place = 'before';
+      else if (y > 0.7) place = 'after';
+    }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    setDropTarget((prev) =>
+      prev && prev.type === 'title' && prev.id === node.id && prev.place === place
+        ? prev
+        : { type: 'title', id: node.id, place }
+    );
+  }
+
+  function handleTitleDragLeave(e, node) {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setDropTarget((prev) => (prev && prev.type === 'title' && prev.id === node.id ? null : prev));
+  }
+
+  function handleTitleDrop(e, node) {
+    if (!dragItem || moveBusy) return;
+    const target = dropTarget && dropTarget.type === 'title' && dropTarget.id === node.id ? dropTarget : null;
+    if (!target) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const item = dragItem;
+    const place = target.place;
+    clearDragState();
+    if (item.type === 'position') {
+      // Position ans Ende der Positionen dieses Titels hängen
+      const sibs = getTitlePositions(node.id).filter((p) => p.id !== item.id);
+      movePositionTo(item.id, node.id, sibs.length);
+      return;
+    }
+    if (item.type === 'title') {
+      if (item.id === node.id || isTitleWithin(item.id, node.id)) return;
+      const newParentId = place === 'inside' ? node.id : node.parent_id || null;
+      const sibs = getSiblingTitles(newParentId).filter((n) => n.id !== item.id);
+      let index = sibs.length;
+      if (place !== 'inside') {
+        const ti = sibs.findIndex((n) => n.id === node.id);
+        if (ti >= 0) index = place === 'before' ? ti : ti + 1;
+      }
+      moveTitleTo(item.id, newParentId, index);
+    }
+  }
+
+  function handlePositionDragOver(e, titleNode, pos) {
+    if (!dragItem || dragItem.type !== 'position' || moveBusy) return;
+    if (dragItem.id === pos.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const y = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+    const place = y < 0.5 ? 'before' : 'after';
+    setDropTarget((prev) =>
+      prev && prev.type === 'position' && prev.id === pos.id && prev.place === place
+        ? prev
+        : { type: 'position', id: pos.id, titleId: titleNode.id, place }
+    );
+  }
+
+  function handlePositionDragLeave(e, titleNode, pos) {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setDropTarget((prev) => (prev && prev.type === 'position' && prev.id === pos.id ? null : prev));
+  }
+
+  function handlePositionDrop(e, titleNode, pos) {
+    if (!dragItem || dragItem.type !== 'position' || moveBusy) return;
+    const target = dropTarget && dropTarget.type === 'position' && dropTarget.id === pos.id ? dropTarget : null;
+    if (!target) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const item = dragItem;
+    const place = target.place;
+    clearDragState();
+    const sibs = getTitlePositions(titleNode.id).filter((p) => p.id !== item.id);
+    const ti = sibs.findIndex((p) => p.id === pos.id);
+    if (ti < 0) return;
+    movePositionTo(item.id, titleNode.id, place === 'before' ? ti : ti + 1);
+  }
+
+  // --- Ordnungszahlen im LV manuell neu nummerieren ---
+
+  async function renumberOrderNumbers() {
+    if (!kalk || renumberBusy) return;
+    setRenumberBusy(true);
+    try {
+      const res = await api(`/kalkulation/${kalk.id}/renumber`, { method: 'POST' });
+      toast(
+        `Ordnungszahlen neu vergeben (${res.titles} ${res.titles === 1 ? 'Titel' : 'Titel'}, ${res.positions} ${
+          res.positions === 1 ? 'Position' : 'Positionen'
+        }).`
+      );
+      reload();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setRenumberBusy(false);
+    }
   }
 
   async function confirmDeleteTitle() {
@@ -1315,6 +1620,20 @@ export default function KalkulationDetail() {
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
+                  onClick={renumberOrderNumbers}
+                  disabled={renumberBusy || moveBusy || treeFlat.length === 0}
+                  title={
+                    treeFlat.length === 0
+                      ? 'Zuerst Titel/Positionen anlegen oder importieren'
+                      : 'Alle Titel- und Positions-OZ nach der aktuellen Reihenfolge neu nummerieren'
+                  }
+                >
+                  {renumberBusy ? <LoaderCircle size={15} className="spin" /> : <ListOrdered size={15} />} OZ neu
+                  nummerieren
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
                   onClick={() => setTitleModal({ title: null, parentId: '' })}
                 >
                   <Plus size={15} /> Titel hinzufügen
@@ -1355,6 +1674,18 @@ export default function KalkulationDetail() {
                       key={node.id}
                       node={node}
                       depth={0}
+                      dragItem={dragItem}
+                      dropTarget={dropTarget}
+                      moveBusy={moveBusy || renumberBusy}
+                      onDragStartTitle={handleDragStartTitle}
+                      onDragStartPosition={handleDragStartPosition}
+                      onDragEnd={handleDragEnd}
+                      onTitleDragOver={handleTitleDragOver}
+                      onTitleDragLeave={handleTitleDragLeave}
+                      onTitleDrop={handleTitleDrop}
+                      onPositionDragOver={handlePositionDragOver}
+                      onPositionDragLeave={handlePositionDragLeave}
+                      onPositionDrop={handlePositionDrop}
                       onAddPosition={(n) => setPositionModal({ title: n, position: null })}
                       onAddChild={(n) => setTitleModal({ title: null, parentId: n.id })}
                       onEditTitle={(n) => setTitleModal({ title: n, parentId: '' })}

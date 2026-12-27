@@ -49,6 +49,7 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
   const isEdit = Boolean(item);
   const [form, setForm] = useState(() => ({
     description: item?.description || '',
+    long_text: item?.long_text || '',
     unit: item?.unit || '',
     note: item?.note || '',
     arbeitsbereich_id: item
@@ -197,6 +198,7 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
     try {
       const body = {
         description: form.description,
+        long_text: form.long_text,
         unit: form.unit,
         note: form.note,
         arbeitsbereich_id: form.arbeitsbereich_id || null,
@@ -232,19 +234,27 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
   return (
     <Modal
       title={isEdit ? 'Stammdatenposition bearbeiten' : 'Neue Stammdatenposition'}
-      subtitle="Vorkalkulierte Position mit Beschreibung, Einheit und Bestandteilen (Teilleistungen)"
+      subtitle="Vorkalkulierte Position mit Kurztext, Langtext, Einheit und Bestandteilen (Teilleistungen)"
       onClose={busy ? undefined : onClose}
       size="xl"
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
-          <Field label="Beschreibung" required className="span-2">
+          <Field label="Kurztext" required className="span-2">
             <input
               value={form.description}
               onChange={set('description')}
               placeholder="z. B. Pflasterfläche herstellen, 8 cm, inkl. Bettung und Fugen"
               autoFocus
               required
+            />
+          </Field>
+          <Field label="Langtext" hint="optional – ausführliche Leistungsbeschreibung" className="span-2">
+            <textarea
+              rows={3}
+              value={form.long_text}
+              onChange={set('long_text')}
+              placeholder="z. B. Herstellen einer Pflasterfläche aus Betonsteinen 8 cm inkl. Bettung, Fugen und Unterbau …"
             />
           </Field>
           <Field label="Einheit" required hint="Bezugseinheit der Stammdatenposition, z. B. m², lfm, Stück, pauschal">

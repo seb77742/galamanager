@@ -134,7 +134,7 @@ export function normalizeStoredAnsatz(raw) {
   return out;
 }
 
-export const DEFAULT_BIDDER = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim';
+export const DEFAULT_BIDDER = 'Sebastian Abel, In der Clamm 14, 68766 Hockenheim';
 
 // Datum (DATE) einheitlich als YYYY-MM-DD oder null zurückgeben
 export function isoDateOnly(value) {

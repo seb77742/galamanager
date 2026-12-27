@@ -503,13 +503,15 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS service_name TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_date DATE;
 -- Nachrüstung: Standard-Bieter (Sebastian Abel) für EFB/GAEB und Kopfdaten, falls noch kein Bieter hinterlegt ist
 UPDATE kalkulationen
-   SET bidder = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim'
+   SET bidder = 'Sebastian Abel, In der Clamm 14, 68766 Hockenheim'
  WHERE bidder IS NULL OR btrim(bidder) = ''
     OR bidder IN ('abel. – Ihr Landschaftsgärtner', 'abel. - Ihr Landschaftsgärtner');
+UPDATE kalkulationen SET bidder = REPLACE(bidder, '68776', '68766') WHERE bidder LIKE '%68776%';
 UPDATE lv_headers
-   SET bidder = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim'
+   SET bidder = 'Sebastian Abel, In der Clamm 14, 68766 Hockenheim'
  WHERE bidder IS NULL OR btrim(bidder) = ''
     OR bidder IN ('abel. – Ihr Landschaftsgärtner', 'abel. - Ihr Landschaftsgärtner');
+UPDATE lv_headers SET bidder = REPLACE(bidder, '68776', '68766') WHERE bidder LIKE '%68776%';
 
 -- Leistungsverzeichnis der Vorkalkulation: Gliederungsebenen (Los / Titel / Untertitel) als Baum
 CREATE TABLE IF NOT EXISTS kalkulation_titles (

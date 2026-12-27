@@ -291,7 +291,7 @@ function KalkLvHeaderModal({ kalkulation, onClose, onSaved }) {
             <input value={form.client_name} onChange={set('client_name')} placeholder="z. B. Stadtwerke Aerzen" />
           </Field>
           <Field label="Bieter / Auftragnehmer">
-            <input value={form.bidder} onChange={set('bidder')} placeholder="z. B. Sebastian Abel, In der Clamm 14, 68776 Hockenheim" />
+            <input value={form.bidder} onChange={set('bidder')} placeholder="z. B. Sebastian Abel, In der Clamm 14, 68766 Hockenheim" />
           </Field>
           <Field label="Leistung" className="span-2" hint="Bezeichnung des Leistungsverzeichnisses aus der GAEB-Datei">
             <input value={form.service_name} onChange={set('service_name')} placeholder="z. B. Landschaftsbauarbeiten" />

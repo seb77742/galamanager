@@ -124,8 +124,7 @@ Die Oberfläche ist durchgängig deutsch.
 
 - **Urlaubsanträge (Mitarbeiter):** In der Zeiterfassung sehen Mitarbeiter die Schaltfläche **„Urlaubsantrag“** (mit
   Anzahl offener Anträge). Der Dialog zeigt **Resturlaub, Anspruch und genehmigte genommene Tage** und erfasst einen
-  Antrag mit Von/Bis (Bis leer = ein Tag), optional **halben Tagen** („Erster Tag halb“ / „Letzter Tag halb“,
-  zusammen 0,5 Urlaubstage; bei einem einzelnen Tag ist nur eine der beiden Markierungen erlaubt) und Notiz.
+  Antrag mit Von/Bis und Notiz (ein Feld „Bis“ ist optional; ohne Bis-Datum gilt der Antrag für einen Tag).
   Mitarbeiter können nur `type='urlaub'` für sich selbst beantragen (Krankmeldungen erfasst die Bauleitung); der
   Antrag startet mit Status **Beantragt** (`POST /absences`). Offene eigene Anträge lassen sich im Dialog
   **zurückziehen** (`DELETE /absences/:id`, nur eigene & beantragt; sonst `403`/`409`). Die Liste „Meine Anträge &
@@ -134,19 +133,17 @@ Die Oberfläche ist durchgängig deutsch.
 - Über die Schaltfläche **„Abwesenheiten“** (nur Admin/Bauleiter) öffnet sich ein Dialog für das Jahr der aktuellen
   Ansicht:
   - **Offene Urlaubsanträge:** Alle Anträge mit Status `beantragt` werden oben aufgelistet (Mitarbeiter, Zeitraum,
-    halbe Tage, Notiz). **Genehmigen** oder **Ablehnen** mit optionaler Begründung (bei Ablehnung Pflicht)
+    Notiz). **Genehmigen** oder **Ablehnen** mit optionaler Begründung (bei Ablehnung Pflicht)
     (`POST /absences/:id/decision` mit `{ decision: 'genehmigt' | 'abgelehnt', decision_note? }`; bereits entschiedene
     Anträge → `409`). Auf der Zeiterfassungsseite weist ein Hinweis („x offene Urlaubsanträge“) und die Schaltfläche
     „Abwesenheiten (x offen)“ auf offene Anträge hin.
-  - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis, bei Urlaub optionale halbe Tage
-    (erster/letzter Tag halb) und optionale Notiz; direkt erfasste Einträge sind sofort **genehmigt**, bei Krankheit
-    werden halbe Tage ignoriert. Zeiträume desselben Mitarbeiters dürfen sich mit bestehenden, nicht abgelehnten
+  - **Urlaub & Krankheit:** Mitarbeiter, Art (`urlaub`/`krank`), Von, Bis und optionale Notiz; direkt erfasste
+    Einträge sind sofort **genehmigt**. Zeiträume desselben Mitarbeiters dürfen sich mit bestehenden, nicht abgelehnten
     Einträgen/Anträgen nicht überschneiden (`409`). Tage werden als Werktage (Mo–Fr) bis heute gezählt; Wochenenden
     und Feiertage innerhalb eines Zeitraums zählen nicht.
   - **Feiertage:** Datum + Bezeichnung, einmalig pro Datum (`409` bei Dopplung); gelten für alle Mitarbeiter.
 - **Gutschrift:** Für jeden genehmigten Urlaubs- bzw. Krankheitstag (Mo–Fr, kein Feiertag, bis heute) werden die
-  Soll-Stunden des Tages (Wochenstunden ÷ 5, bei 40 Std. also 8 Std.) auf die **erfassten Stunden** angerechnet – ein
-  halber Urlaubstag zählt 0,5 Tage (also z. B. 4 Std. bei 40-Std.-Woche); im Feld „Erfasst“ erscheint dann z. B.
+  Soll-Stunden des Tages (Wochenstunden ÷ 5, bei 40 Std. also 8 Std.) auf die **erfassten Stunden** angerechnet; im Feld „Erfasst“ erscheint dann z. B.
   „inkl. 16 h Urlaub/Krank“, in der Karte „Erfasste Stunden“ „inkl. 16 Std. Urlaub/Krank“. Das Soll bleibt dabei
   unverändert; der Saldo bleibt in Summe gleich (Gutschrift statt Soll-Minderung). Erfasste Arbeitszeit an einem
   Abwesenheitstag wird zusätzlich gezählt; zukünftige Tage werden noch nicht gutgeschrieben.
@@ -164,9 +161,9 @@ Die Oberfläche ist durchgängig deutsch.
   **Urlaubstage** (vertraglicher Jahresanspruch), **Übertrag**, **Genommen** und **Verblieben**.
   Mitarbeiter sehen nur ihre eigene Zeile, Admin/Bauleiter alle.
 - Als Urlaubstage zählen Werktage (Mo–Fr) mit einer **genehmigten** Urlaubs-Abwesenheit im Jahr, **ohne Feiertage**
-  und Wochenenden (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage). **Halbe Tage zählen
-  0,5** (erster Tag mit `half_day_start`, letzter Tag mit `half_day_end`, Einzeltag mit einer der beiden Markierungen);
-  offene oder abgelehnte Anträge zählen nicht.
+  und Wochenenden (ein Urlaub von Mo–Fr über einen Feiertag zählt also z. B. 4 statt 5 Tage). Offene oder abgelehnte
+  Anträge zählen nicht. (Die API-Felder `half_day_start`/`half_day_end` werden weiterhin ausgewertet – halbe Tage
+  zählen dann 0,5 –, in der Oberfläche gibt es dafür aber keine Auswahl mehr.)
 - **Übertrag & Verfall:** Resturlaub aus einem Jahr wird ins Folgejahr übertragen und kann dort **bis einschließlich
   31.03.** genommen werden – danach verfällt er. Urlaub zwischen 01.01. und 31.03. wird zuerst vom Übertrag abgezogen,
   der Rest vom laufenden Jahresanspruch. In der Spalte „Übertrag“ steht der noch verfügbare Übertrag samt Frist

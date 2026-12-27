@@ -438,8 +438,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
     type: 'urlaub',
     date_from: '',
     date_to: '',
-    half_day_start: false,
-    half_day_end: false,
     note: '',
   }));
   const [absError, setAbsError] = useState('');
@@ -526,10 +524,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
       setAbsError('Das Bis-Datum darf nicht vor dem Von-Datum liegen.');
       return;
     }
-    if (absForm.type === 'urlaub' && dateTo === absForm.date_from && absForm.half_day_start && absForm.half_day_end) {
-      setAbsError('Bei einem einzelnen Tag kann nur ein halber Tag gewählt werden.');
-      return;
-    }
     setAbsBusy(true);
     try {
       await api('/absences', {
@@ -539,8 +533,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
           type: absForm.type,
           date_from: absForm.date_from,
           date_to: dateTo,
-          half_day_start: absForm.type === 'urlaub' && absForm.half_day_start,
-          half_day_end: absForm.type === 'urlaub' && absForm.half_day_end,
           note: absForm.note,
         },
       });
@@ -549,8 +541,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
         ...f,
         date_from: '',
         date_to: '',
-        half_day_start: false,
-        half_day_end: false,
         note: '',
       }));
       reload();
@@ -697,26 +687,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
                   onChange={(e) => setAbsForm((f) => ({ ...f, date_to: e.target.value }))}
                 />
               </Field>
-              {absForm.type === 'urlaub' && (
-                <div className="absence-half">
-                  <label className="absence-check">
-                    <input
-                      type="checkbox"
-                      checked={absForm.half_day_start}
-                      onChange={(e) => setAbsForm((f) => ({ ...f, half_day_start: e.target.checked }))}
-                    />
-                    Erster Tag halb
-                  </label>
-                  <label className="absence-check">
-                    <input
-                      type="checkbox"
-                      checked={absForm.half_day_end}
-                      onChange={(e) => setAbsForm((f) => ({ ...f, half_day_end: e.target.checked }))}
-                    />
-                    Letzter Tag halb
-                  </label>
-                </div>
-              )}
               <Field label="Notiz" className="absence-note">
                 <input value={absForm.note} onChange={(e) => setAbsForm((f) => ({ ...f, note: e.target.value }))} placeholder="optional" />
               </Field>
@@ -825,8 +795,6 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
   const [form, setForm] = useState({
     date_from: '',
     date_to: '',
-    half_day_start: false,
-    half_day_end: false,
     note: '',
   });
   const [error, setError] = useState('');
@@ -852,10 +820,6 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
     if (!form.date_from) return setError('Bitte ein Von-Datum angeben.');
     const dateTo = form.date_to || form.date_from;
     if (dateTo < form.date_from) return setError('Das Bis-Datum darf nicht vor dem Von-Datum liegen.');
-    if (dateTo === form.date_from && form.half_day_start && form.half_day_end) {
-      setError('Bei einem einzelnen Tag kann nur ein halber Tag gewählt werden.');
-      return;
-    }
     setBusy(true);
     try {
       await api('/absences', {
@@ -864,13 +828,11 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
           type: 'urlaub',
           date_from: form.date_from,
           date_to: dateTo,
-          half_day_start: form.half_day_start,
-          half_day_end: form.half_day_end,
           note: form.note,
         },
       });
       toast('Urlaubsantrag wurde gestellt.');
-      setForm({ date_from: '', date_to: '', half_day_start: false, half_day_end: false, note: '' });
+      setForm({ date_from: '', date_to: '', note: '' });
       onChanged();
     } catch (err) {
       setError(err.message);
@@ -929,7 +891,7 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
                 onChange={(e) => setForm((f) => ({ ...f, date_from: e.target.value }))}
               />
             </Field>
-            <Field label="Bis" hint="leer = nur ein Tag">
+            <Field label="Bis">
               <input
                 type="date"
                 value={form.date_to}
@@ -937,24 +899,6 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
                 onChange={(e) => setForm((f) => ({ ...f, date_to: e.target.value }))}
               />
             </Field>
-            <div className="absence-half">
-              <label className="absence-check">
-                <input
-                  type="checkbox"
-                  checked={form.half_day_start}
-                  onChange={(e) => setForm((f) => ({ ...f, half_day_start: e.target.checked }))}
-                />
-                Erster Tag halb
-              </label>
-              <label className="absence-check">
-                <input
-                  type="checkbox"
-                  checked={form.half_day_end}
-                  onChange={(e) => setForm((f) => ({ ...f, half_day_end: e.target.checked }))}
-                />
-                Letzter Tag halb
-              </label>
-            </div>
             <Field label="Notiz" className="absence-note">
               <input
                 value={form.note}
@@ -967,8 +911,7 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
             </button>
           </form>
           <p className="field-hint">
-            Halbe Tage zählen 0,5 Urlaubstage. Offene Anträge können hier zurückgezogen werden; erst mit der Genehmigung
-            zählt der Urlaub zum Resturlaub.
+            Offene Anträge können hier zurückgezogen werden; erst mit der Genehmigung zählt der Urlaub zum Resturlaub.
           </p>
           {error && <div className="alert alert-error">{error}</div>}
         </section>

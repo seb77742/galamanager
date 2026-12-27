@@ -7856,32 +7856,7 @@ h4.lv-title-edit {
   box-shadow: 0 0 0 2px rgba(42, 157, 99, 0.15);
 }
 
-/* ---------- Urlaubsanträge / halbe Tage ---------- */
-
-.absence-half {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  grid-column: 1 / -1;
-  min-height: 42px;
-}
-
-.absence-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ink-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.absence-check input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--brand-600);
-}
+/* ---------- Urlaubsanträge ---------- */
 
 .absence-request-item {
   align-items: flex-start !important;

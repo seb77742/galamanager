@@ -293,6 +293,7 @@ export function buildExternalQuellen({
       seenKatalog.add(dedupe);
       items.push({
         key: `${EXTERNAL_STAMMDATEN_PREFIX}katalog-${a.id}`,
+        category: a?.category || 'material',
         source: k?.name || 'Katalog',
         name,
         unit,

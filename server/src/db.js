@@ -460,6 +460,7 @@ CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
   unit TEXT NOT NULL DEFAULT '',
   unit_price NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
   note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -696,6 +697,7 @@ CREATE TABLE IF NOT EXISTS kalkulation_kataloge (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -703,6 +705,8 @@ CREATE TABLE IF NOT EXISTS kalkulation_kataloge (
 CREATE TABLE IF NOT EXISTS kalkulation_katalog_artikel (
   id SERIAL PRIMARY KEY,
   katalog_id INTEGER NOT NULL REFERENCES kalkulation_kataloge(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'material'
+    CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer')),
   article_no TEXT,
   name TEXT NOT NULL,
   unit TEXT NOT NULL DEFAULT '',
@@ -713,6 +717,42 @@ CREATE TABLE IF NOT EXISTS kalkulation_katalog_artikel (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_katalog_artikel_katalog ON kalkulation_katalog_artikel(katalog_id);
+-- Nachrüstung: gemeinsame Sortierreihenfolge für Kostenarten-Stammdaten und Kataloge (verschiebbare Zeilen),
+-- Kostenart je Katalogeintrag (Standard: Material)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'kalkulation_stammdaten' AND column_name = 'sort_order'
+  ) THEN
+    ALTER TABLE kalkulation_stammdaten ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+    WITH ordered AS (
+      SELECT id,
+             row_number() OVER (
+               ORDER BY array_position(ARRAY['lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'], category),
+                        name, id
+             ) AS rn
+        FROM kalkulation_stammdaten
+    )
+    UPDATE kalkulation_stammdaten s SET sort_order = o.rn FROM ordered o WHERE o.id = s.id;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'kalkulation_kataloge' AND column_name = 'sort_order'
+  ) THEN
+    ALTER TABLE kalkulation_kataloge ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+    WITH cats AS (SELECT id, row_number() OVER (ORDER BY name, id) AS rn FROM kalkulation_kataloge)
+    UPDATE kalkulation_kataloge k SET sort_order = c.rn FROM cats c WHERE c.id = k.id;
+    UPDATE kalkulation_stammdaten SET sort_order = sort_order + (SELECT COUNT(*) FROM kalkulation_kataloge);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'kalkulation_katalog_artikel' AND column_name = 'category'
+  ) THEN
+    ALTER TABLE kalkulation_katalog_artikel ADD COLUMN category TEXT NOT NULL DEFAULT 'material'
+      CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
+  END IF;
+END $$;
 
 -- Jahresplanung (Plankostenrechnung): Planungszeitraum (12 Monate), Mitarbeiter, Geräte, Einzel- und Gemeinkosten
 CREATE TABLE IF NOT EXISTS jahresplanungen (
@@ -1126,10 +1166,12 @@ async function seedKalkulationStammdaten(client) {
     ['sonstiges', 'Baustelle einrichten', 'pauschal', 450.0, 'Beschilderung, Absicherung'],
     ['sonstiges', 'Kleinmaterial', 'pauschal', 1.0, 'Schrauben, Kleber, Verbrauchsmaterial'],
   ];
+  let sortOrder = 0;
   for (const [category, name, unit, price, note] of entries) {
+    sortOrder += 1;
     await client.query(
-      'INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note) VALUES ($1,$2,$3,$4,$5)',
-      [category, name, unit, price, note]
+      'INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, sort_order) VALUES ($1,$2,$3,$4,$5,$6)',
+      [category, name, unit, price, note, sortOrder]
     );
   }
   console.log('Kalkulations-Stammdaten wurden angelegt.');

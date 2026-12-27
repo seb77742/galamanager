@@ -98,7 +98,9 @@ export default function StammdatenPositionFormModal({
       : compForm.category === 'geraet'
         ? externalQuellen.geraet
         : [];
-  const categoryKataloge = compForm.category === 'material' ? externalQuellen.kataloge : [];
+  const categoryKataloge = externalQuellen.kataloge
+    .map((g) => ({ ...g, items: g.items.filter((it) => it.category === compForm.category) }))
+    .filter((g) => g.items.length > 0);
   const compCost = toNum(compForm.unit_cost);
   const compQty = toNum(compForm.quantity);
   const compValid =

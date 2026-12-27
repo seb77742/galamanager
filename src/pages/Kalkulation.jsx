@@ -331,10 +331,10 @@ function StammdatenFormModal({ item, defaultCategory, materialSources = [], devi
     try {
       if (isEdit) {
         await api(`/kalkulation/stammdaten/${item.id}`, { method: 'PUT', body: form });
-        toast('Teilleistung wurde aktualisiert.');
+        toast('Stammdaten wurden aktualisiert.');
       } else {
         await api('/kalkulation/stammdaten', { method: 'POST', body: form });
-        toast('Teilleistung wurde angelegt.');
+        toast('Stammdaten wurden angelegt.');
       }
       onSaved();
       onClose();
@@ -347,7 +347,7 @@ function StammdatenFormModal({ item, defaultCategory, materialSources = [], devi
 
   return (
     <Modal
-      title={isEdit ? 'Teilleistung bearbeiten' : 'Neue Teilleistung (Kostenart)'}
+      title={isEdit ? 'Stammdaten bearbeiten' : 'Neue Stammdaten'}
       subtitle="Stammdaten der Kostenart Lohn, Gerät, Material usw. – Grundlage für Bestandteile in Vorkalkulation und Stammdatenpositionen"
       onClose={busy ? undefined : onClose}
       size="md"
@@ -425,7 +425,7 @@ function StammdatenFormModal({ item, defaultCategory, materialSources = [], devi
             Abbrechen
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Teilleistung anlegen'}
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Stammdaten anlegen'}
           </button>
         </div>
       </form>
@@ -539,15 +539,23 @@ export default function Kalkulation() {
 
   const hasStammFilter = Boolean(stammSearch.trim() || categoryFilter);
 
-  // Kataloge werden in den Kostenarten-Stammdaten wie Ordner angezeigt (nur bei „Alle“ oder „Material“)
+  // Kataloge werden in den Kostenarten-Stammdaten wie Ordner angezeigt; Filter nach Kostenart
+  // (ein Katalog erscheint, wenn er Einträge dieser Kostenart enthält; leere Kataloge bei „Material“)
   const filteredKataloge = useMemo(() => {
-    if (categoryFilter && categoryFilter !== 'material') return [];
     const q = stammSearch.trim().toLowerCase();
     return kataloge.filter((k) => {
+      const artikel = k.artikel || [];
+      if (categoryFilter) {
+        const hasCategory = artikel.some((a) => (a.category || 'material') === categoryFilter);
+        const emptyMaterialFolder = categoryFilter === 'material' && artikel.length === 0;
+        if (!hasCategory && !emptyMaterialFolder) return false;
+      }
       if (!q) return true;
       if ([k.name, k.note].some((v) => (v || '').toLowerCase().includes(q))) return true;
-      return (k.artikel || []).some((a) =>
-        [a.article_no, a.name, a.unit, a.note].some((v) => (v || '').toLowerCase().includes(q))
+      return artikel.some((a) =>
+        [a.article_no, a.name, a.unit, a.note, KALK_CATEGORY_MAP[a.category || 'material']?.label].some((v) =>
+          (v || '').toLowerCase().includes(q)
+        )
       );
     });
   }, [kataloge, stammSearch, categoryFilter]);
@@ -628,7 +636,7 @@ export default function Kalkulation() {
     setDeleteError('');
     try {
       await api(`/kalkulation/stammdaten/${deletingStamm.id}`, { method: 'DELETE' });
-      toast(`Teilleistung „${deletingStamm.name}“ wurde gelöscht.`);
+      toast(`Stammdaten „${deletingStamm.name}“ wurden gelöscht.`);
       setDeletingStamm(null);
       reload();
     } catch (err) {
@@ -882,7 +890,7 @@ export default function Kalkulation() {
               className="btn btn-ghost"
               onClick={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
             >
-              <Plus size={17} /> Teilleistung (Kostenart)
+              <Plus size={17} /> Stammdaten
             </button>
             <button type="button" className="btn btn-primary" onClick={() => setStammPosModal({ item: null })}>
               <Plus size={17} /> Stammdatenposition
@@ -892,11 +900,11 @@ export default function Kalkulation() {
           <div className="card">
             <div className="card-head card-head-wrap">
               <div>
-                <h3>Kostenarten-Stammdaten (Teilleistungen)</h3>
+                <h3>Kostenarten-Stammdaten</h3>
                 <p>
-                  Grundlage für die Vorkalkulation (Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
-                  Entsorgung und Fremdleistung - mit Einheit und Preis (netto je Einheit). Kataloge (z. B. je
-                  Baustoffhändler) werden als Ordner mit ihren Materialien innerhalb dieser Übersicht angezeigt.
+                  Grundlage für die Vorkalkulation: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung und
+                  Fremdleistung - mit Einheit und Preis (netto je Einheit). Kataloge (z. B. je Baustoffhändler) werden
+                  als Ordner mit ihren Stammdaten aller Kostenarten innerhalb dieser Übersicht angezeigt.
                 </p>
               </div>
             </div>
@@ -906,7 +914,9 @@ export default function Kalkulation() {
               stammdaten={stammdaten}
               filteredStamm={filteredStamm}
               search={stammSearch}
+              categoryFilter={categoryFilter}
               hasFilter={hasStammFilter}
+              canReorder={!hasStammFilter}
               onNewStamm={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
               onEditStamm={(s) => setStammModal({ item: s, category: s.category })}
               onDeleteStamm={(s) => {
@@ -1264,15 +1274,15 @@ export default function Kalkulation() {
 
       {deletingStamm && (
         <ConfirmDialog
-          title="Teilleistung löschen?"
-          confirmLabel="Teilleistung löschen"
+          title="Stammdaten löschen?"
+          confirmLabel="Stammdaten löschen"
           busy={deleteBusy}
           error={deleteError}
           onCancel={() => setDeletingStamm(null)}
           onConfirm={confirmDeleteStamm}
         >
           <p>
-            Soll die Teilleistung <strong>„{deletingStamm.name}“</strong> (
+            Soll der Stammdaten-Eintrag <strong>„{deletingStamm.name}“</strong> (
             {KALK_CATEGORY_MAP[deletingStamm.category]?.label || deletingStamm.category}) gelöscht werden?
           </p>
           <p className="muted">

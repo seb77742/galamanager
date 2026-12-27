@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FilterX,
   FolderOpen,
+  GripVertical,
   Handshake,
   HardHat,
   Layers,
@@ -17,7 +18,7 @@ import {
 import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
 import { fmtEuroUnit } from '../lib/format.js';
-import { KALK_CATEGORY_MAP, KALK_UNITS } from '../lib/kalkulation.js';
+import { KALK_CATEGORIES, KALK_CATEGORY_MAP, KALK_UNITS } from '../lib/kalkulation.js';
 import { ConfirmDialog, EmptyState, Field, Modal } from './ui.jsx';
 
 const CATEGORY_ICONS = {
@@ -27,6 +28,7 @@ const CATEGORY_ICONS = {
   pflanze: Sprout,
   fremdunternehmer: Handshake,
   sonstiges: Layers,
+  entsorgung: Trash2,
 };
 
 function KatalogFormModal({ item, onClose, onSaved }) {
@@ -104,10 +106,11 @@ function KatalogFormModal({ item, onClose, onSaved }) {
   );
 }
 
-function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
+function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(artikel);
   const [form, setForm] = useState(() => ({
+    category: artikel?.category || defaultCategory || 'material',
     article_no: artikel?.article_no || '',
     name: artikel?.name || '',
     unit: artikel?.unit || '',
@@ -122,7 +125,7 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (!form.name.trim()) return setError('Bitte eine Materialbezeichnung angeben.');
+    if (!form.name.trim()) return setError('Bitte eine Bezeichnung angeben.');
     if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
     const price = Number(String(form.unit_price).trim().replace(',', '.'));
     if (String(form.unit_price).trim() === '' || !Number.isFinite(price) || price < 0) {
@@ -131,6 +134,7 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
     setBusy(true);
     try {
       const body = {
+        category: form.category,
         article_no: form.article_no.trim(),
         name: form.name.trim(),
         unit: form.unit.trim(),
@@ -139,10 +143,10 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
       };
       if (isEdit) {
         await api(`/kalkulation/kataloge/${katalog.id}/artikel/${artikel.id}`, { method: 'PUT', body });
-        toast('Katalogmaterial wurde aktualisiert.');
+        toast('Stammdaten wurden aktualisiert.');
       } else {
         await api(`/kalkulation/kataloge/${katalog.id}/artikel`, { method: 'POST', body });
-        toast('Katalogmaterial wurde hinzugefügt.');
+        toast('Stammdaten wurden hinzugefügt.');
       }
       onSaved();
       onClose();
@@ -155,21 +159,30 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
 
   return (
     <Modal
-      title={isEdit ? 'Katalogmaterial bearbeiten' : 'Katalogmaterial hinzufügen'}
+      title={isEdit ? 'Stammdaten bearbeiten' : 'Stammdaten hinzufügen'}
       subtitle={`Katalog: ${katalog.name}`}
       onClose={busy ? undefined : onClose}
       size="lg"
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
+          <Field label="Kostenart" required hint="Lohn, Gerät, Material, Pflanze usw.">
+            <select value={form.category} onChange={set('category')} required>
+              {KALK_CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label="Artikelnummer" hint="Optional – z. B. aus der Preisliste des Händlers">
             <input value={form.article_no} onChange={set('article_no')} placeholder="z. B. 4711" autoFocus />
           </Field>
-          <Field label="Bezeichnung" required>
+          <Field label="Bezeichnung" required className="span-2">
             <input
               value={form.name}
               onChange={set('name')}
-              placeholder="z. B. Pflastersteine Beton 20×10×8"
+              placeholder="z. B. Pflastersteine Beton oder Facharbeiter GaLaBau"
               required
             />
           </Field>
@@ -178,7 +191,7 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
               value={form.unit}
               onChange={set('unit')}
               list="katalog-artikel-units"
-              placeholder="z. B. m², Stück, Palette"
+              placeholder="z. B. m², Stück, h"
               required
             />
             <datalist id="katalog-artikel-units">
@@ -213,7 +226,7 @@ function ArtikelFormModal({ katalog, artikel, onClose, onSaved }) {
             Abbrechen
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Material hinzufügen'}
+            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Stammdaten hinzufügen'}
           </button>
         </div>
       </form>
@@ -228,7 +241,9 @@ export default function KalkulationKataloge({
   stammdaten = [],
   filteredStamm = [],
   search = '',
+  categoryFilter = '',
   hasFilter = false,
+  canReorder = true,
   onNewStamm,
   onEditStamm,
   onDeleteStamm,
@@ -242,6 +257,31 @@ export default function KalkulationKataloge({
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [dragKey, setDragKey] = useState(null);
+  const [dropTarget, setDropTarget] = useState(null);
+  const [orderBusy, setOrderBusy] = useState(false);
+
+  const defaultCategory = KALK_CATEGORY_MAP[categoryFilter] ? categoryFilter : 'material';
+
+  // Gemeinsame Reihenfolge aus Kostenarten-Stammdaten und Katalogen (sort_order)
+  const orderedEntries = [
+    ...filteredKataloge.map((k) => ({
+      type: 'katalog',
+      key: `katalog-${k.id}`,
+      sort: Number(k.sort_order) || 0,
+      item: k,
+    })),
+    ...filteredStamm.map((s) => ({
+      type: 'stamm',
+      key: `stamm-${s.id}`,
+      sort: Number(s.sort_order) || 0,
+      item: s,
+    })),
+  ].sort((a, b) => {
+    if (a.sort !== b.sort) return a.sort - b.sort;
+    if (a.type !== b.type) return a.type === 'katalog' ? -1 : 1;
+    return Number(a.item.id) - Number(b.item.id);
+  });
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -254,7 +294,7 @@ export default function KalkulationKataloge({
         if (expandedId === deleting.katalog.id) setExpandedId(null);
       } else {
         await api(`/kalkulation/kataloge/${deleting.katalog.id}/artikel/${deleting.artikel.id}`, { method: 'DELETE' });
-        toast(`Material „${deleting.artikel.name}“ wurde gelöscht.`);
+        toast('Stammdaten wurden gelöscht.');
       }
       setDeleting(null);
       onChanged?.();
@@ -265,16 +305,112 @@ export default function KalkulationKataloge({
     }
   }
 
+  function handleDragStart(e, entry) {
+    if (!canReorder || orderBusy) {
+      e.preventDefault();
+      return;
+    }
+    setDragKey(entry.key);
+    setDropTarget(null);
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', entry.key);
+    } catch {
+      // ältere Browser ohne dataTransfer
+    }
+  }
+
+  function handleDragOver(e, entry) {
+    if (!canReorder || !dragKey || dragKey === entry.key) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    setDropTarget((t) => (t && t.key === entry.key && t.before === before ? t : { key: entry.key, before }));
+  }
+
+  function clearDrag() {
+    setDragKey(null);
+    setDropTarget(null);
+  }
+
+  async function handleDrop(e, entry) {
+    if (!canReorder || !dragKey) return;
+    e.preventDefault();
+    const dragged = orderedEntries.find((x) => x.key === dragKey);
+    const target = orderedEntries.find((x) => x.key === entry.key);
+    if (!dragged || !target || dragged.key === target.key) {
+      clearDrag();
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    const next = orderedEntries.filter((x) => x.key !== dragged.key);
+    let insertAt = next.findIndex((x) => x.key === target.key);
+    if (insertAt < 0) {
+      clearDrag();
+      return;
+    }
+    if (!before) insertAt += 1;
+    next.splice(insertAt, 0, dragged);
+    setOrderBusy(true);
+    try {
+      await api('/kalkulation/stammdaten/order', {
+        method: 'PUT',
+        body: { items: next.map((x) => ({ type: x.type, id: x.item.id })) },
+      });
+      toast('Reihenfolge wurde gespeichert.');
+      onChanged?.();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setOrderBusy(false);
+      clearDrag();
+    }
+  }
+
+  function dragCell(entry) {
+    const enabled = canReorder && !orderBusy;
+    return (
+      <td className="drag-col">
+        <span
+          className={`kalk-stamm-drag-handle ${enabled ? '' : 'is-disabled'}`}
+          draggable={enabled}
+          title={canReorder ? 'Zum Sortieren ziehen' : 'Zum Sortieren Filter zurücksetzen'}
+          onDragStart={(e) => handleDragStart(e, entry)}
+          onDragEnd={clearDrag}
+        >
+          <GripVertical size={15} />
+        </span>
+      </td>
+    );
+  }
+
+  function rowDragProps(entry) {
+    if (!canReorder) return {};
+    return {
+      onDragOver: (e) => handleDragOver(e, entry),
+      onDrop: (e) => handleDrop(e, entry),
+    };
+  }
+
+  function dropClass(entry) {
+    if (dropTarget?.key !== entry.key) return '';
+    return dropTarget.before ? 'is-drop-before' : 'is-drop-after';
+  }
+
   const query = search.trim().toLowerCase();
   const noDataAtAll = stammdaten.length === 0 && kataloge.length === 0;
-  const hasRows = filteredKataloge.length > 0 || filteredStamm.length > 0;
+  const hasRows = orderedEntries.length > 0;
 
   return (
     <>
       <div className="kalk-katalog-bar">
         <span className="kalk-katalog-bar-label">
           <FolderOpen size={16} /> Kataloge als Ordner
-          <span className="cell-sub">z. B. je Baustoffhändler – alle Materialien des Händlers übersichtlich gebündelt</span>
+          <span className="cell-sub">
+            z. B. je Baustoffhändler – Stammdaten aller Kostenarten übersichtlich gebündelt
+          </span>
         </span>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setKatalogModal({ item: null })}>
           <Plus size={15} /> Neuer Katalog
@@ -287,14 +423,14 @@ export default function KalkulationKataloge({
           title={noDataAtAll ? 'Noch keine Stammdaten' : 'Keine Stammdaten gefunden'}
           text={
             noDataAtAll
-              ? 'Lege Teilleistungen für die Kostenarten oder einen Katalog (z. B. für einen Baustoffhändler) an – daraus werden die Bestandteile der Vorkalkulation und der Stammdatenpositionen gebildet.'
-              : 'Passe Suche oder Kostenart-Filter an, um andere Stammdaten-Positionen oder Kataloge zu sehen.'
+              ? 'Lege Stammdaten für die Kostenarten oder einen Katalog (z. B. für einen Baustoffhändler) an – daraus werden die Bestandteile der Vorkalkulation und der Stammdatenpositionen gebildet.'
+              : 'Passe Suche oder Kostenart-Filter an, um andere Stammdaten oder Kataloge zu sehen.'
           }
           action={
             noDataAtAll ? (
               <div className="kalk-empty-actions">
                 <button type="button" className="btn btn-ghost" onClick={onNewStamm}>
-                  <Plus size={16} /> Teilleistung (Kostenart)
+                  <Plus size={16} /> Stammdaten
                 </button>
                 <button type="button" className="btn btn-primary" onClick={() => setKatalogModal({ item: null })}>
                   <Plus size={16} /> Neuer Katalog
@@ -312,6 +448,7 @@ export default function KalkulationKataloge({
           <table className="table table-stammdaten">
             <thead>
               <tr>
+                <th className="drag-col" aria-label="Sortieren" />
                 <th>Kostenart</th>
                 <th>Bezeichnung</th>
                 <th>Einheit</th>
@@ -321,161 +458,180 @@ export default function KalkulationKataloge({
               </tr>
             </thead>
             <tbody>
-              {filteredKataloge.map((k) => {
-                const open = expandedId === k.id;
-                const artikel = k.artikel || [];
-                const catalogMatches =
-                  !query || [k.name, k.note].some((v) => (v || '').toLowerCase().includes(query));
-                const visibleArtikel =
-                  !query || catalogMatches
-                    ? artikel
-                    : artikel.filter((a) =>
-                        [a.article_no, a.name, a.unit, a.note].some((v) =>
-                          (v || '').toLowerCase().includes(query)
-                        )
-                      );
-                return (
-                  <Fragment key={`katalog-${k.id}`}>
-                    <tr className={`kalk-folder-row ${open ? 'is-open' : ''}`}>
-                      <td>
-                        <span className="badge badge-blue">
-                          <span className="badge-dot" /> Katalog
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="kalk-folder-toggle"
-                          aria-expanded={open}
-                          onClick={() => setExpandedId(open ? null : k.id)}
-                        >
-                          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                          <FolderOpen size={17} />
-                          <strong>{k.name}</strong>
-                          <span className="kalk-folder-count">
-                            {artikel.length} {artikel.length === 1 ? 'Material' : 'Materialien'}
+              {orderedEntries.map((entry) => {
+                if (entry.type === 'katalog') {
+                  const k = entry.item;
+                  const open = expandedId === k.id;
+                  const artikel = k.artikel || [];
+                  const categoryArtikel = categoryFilter
+                    ? artikel.filter((a) => (a.category || 'material') === categoryFilter)
+                    : artikel;
+                  const catalogMatches =
+                    !query || [k.name, k.note].some((v) => (v || '').toLowerCase().includes(query));
+                  const visibleArtikel =
+                    !query || catalogMatches
+                      ? categoryArtikel
+                      : categoryArtikel.filter((a) =>
+                          [a.article_no, a.name, a.unit, a.note, KALK_CATEGORY_MAP[a.category || 'material']?.label].some(
+                            (v) => (v || '').toLowerCase().includes(query)
+                          )
+                        );
+                  const cls = `kalk-folder-row ${open ? 'is-open' : ''} ${dragKey === entry.key ? 'is-dragging' : ''} ${dropClass(entry)}`;
+                  return (
+                    <Fragment key={entry.key}>
+                      <tr className={cls} {...rowDragProps(entry)}>
+                        {dragCell(entry)}
+                        <td>
+                          <span className="badge badge-blue">
+                            <span className="badge-dot" /> Katalog
                           </span>
-                        </button>
-                        {k.note && <div className="cell-sub kalk-folder-note">{k.note}</div>}
-                      </td>
-                      <td className="muted">–</td>
-                      <td className="num muted">–</td>
-                      <td>
-                        <span className="cell-sub">
-                          {k.created_by_name ? `Angelegt von ${k.created_by_name}` : 'Katalogmaterialien'}
-                        </span>
-                      </td>
-                      <td className="actions-col">
-                        <div className="row-actions">
+                        </td>
+                        <td>
                           <button
                             type="button"
-                            className="btn btn-sm btn-ghost"
-                            title="Material zum Katalog hinzufügen"
-                            onClick={() => {
-                              setExpandedId(k.id);
-                              setArtikelModal({ katalog: k, artikel: null });
-                            }}
+                            className="kalk-folder-toggle"
+                            aria-expanded={open}
+                            onClick={() => setExpandedId(open ? null : k.id)}
                           >
-                            <Plus size={15} /> Material
+                            {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                            <FolderOpen size={17} />
+                            <strong>{k.name}</strong>
+                            <span className="kalk-folder-count">
+                              {artikel.length} {artikel.length === 1 ? 'Eintrag' : 'Einträge'}
+                            </span>
                           </button>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Katalog bearbeiten"
-                            onClick={() => setKatalogModal({ item: k })}
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Katalog löschen"
-                            onClick={() => {
-                              setDeleteError('');
-                              setDeleting({ type: 'katalog', katalog: k });
-                            }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {open &&
-                      (visibleArtikel.length === 0 ? (
-                        <tr className="kalk-folder-child-row">
-                          <td />
-                          <td colSpan={5}>
-                            <div className="kalk-folder-empty">
-                              <Package size={16} />
-                              <span>
-                                {artikel.length === 0
-                                  ? 'Noch keine Materialien in diesem Katalog.'
-                                  : 'Keine Materialien passen zur Suche.'}
-                              </span>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-primary"
-                                onClick={() => setArtikelModal({ katalog: k, artikel: null })}
-                              >
-                                <Plus size={15} /> Material hinzufügen
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ) : (
-                        visibleArtikel.map((a) => (
-                          <tr key={`katalog-${k.id}-artikel-${a.id}`} className="kalk-folder-child-row">
-                            <td>
-                              <span className={`badge badge-${KALK_CATEGORY_MAP.material?.tone || 'gray'}`}>
-                                <span className="badge-dot" /> Material
-                              </span>
-                            </td>
-                            <td>
-                              <div className="kalk-folder-child-name">
-                                {a.article_no && <span className="project-number">{a.article_no}</span>}
-                                <strong>{a.name}</strong>
-                                <span className="cell-sub kalk-folder-source">Katalog: {k.name}</span>
-                              </div>
-                            </td>
-                            <td className="nowrap">{a.unit || '–'}</td>
-                            <td className="num nowrap">
-                              <strong>{fmtEuroUnit(a.unit_price)}</strong>
-                            </td>
-                            <td>{a.note || <span className="muted">–</span>}</td>
-                            <td className="actions-col">
-                              <div className="row-actions">
+                          {k.note && <div className="cell-sub kalk-folder-note">{k.note}</div>}
+                        </td>
+                        <td className="muted">–</td>
+                        <td className="num muted">–</td>
+                        <td>
+                          <span className="cell-sub">
+                            {k.created_by_name ? `Angelegt von ${k.created_by_name}` : 'Katalog'}
+                          </span>
+                        </td>
+                        <td className="actions-col">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              title="Stammdaten zum Katalog hinzufügen"
+                              onClick={() => {
+                                setExpandedId(k.id);
+                                setArtikelModal({ katalog: k, artikel: null, defaultCategory });
+                              }}
+                            >
+                              <Plus size={15} /> Stammdaten
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Katalog bearbeiten"
+                              onClick={() => setKatalogModal({ item: k })}
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title="Katalog löschen"
+                              onClick={() => {
+                                setDeleteError('');
+                                setDeleting({ type: 'katalog', katalog: k });
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {open &&
+                        (visibleArtikel.length === 0 ? (
+                          <tr className="kalk-folder-child-row">
+                            <td className="drag-col" />
+                            <td colSpan={6}>
+                              <div className="kalk-folder-empty">
+                                <Package size={16} />
+                                <span>
+                                  {artikel.length === 0
+                                    ? 'Noch keine Stammdaten in diesem Katalog.'
+                                    : categoryArtikel.length === 0
+                                      ? 'Keine Stammdaten dieser Kostenart im Katalog.'
+                                      : 'Keine Stammdaten passen zur Suche.'}
+                                </span>
                                 <button
                                   type="button"
-                                  className="icon-btn"
-                                  title="Katalogmaterial bearbeiten"
-                                  onClick={() => setArtikelModal({ katalog: k, artikel: a })}
+                                  className="btn btn-sm btn-primary"
+                                  onClick={() => setArtikelModal({ katalog: k, artikel: null, defaultCategory })}
                                 >
-                                  <Pencil size={16} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn icon-btn-danger"
-                                  title="Katalogmaterial löschen"
-                                  onClick={() => {
-                                    setDeleteError('');
-                                    setDeleting({ type: 'artikel', katalog: k, artikel: a });
-                                  }}
-                                >
-                                  <Trash2 size={16} />
+                                  <Plus size={15} /> Stammdaten hinzufügen
                                 </button>
                               </div>
                             </td>
                           </tr>
-                        ))
-                      ))}
-                  </Fragment>
-                );
-              })}
+                        ) : (
+                          visibleArtikel.map((a) => {
+                            const cat = KALK_CATEGORY_MAP[a.category || 'material'] || KALK_CATEGORY_MAP.material;
+                            const CatIcon = CATEGORY_ICONS[a.category || 'material'] || Package;
+                            return (
+                              <tr key={`${entry.key}-artikel-${a.id}`} className="kalk-folder-child-row">
+                                <td className="drag-col" />
+                                <td>
+                                  <span className={`badge badge-${cat.tone || 'gray'}`}>
+                                    <span className="badge-dot" /> {cat.label}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div className="kalk-folder-child-name">
+                                    <span className="cell-activity kalk-stamm-name">
+                                      <CatIcon size={15} />
+                                      {a.article_no && <span className="project-number">{a.article_no}</span>}
+                                      <strong>{a.name}</strong>
+                                    </span>
+                                    <span className="cell-sub kalk-folder-source">Katalog: {k.name}</span>
+                                  </div>
+                                </td>
+                                <td className="nowrap">{a.unit || '–'}</td>
+                                <td className="num nowrap">
+                                  <strong>{fmtEuroUnit(a.unit_price)}</strong>
+                                </td>
+                                <td>{a.note || <span className="muted">–</span>}</td>
+                                <td className="actions-col">
+                                  <div className="row-actions">
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      title="Stammdaten bearbeiten"
+                                      onClick={() => setArtikelModal({ katalog: k, artikel: a, defaultCategory })}
+                                    >
+                                      <Pencil size={16} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="icon-btn icon-btn-danger"
+                                      title="Stammdaten löschen"
+                                      onClick={() => {
+                                        setDeleteError('');
+                                        setDeleting({ type: 'artikel', katalog: k, artikel: a });
+                                      }}
+                                    >
+                                      <Trash2 size={16} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ))}
+                    </Fragment>
+                  );
+                }
 
-              {filteredStamm.map((s) => {
+                const s = entry.item;
                 const Icon = CATEGORY_ICONS[s.category] || Layers;
+                const cls = `${dragKey === entry.key ? 'is-dragging' : ''} ${dropClass(entry)}`.trim();
                 return (
-                  <tr key={`stamm-${s.id}`}>
+                  <tr key={entry.key} className={cls} {...rowDragProps(entry)}>
+                    {dragCell(entry)}
                     <td>
                       <span className={`badge badge-${KALK_CATEGORY_MAP[s.category]?.tone || 'gray'}`}>
                         <span className="badge-dot" />
@@ -497,7 +653,7 @@ export default function KalkulationKataloge({
                         <button
                           type="button"
                           className="icon-btn"
-                          title="Teilleistung bearbeiten"
+                          title="Stammdaten bearbeiten"
                           onClick={() => onEditStamm?.(s)}
                         >
                           <Pencil size={16} />
@@ -505,7 +661,7 @@ export default function KalkulationKataloge({
                         <button
                           type="button"
                           className="icon-btn icon-btn-danger"
-                          title="Teilleistung löschen"
+                          title="Stammdaten löschen"
                           onClick={() => onDeleteStamm?.(s)}
                         >
                           <Trash2 size={16} />
@@ -533,6 +689,7 @@ export default function KalkulationKataloge({
         <ArtikelFormModal
           katalog={artikelModal.katalog}
           artikel={artikelModal.artikel}
+          defaultCategory={artikelModal.defaultCategory}
           onClose={() => setArtikelModal(null)}
           onSaved={() => {
             onChanged?.();
@@ -541,8 +698,8 @@ export default function KalkulationKataloge({
       )}
       {deleting && (
         <ConfirmDialog
-          title={deleting.type === 'katalog' ? 'Katalog löschen?' : 'Katalogmaterial löschen?'}
-          confirmLabel={deleting.type === 'katalog' ? 'Katalog löschen' : 'Material löschen'}
+          title={deleting.type === 'katalog' ? 'Katalog löschen?' : 'Stammdaten löschen?'}
+          confirmLabel={deleting.type === 'katalog' ? 'Katalog löschen' : 'Stammdaten löschen'}
           busy={deleteBusy}
           error={deleteError}
           onCancel={() => setDeleting(null)}
@@ -551,12 +708,12 @@ export default function KalkulationKataloge({
           {deleting.type === 'katalog' ? (
             <p>
               Soll der Katalog <strong>„{deleting.katalog.name}“</strong> mit allen{' '}
-              {(deleting.katalog.artikel || []).length} Materialien wirklich gelöscht werden? Bereits in Kalkulationen
+              {(deleting.katalog.artikel || []).length} Einträgen wirklich gelöscht werden? Bereits in Kalkulationen
               übernommene Bestandteile bleiben erhalten.
             </p>
           ) : (
             <p>
-              Soll das Material <strong>„{deleting.artikel.name}“</strong> aus dem Katalog{' '}
+              Soll der Eintrag <strong>„{deleting.artikel.name}“</strong> aus dem Katalog{' '}
               <strong>„{deleting.katalog.name}“</strong> gelöscht werden?
             </p>
           )}

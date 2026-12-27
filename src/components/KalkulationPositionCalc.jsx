@@ -257,7 +257,9 @@ export default function KalkulationPositionCalc({
       : form.category === 'geraet'
         ? externalQuellen.geraet
         : [];
-  const categoryKataloge = form.category === 'material' ? externalQuellen.kataloge : [];
+  const categoryKataloge = externalQuellen.kataloge
+    .map((g) => ({ ...g, items: g.items.filter((it) => it.category === form.category) }))
+    .filter((g) => g.items.length > 0);
 
   async function submitComponent(e) {
     e.preventDefault();

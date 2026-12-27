@@ -53,7 +53,7 @@ const KALK_SELECT = `
     LEFT JOIN projects p ON p.id = k.project_id
 `;
 
-const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, created_at, updated_at';
+const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, sort_order, created_at, updated_at';
 const STAMM_POSITION_COLUMNS = 'id, description, long_text, unit, note, arbeitsbereich_id, created_at, updated_at';
 const STAMM_POSITION_COMPONENT_COLUMNS =
   'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
@@ -383,20 +383,65 @@ router.get('/stammdaten', async (req, res) => {
   }
   const { rows } = await pool.query(
     `SELECT ${STAMMDATEN_COLUMNS} FROM kalkulation_stammdaten ${where}
-      ORDER BY array_position(ARRAY['lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'], category), name, id`,
+      ORDER BY sort_order, id`,
     params
   );
   res.json({ items: rows.map(normalizeStammdaten) });
 });
 
+// Nächste gemeinsame Sortierposition für Kostenarten-Stammdaten und Kataloge
+async function nextStammSortOrder(db = pool) {
+  const { rows } = await db.query(
+    `SELECT GREATEST(
+       COALESCE((SELECT MAX(sort_order) FROM kalkulation_stammdaten), 0),
+       COALESCE((SELECT MAX(sort_order) FROM kalkulation_kataloge), 0)
+     )::int AS max`
+  );
+  return Number(rows[0].max || 0) + 1;
+}
+
 router.post('/stammdaten', async (req, res) => {
   const data = parseStammdatenBody(req.body || {});
+  const sortOrder = await nextStammSortOrder();
   const { rows } = await pool.query(
-    `INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${STAMMDATEN_COLUMNS}`,
-    [data.category, data.name, data.unit, data.unit_price, data.note, req.user.id]
+    `INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, sort_order, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${STAMMDATEN_COLUMNS}`,
+    [data.category, data.name, data.unit, data.unit_price, data.note, sortOrder, req.user.id]
   );
   res.status(201).json({ item: normalizeStammdaten(rows[0]) });
+});
+
+// Reihenfolge der Kostenarten-Stammdaten und Kataloge gemeinsam speichern (verschiebbare Zeilen)
+router.put('/stammdaten/order', async (req, res) => {
+  const items = req.body?.items;
+  if (!Array.isArray(items) || items.length === 0 || items.length > 5000) {
+    throw new HttpError(400, 'Ungültige Reihenfolge.');
+  }
+  const seen = new Set();
+  const parsed = items.map((it, idx) => {
+    const type = it?.type === 'katalog' ? 'katalog' : it?.type === 'stamm' ? 'stamm' : null;
+    const id = Number(it?.id);
+    if (!type || !Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Ungültige Reihenfolge.');
+    const key = `${type}:${id}`;
+    if (seen.has(key)) throw new HttpError(400, 'Ungültige Reihenfolge.');
+    seen.add(key);
+    return { type, id, sort: idx + 1 };
+  });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const it of parsed) {
+      const table = it.type === 'katalog' ? 'kalkulation_kataloge' : 'kalkulation_stammdaten';
+      await client.query(`UPDATE ${table} SET sort_order = $1 WHERE id = $2`, [it.sort, it.id]);
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json({ ok: true });
 });
 
 router.put('/stammdaten/:id', async (req, res) => {
@@ -630,7 +675,7 @@ router.delete('/stammdaten-positionen/:id', async (req, res) => {
 // --- Kataloge (z. B. je Baustoffhändler / Lieferant) mit Materialien ---
 
 const KATALOG_ARTIKEL_COLUMNS =
-  'id, katalog_id, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
+  'id, katalog_id, category, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
 
 function normalizeKatalogArtikel(row) {
   return { ...row, unit_price: Number(row.unit_price) || 0 };
@@ -639,11 +684,11 @@ function normalizeKatalogArtikel(row) {
 async function fetchKataloge(db = pool, katalogId = null) {
   const kats = (
     await db.query(
-      `SELECT k.id, k.name, k.note, k.created_by, cu.name AS created_by_name, k.created_at, k.updated_at
+      `SELECT k.id, k.name, k.note, k.sort_order, k.created_by, cu.name AS created_by_name, k.created_at, k.updated_at
          FROM kalkulation_kataloge k
          LEFT JOIN users cu ON cu.id = k.created_by
         ${katalogId ? 'WHERE k.id = $1' : ''}
-        ORDER BY k.name, k.id`,
+        ORDER BY k.sort_order, k.id`,
       katalogId ? [katalogId] : []
     )
   ).rows;
@@ -677,6 +722,11 @@ function parseKatalogBody(body, existing = null) {
 
 function parseKatalogArtikelBody(body, existing = null) {
   const b = body || {};
+  const rawCategory = clean(b.category !== undefined ? b.category : existing?.category) || 'material';
+  if (!KALK_CATEGORY_KEYS.includes(rawCategory)) {
+    throw new HttpError(400, 'Bitte eine gültige Kostenart auswählen.');
+  }
+  const category = rawCategory;
   const article_no = clean(b.article_no !== undefined ? b.article_no : existing?.article_no);
   if (article_no && article_no.length > 100) throw new HttpError(400, 'Die Artikelnummer ist zu lang.');
   const name = clean(b.name !== undefined ? b.name : existing?.name);
@@ -691,7 +741,7 @@ function parseKatalogArtikelBody(body, existing = null) {
   );
   const note = clean(b.note !== undefined ? b.note : existing?.note);
   if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz des Katalogmaterials ist zu lang.');
-  return { article_no, name, unit, unit_price, note };
+  return { category, article_no, name, unit, unit_price, note };
 }
 
 router.get('/kataloge', async (req, res) => {
@@ -700,9 +750,10 @@ router.get('/kataloge', async (req, res) => {
 
 router.post('/kataloge', async (req, res) => {
   const data = parseKatalogBody(req.body || {});
+  const sortOrder = await nextStammSortOrder();
   const { rows } = await pool.query(
-    'INSERT INTO kalkulation_kataloge (name, note, created_by) VALUES ($1,$2,$3) RETURNING id',
-    [data.name, data.note, req.user.id]
+    'INSERT INTO kalkulation_kataloge (name, note, sort_order, created_by) VALUES ($1,$2,$3,$4) RETURNING id',
+    [data.name, data.note, sortOrder, req.user.id]
   );
   const [katalog] = await fetchKataloge(pool, rows[0].id);
   res.status(201).json({ katalog });
@@ -737,10 +788,10 @@ router.post('/kataloge/:id/artikel', async (req, res) => {
   if (!existing) throw new HttpError(404, 'Katalog nicht gefunden.');
   const data = parseKatalogArtikelBody(req.body || {});
   const { rows } = await pool.query(
-    `INSERT INTO kalkulation_katalog_artikel (katalog_id, article_no, name, unit, unit_price, note, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
+    `INSERT INTO kalkulation_katalog_artikel (katalog_id, category, article_no, name, unit, unit_price, note, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
      RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-    [id, data.article_no, data.name, data.unit, data.unit_price, data.note]
+    [id, data.category, data.article_no, data.name, data.unit, data.unit_price, data.note]
   );
   await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
   res.status(201).json({ artikel: normalizeKatalogArtikel(rows[0]) });
@@ -759,10 +810,10 @@ router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
   const data = parseKatalogArtikelBody(req.body || {}, existing);
   const { rows } = await pool.query(
     `UPDATE kalkulation_katalog_artikel
-        SET article_no = $1, name = $2, unit = $3, unit_price = $4, note = $5, updated_at = now()
-      WHERE id = $6 AND katalog_id = $7
+        SET category = $1, article_no = $2, name = $3, unit = $4, unit_price = $5, note = $6, updated_at = now()
+      WHERE id = $7 AND katalog_id = $8
       RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-    [data.article_no, data.name, data.unit, data.unit_price, data.note, artikelId, id]
+    [data.category, data.article_no, data.name, data.unit, data.unit_price, data.note, artikelId, id]
   );
   await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
   res.json({ artikel: normalizeKatalogArtikel(rows[0]) });

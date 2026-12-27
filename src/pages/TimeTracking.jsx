@@ -18,7 +18,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api, qs } from '../lib/api.js';
-import { isApprovedAbsence, urlaubDayWeight, vacationBalance } from '../lib/vacation.js';
+import { isApprovedAbsence, vacationBalance } from '../lib/vacation.js';
 import {
   ACTIVITY_SUGGESTIONS,
   ROLE_LABELS,
@@ -122,9 +122,7 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
       if (wd === 0 || wd === 6) continue;
       const iso = isoDate(d);
       if (holidaySet.has(iso) || absenceByDay.has(iso)) continue;
-      // Halbe Urlaubstage zählen 0,5 (Gutschrift entsprechend anteilig)
-      const weight = a.type === 'urlaub' ? urlaubDayWeight(a, iso) : 1;
-      absenceByDay.set(iso, { type: a.type, weight });
+      absenceByDay.set(iso, a.type);
     }
   }
 
@@ -137,9 +135,8 @@ function dayStats(from, to, holidays = [], absences = [], today = todayISO()) {
       stats.holidayDays += 1;
     } else {
       stats.days += 1;
-      const absence = absenceByDay.get(iso);
-      if (absence?.type === 'urlaub') stats.urlaubDays = round2(stats.urlaubDays + absence.weight);
-      else if (absence?.type === 'krank') stats.krankDays = round2(stats.krankDays + absence.weight);
+      if (absenceByDay.get(iso) === 'urlaub') stats.urlaubDays += 1;
+      else if (absenceByDay.get(iso) === 'krank') stats.krankDays += 1;
     }
   }
   return stats;
@@ -408,16 +405,6 @@ function AbsenceStatusBadge({ status }) {
   );
 }
 
-// Hinweis auf halbe Urlaubstage (erster/letzter Tag)
-function halfDayLabel(a) {
-  if (!a || a.type !== 'urlaub') return '';
-  if (a.date_from === a.date_to) return a.half_day_start || a.half_day_end ? ' · halber Tag' : '';
-  const parts = [];
-  if (a.half_day_start) parts.push('erster Tag halb');
-  if (a.half_day_end) parts.push('letzter Tag halb');
-  return parts.length ? ` · ${parts.join(', ')}` : '';
-}
-
 function AbsencesModal({ users, year, onClose, onChanged }) {
   const toast = useToast();
   const from = `${year}-01-01`;
@@ -624,7 +611,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
                       <span>
                         {fmtDate(a.date_from)}
                         {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
-                        {halfDayLabel(a)}
                       </span>
                       {a.note && <span className="cell-sub">· {a.note}</span>}
                     </div>
@@ -709,7 +695,6 @@ function AbsencesModal({ users, year, onClose, onChanged }) {
                       <span>
                         {fmtDate(a.date_from)}
                         {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
-                        {halfDayLabel(a)}
                       </span>
                       {a.note && <span className="cell-sub">· {a.note}</span>}
                       {a.decision_note && (
@@ -930,7 +915,6 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
                     <span>
                       {fmtDate(a.date_from)}
                       {a.date_to !== a.date_from ? ` – ${fmtDate(a.date_to)}` : ''}
-                      {halfDayLabel(a)}
                     </span>
                     {a.note && <span className="cell-sub">· {a.note}</span>}
                     {a.decision_note && <span className="cell-sub absence-decision-note">· Begründung: {a.decision_note}</span>}

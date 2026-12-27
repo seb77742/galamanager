@@ -259,9 +259,7 @@ export default function Devices() {
             <h3>Geräteliste</h3>
             <p>
               {devices.length} {devices.length === 1 ? 'Gerät' : 'Geräte'} im Betrieb
-              {canPlan
-                ? ' – Geräte mit Zeitwert, Kleingeräte werden pauschal erfasst.'
-                : ' – Geräte und Kleingeräte des Betriebs.'}
+              {!canPlan ? ' – Geräte und Kleingeräte des Betriebs.' : ''}
             </p>
           </div>
         </div>

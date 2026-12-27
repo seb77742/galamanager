@@ -13,7 +13,7 @@ const ABSENCE_SELECT = `
   SELECT a.id, a.user_id, u.name AS user_name, u.color AS user_color,
          a.type, to_char(a.date_from, 'YYYY-MM-DD') AS date_from,
          to_char(a.date_to, 'YYYY-MM-DD') AS date_to, a.note, a.created_at,
-         a.status, a.half_day_start, a.half_day_end, a.decision_note, a.decided_at,
+         a.status, a.decision_note, a.decided_at,
          d.name AS decided_by_name, c.name AS created_by_name
     FROM absences a
     JOIN users u ON u.id = a.user_id
@@ -24,11 +24,6 @@ const ABSENCE_SELECT = `
 function fmtDateDE(date) {
   const [y, m, d] = date.split('-');
   return `${d}.${m}.${y}`;
-}
-
-function parseHalfDay(body) {
-  const raw = (v) => v === true || v === 'true' || v === 1 || v === '1';
-  return { half_day_start: raw(body?.half_day_start), half_day_end: raw(body?.half_day_end) };
 }
 
 // Abwesenheiten (Urlaub/Krankheit) + Feiertage im Zeitraum
@@ -113,7 +108,6 @@ router.post('/', async (req, res) => {
   const dateFrom = clean(body.date_from);
   const dateTo = clean(body.date_to) || dateFrom;
   const note = clean(body.note);
-  const flags = parseHalfDay(body);
 
   if (isEmployee && body.type !== 'urlaub') {
     throw new HttpError(400, 'Mitarbeiter können nur Urlaubsanträge stellen – Krankmeldungen erfasst die Bauleitung.');
@@ -124,13 +118,6 @@ router.post('/', async (req, res) => {
   const spanDays = (Date.parse(dateTo) - Date.parse(dateFrom)) / 86400000;
   if (spanDays > 366) throw new HttpError(400, 'Der Zeitraum darf höchstens ein Jahr umfassen.');
   if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz ist zu lang.');
-
-  // Halbe Tage nur bei Urlaub und nicht doppelt am selben Tag
-  const half_day_start = type === 'urlaub' ? flags.half_day_start : false;
-  const half_day_end = type === 'urlaub' ? flags.half_day_end : false;
-  if (dateFrom === dateTo && half_day_start && half_day_end) {
-    throw new HttpError(400, 'Bei einem einzelnen Tag kann nur ein halber Tag gewählt werden.');
-  }
 
   const user = await pool.query('SELECT id, name, active FROM users WHERE id = $1', [userId]);
   if (!user.rows[0]) throw new HttpError(400, 'Mitarbeiter nicht gefunden.');
@@ -156,11 +143,10 @@ router.post('/', async (req, res) => {
 
   const status = isEmployee ? 'beantragt' : 'genehmigt';
   const { rows } = await pool.query(
-    `INSERT INTO absences (user_id, type, date_from, date_to, note, created_by, status, decided_by, decided_at,
-                           half_day_start, half_day_end)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7 = 'genehmigt' THEN now() ELSE NULL END, $9, $10)
+    `INSERT INTO absences (user_id, type, date_from, date_to, note, created_by, status, decided_by, decided_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7 = 'genehmigt' THEN now() ELSE NULL END)
      RETURNING id`,
-    [userId, type, dateFrom, dateTo, note, req.user.id, status, isEmployee ? null : req.user.id, half_day_start, half_day_end]
+    [userId, type, dateFrom, dateTo, note, req.user.id, status, isEmployee ? null : req.user.id]
   );
   const created = await pool.query(`${ABSENCE_SELECT} WHERE a.id = $1`, [rows[0].id]);
   res.status(201).json({ absence: created.rows[0] });

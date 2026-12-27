@@ -7,7 +7,13 @@ import { sendRapportPdf } from '../rapportPdf.js';
 import { sendBautagebuchPdf } from '../bautagebuchPdf.js';
 import { buildProjectCockpit, buildZeitvorgabeData, buildBedarfslisteData } from '../baustelle.js';
 import { sendZeitvorgabePdf, sendBedarfslistePdf } from '../baustellePdf.js';
-import { listBestellungenForProject, fetchBestellungDetail } from '../bestellungen.js';
+import {
+  listBestellungenForProject,
+  fetchBestellungDetail,
+  listBestellQuellenForProject,
+  nextBestellnummer,
+} from '../bestellungen.js';
+import { sendBestellungPdf } from '../bestellungPdf.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -109,8 +115,27 @@ router.get('/:id/bedarfsliste-pdf', requireRole('admin', 'bauleiter'), async (re
   });
 });
 
-// Bestellungen / Preisvereinbarungen des Projekts (aus Preisanfragen der verknüpften Vorkalkulationen) inkl. Positionen
-// Nur für Admin/Bauleiter (enthalten Preise)
+// --- Bestellungen / Preisvereinbarungen (Projektdetails) ---
+// Werden direkt im Projekt aus den Angebotspreisen der Preisanfragen der verknüpften Vorkalkulationen angelegt.
+// Nur für Admin/Bauleiter (enthalten Preise).
+
+async function requireProjectBestellung(projectId, bestellungId) {
+  const id = Number(bestellungId);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Bestellung-ID ist ungültig.');
+  const row = (
+    await pool.query(
+      `SELECT b.id, b.status
+         FROM kalkulation_bestellungen b
+         JOIN kalkulationen k ON k.id = b.kalkulation_id
+        WHERE b.id = $1 AND k.project_id = $2`,
+      [id, projectId]
+    )
+  ).rows[0];
+  if (!row) throw new HttpError(404, 'Bestellung nicht gefunden.');
+  return row;
+}
+
+// Bestellungen (inkl. Positionen) + bestellbare Lieferantenangebote (Quellen) des Projekts
 router.get('/:id/bestellungen', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
@@ -122,7 +147,136 @@ router.get('/:id/bestellungen', requireRole('admin', 'bauleiter'), async (req, r
     const detail = await fetchBestellungDetail(b.id);
     if (detail) bestellungen.push(detail);
   }
-  res.json({ bestellungen });
+  const quellen = await listBestellQuellenForProject(id);
+  res.json({ bestellungen, quellen });
+});
+
+// Bestellung / Preisvereinbarung aus den Angebotspreisen eines Lieferanten einer Preisanfrage anlegen
+router.post('/:id/bestellungen', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const p = await pool.query('SELECT id FROM projects WHERE id = $1', [id]);
+  if (!p.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const b = req.body || {};
+  const pfId = Number(b.preisanfrage_id);
+  const supplierId = Number(b.supplier_id);
+  if (!Number.isInteger(pfId) || pfId <= 0) throw new HttpError(400, 'Bitte eine Preisanfrage auswählen.');
+  if (!Number.isInteger(supplierId) || supplierId <= 0) throw new HttpError(400, 'Bitte einen Lieferanten auswählen.');
+
+  const quellen = await listBestellQuellenForProject(id);
+  const q = quellen.find((x) => x.preisanfrage_id === pfId && x.supplier_id === supplierId);
+  if (!q) {
+    throw new HttpError(
+      400,
+      'Für diesen Lieferanten sind in der Preisanfrage keine Angebotspreise für dieses Projekt erfasst.'
+    );
+  }
+  const note = clean(b.note);
+  if (note && note.length > 2000) throw new HttpError(400, 'Die Notiz ist zu lang.');
+  const rawDate = clean(b.order_date);
+  let orderDate = null;
+  if (rawDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !isValidDate(rawDate)) {
+      throw new HttpError(400, 'Das Bestelldatum ist ungültig.');
+    }
+    orderDate = rawDate;
+  }
+
+  const client = await pool.connect();
+  let newId = null;
+  try {
+    await client.query('BEGIN');
+    const yearRes = await client.query(
+      "SELECT EXTRACT(YEAR FROM (now() AT TIME ZONE 'Europe/Berlin'))::int AS year"
+    );
+    const bestellnummer = await nextBestellnummer(client, yearRes.rows[0].year);
+    const ins = await client.query(
+      `INSERT INTO kalkulation_bestellungen
+         (bestellnummer, kalkulation_id, preisanfrage_id, supplier_id, address_id, supplier_name, supplier_contact,
+          supplier_email, supplier_street, supplier_zip, supplier_city, note, order_date, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+               COALESCE($13::date, (now() AT TIME ZONE 'Europe/Berlin')::date), $14)
+       RETURNING id`,
+      [
+        bestellnummer,
+        q.kalkulation_id,
+        pfId,
+        supplierId,
+        q.address_id || null,
+        q.supplier_name,
+        q.contact_name || null,
+        q.email || null,
+        q.street || null,
+        q.zip || null,
+        q.city || null,
+        note || null,
+        orderDate,
+        req.user.id,
+      ]
+    );
+    newId = ins.rows[0].id;
+    let order = 0;
+    for (const it of q.items) {
+      order += 1;
+      await client.query(
+        `INSERT INTO kalkulation_bestellung_items
+           (bestellung_id, preisanfrage_position_id, position_no, short_text, description, quantity, unit, unit_price, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [
+          newId,
+          it.position_id,
+          it.position_no || null,
+          it.short_text || null,
+          it.description || null,
+          it.quantity,
+          it.unit || '',
+          it.unit_price,
+          order,
+        ]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ bestellung: await fetchBestellungDetail(newId) });
+});
+
+// Status einer Bestellung setzen (bestellt / storniert)
+router.put('/:id/bestellungen/:bestellungId/status', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const status = clean(req.body?.status);
+  if (!['bestellt', 'storniert'].includes(status)) {
+    throw new HttpError(400, 'Bitte einen gültigen Status wählen (bestellt oder storniert).');
+  }
+  const row = await requireProjectBestellung(projectId, req.params.bestellungId);
+  await pool.query('UPDATE kalkulation_bestellungen SET status = $1, updated_at = now() WHERE id = $2', [
+    status,
+    row.id,
+  ]);
+  res.json({ bestellung: await fetchBestellungDetail(row.id) });
+});
+
+router.delete('/:id/bestellungen/:bestellungId', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const row = await requireProjectBestellung(projectId, req.params.bestellungId);
+  await pool.query('DELETE FROM kalkulation_bestellungen WHERE id = $1', [row.id]);
+  res.json({ ok: true });
+});
+
+// Bestellung / Preisvereinbarung als PDF
+router.get('/:id/bestellungen/:bestellungId/pdf', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const row = await requireProjectBestellung(projectId, req.params.bestellungId);
+  const bestellung = await fetchBestellungDetail(row.id);
+  if (!bestellung) throw new HttpError(404, 'Bestellung nicht gefunden.');
+  sendBestellungPdf(res, bestellung);
 });
 
 // Rapportarbeiten als PDF - je Tag ein eigener Tagesrapport (eigene Seite):

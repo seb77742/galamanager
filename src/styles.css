@@ -7770,24 +7770,22 @@ h4.lv-title-edit {
   color: #b45309;
 }
 
-/* ---------- Bestellungen / Preisvereinbarungen (Preisanfrage) ---------- */
+/* ---------- Bestellungen / Preisvereinbarungen (Projektdetails) ---------- */
 
-.pf-orders {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px dashed var(--line);
+.bestell-quelle-info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.pf-orders-empty {
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
   font-size: 13px;
 }
 
-.pf-orders-table td,
-.pf-orders-table th {
-  padding: 8px 9px;
+.bestell-preview-table td,
+.bestell-preview-table th {
+  padding: 7px 8px;
 }
 
 /* ---------- Lieferscheinprüfung ---------- */

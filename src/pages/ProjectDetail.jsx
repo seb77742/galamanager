@@ -32,6 +32,7 @@ import {
   LoaderCircle,
   Gauge,
   ClipboardCheck,
+  ShoppingCart,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -1887,7 +1888,7 @@ function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false
   );
 }
 
-function DeliveryNoteViewer({ note, canDelete, canPlan = false, onCheck, onClose, onDelete }) {
+function DeliveryNoteViewer({ note, projectId, canDelete, canPlan = false, onCheck, onClose, onDelete }) {
   const pdf = isPdfNote(note);
   const fileUrl = `/api/delivery-notes/${note.id}/file`;
   const isStock = note.kind === 'stock';
@@ -1928,7 +1929,7 @@ function DeliveryNoteViewer({ note, canDelete, canPlan = false, onCheck, onClose
             {note.bestellung_id && (
               <a
                 className="btn btn-sm btn-ghost"
-                href={`/api/kalkulation/bestellungen/${note.bestellung_id}/pdf`}
+                href={`/api/projects/${projectId}/bestellungen/${note.bestellung_id}/pdf`}
                 target="_blank"
                 rel="noreferrer"
                 title="Bestellung / Preisvereinbarung als PDF öffnen"
@@ -2013,6 +2014,157 @@ function DeliveryNoteViewer({ note, canDelete, canPlan = false, onCheck, onClose
           Schließen
         </button>
       </div>
+    </Modal>
+  );
+}
+
+// Bestellung / Preisvereinbarung aus den Angebotspreisen einer Preisanfrage der verknüpften Vorkalkulation anlegen
+function BestellungCreateModal({ projectId, quellen, onClose, onSaved }) {
+  const toast = useToast();
+  const sourceKey = (q) => `${q.preisanfrage_id}|${q.supplier_id}`;
+  const [selectedKey, setSelectedKey] = useState(() => (quellen[0] ? sourceKey(quellen[0]) : ''));
+  const [note, setNote] = useState('');
+  const [orderDate, setOrderDate] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const selected = quellen.find((q) => sourceKey(q) === selectedKey) || quellen[0] || null;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!selected) {
+      setError('Keine bestellbare Preisanfrage mit Angebotspreisen vorhanden.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const res = await api(`/projects/${projectId}/bestellungen`, {
+        method: 'POST',
+        body: {
+          preisanfrage_id: selected.preisanfrage_id,
+          supplier_id: selected.supplier_id,
+          note,
+          ...(orderDate ? { order_date: orderDate } : {}),
+        },
+      });
+      toast(`Bestellung ${res.bestellung.bestellnummer} wurde erstellt.`);
+      onSaved(res.bestellung);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Bestellung / Preisvereinbarung anlegen"
+      subtitle="Aus den Angebotspreisen einer Preisanfrage der verknüpften Vorkalkulation"
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      <form onSubmit={submit} className="form">
+        <Field label="Preisanfrage / Lieferant" required hint="Nur Lieferanten mit erfassten Angebotspreisen">
+          <select value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)} disabled={busy}>
+            {quellen.map((q) => (
+              <option key={sourceKey(q)} value={sourceKey(q)}>
+                {q.kalkulation_number} · {q.preisanfrage_title} · {q.supplier_name} ({q.item_count} Pos.,{' '}
+                {fmtEuro(q.net_total)})
+              </option>
+            ))}
+          </select>
+        </Field>
+        {selected && (
+          <>
+            <div className="bestell-quelle-info">
+              <span>
+                <strong>{selected.supplier_name}</strong>
+                {selected.contact_name ? ` · ${selected.contact_name}` : ''}
+                {selected.email ? ` · ${selected.email}` : ''}
+              </span>
+              {(selected.street || selected.zip || selected.city) && (
+                <span className="cell-sub">
+                  {[selected.street, [selected.zip, selected.city].filter(Boolean).join(' ')]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              )}
+            </div>
+            <div className="table-wrap">
+              <table className="table bestell-preview-table">
+                <thead>
+                  <tr>
+                    <th>Pos.</th>
+                    <th>Bezeichnung</th>
+                    <th className="num">Menge</th>
+                    <th>Einheit</th>
+                    <th className="num">EP netto</th>
+                    <th className="num">GP netto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selected.items.map((it) => (
+                    <tr key={it.position_id}>
+                      <td className="nowrap lv-pos">{it.position_no || '–'}</td>
+                      <td>
+                        <span className="cell-activity">{it.short_text || it.description || '–'}</span>
+                        {it.short_text && it.description && (
+                          <span className="cell-sub cell-block">{it.description}</span>
+                        )}
+                      </td>
+                      <td className="num nowrap">{fmtNum(it.quantity, 2)}</td>
+                      <td>{it.unit || '–'}</td>
+                      <td className="num nowrap">{fmtEuroUnit(it.unit_price)}</td>
+                      <td className="num nowrap">
+                        <strong>{fmtEuro(it.total_price)}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={5}>
+                      <strong>Summe netto</strong>
+                    </td>
+                    <td className="num nowrap">
+                      <strong>{fmtEuro(selected.net_total)}</strong>
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
+        )}
+        <div className="form-grid form-grid-2">
+          <Field label="Bestelldatum" hint="ohne Angabe = heutiges Datum">
+            <input
+              type="date"
+              value={orderDate}
+              onChange={(e) => setOrderDate(e.target.value)}
+              disabled={busy}
+            />
+          </Field>
+          <Field label="Hinweis / Notiz" hint="optional – erscheint in der Bestellung">
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="z. B. Lieferung frei Baustelle, KW 2"
+              disabled={busy}
+            />
+          </Field>
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !selected}>
+            {busy ? 'Wird angelegt …' : 'Bestellung anlegen'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -3091,6 +3243,9 @@ export default function ProjectDetail() {
   const [priceBusy, setPriceBusy] = useState('');
   // Bestellungen / Preisvereinbarungen des Projekts + Lieferscheinprüfung (nur Admin/Bauleiter)
   const [bestellungen, setBestellungen] = useState([]);
+  const [bestellQuellen, setBestellQuellen] = useState([]);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [orderActionBusy, setOrderActionBusy] = useState('');
   const [checkNote, setCheckNote] = useState(null);
 
   useEffect(() => {
@@ -3120,7 +3275,9 @@ export default function ProjectDetail() {
     let alive = true;
     api(`/projects/${id}/bestellungen`)
       .then((res) => {
-        if (alive) setBestellungen(res.bestellungen || []);
+        if (!alive) return;
+        setBestellungen(res.bestellungen || []);
+        setBestellQuellen(res.quellen || []);
       })
       .catch(() => {});
     return () => {
@@ -3215,6 +3372,16 @@ export default function ProjectDetail() {
     () => notes.filter((n) => n.kind !== 'stock' && n.check_status === 'geprueft').length,
     [notes]
   );
+  const bestellSumme = useMemo(
+    () =>
+      Math.round(
+        bestellungen
+          .filter((b) => b.status !== 'storniert')
+          .reduce((s, b) => s + (Number(b.net_total) || 0), 0) * 100
+      ) / 100,
+    [bestellungen]
+  );
+  const aktiveBestellungen = bestellungen.filter((b) => b.status !== 'storniert').length;
 
   // Zeitvorgabeliste / Bedarfsliste als PDF herunterladen (nur Admin/Bauleiter)
   async function downloadProjectPdf(kind) {
@@ -3448,6 +3615,46 @@ export default function ProjectDetail() {
     setNotes((list) => list.map((n) => (n.id === updated.id ? updated : n)));
     setViewer((prev) => (prev && prev.id === updated.id ? updated : prev));
     reload();
+  }
+
+  // Bestellung stornieren / reaktivieren bzw. löschen (Projektdetails)
+  async function toggleBestellungStatus(bestellung) {
+    if (orderActionBusy) return;
+    setOrderActionBusy(`status-${bestellung.id}`);
+    try {
+      const next = bestellung.status === 'storniert' ? 'bestellt' : 'storniert';
+      const res = await api(`/projects/${id}/bestellungen/${bestellung.id}/status`, {
+        method: 'PUT',
+        body: { status: next },
+      });
+      setBestellungen((list) => list.map((b) => (b.id === bestellung.id ? res.bestellung : b)));
+      toast(
+        next === 'storniert'
+          ? `Bestellung ${bestellung.bestellnummer} wurde storniert.`
+          : `Bestellung ${bestellung.bestellnummer} ist wieder aktiv.`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setOrderActionBusy('');
+    }
+  }
+
+  async function deleteBestellung(bestellung) {
+    if (orderActionBusy) return;
+    if (!window.confirm(`Bestellung ${bestellung.bestellnummer} wirklich löschen?`)) return;
+    setOrderActionBusy(`delete-${bestellung.id}`);
+    try {
+      await api(`/projects/${id}/bestellungen/${bestellung.id}`, { method: 'DELETE' });
+      setBestellungen((list) => list.filter((b) => b.id !== bestellung.id));
+      setCheckNote((prev) => (prev && prev.bestellung_id === bestellung.id ? null : prev));
+      reload();
+      toast(`Bestellung ${bestellung.bestellnummer} wurde gelöscht.`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setOrderActionBusy('');
+    }
   }
 
   async function confirmDeleteDevice() {
@@ -4009,6 +4216,130 @@ export default function ProjectDetail() {
           </div>
         )}
       </CollapsibleCard>
+
+      {canPlan && (
+        <CollapsibleCard
+          section="bestellungen"
+          icon={<ShoppingCart size={18} />}
+          title="Bestellungen / Preisvereinbarungen"
+          summary={
+            <>
+              {bestellungen.length} {bestellungen.length === 1 ? 'Bestellung' : 'Bestellungen'}
+              {aktiveBestellungen > 0 ? ` · ${aktiveBestellungen} aktiv` : ''}
+              {bestellSumme > 0 ? (
+                <>
+                  {' '}
+                  · Netto <strong>{fmtEuro(bestellSumme)}</strong>
+                </>
+              ) : null}
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setOrderModalOpen(true)}
+              disabled={bestellQuellen.length === 0}
+              title={
+                bestellQuellen.length === 0
+                  ? 'Keine Angebotspreise in den Preisanfragen der verknüpften Vorkalkulation vorhanden'
+                  : 'Bestellung / Preisvereinbarung aus den Angebotspreisen einer Preisanfrage anlegen'
+              }
+            >
+              <Plus size={15} /> Bestellung anlegen
+            </button>
+          }
+        >
+          {bestellungen.length === 0 ? (
+            <EmptyState
+              icon={ShoppingCart}
+              title="Noch keine Bestellungen"
+              text={
+                bestellQuellen.length === 0
+                  ? 'Für die verknüpfte Vorkalkulation sind noch keine Angebotspreise in Preisanfragen erfasst. Sobald Angebots-EP im Preisspiegel hinterlegt sind, lassen sich hier Bestellungen / Preisvereinbarungen anlegen.'
+                  : 'Lege aus den Angebotspreisen einer Preisanfrage der verknüpften Vorkalkulation eine Bestellung / Preisvereinbarung an – mit Bestellnummer, PDF und Status.'
+              }
+              action={
+                bestellQuellen.length > 0 ? (
+                  <button type="button" className="btn btn-primary" onClick={() => setOrderModalOpen(true)}>
+                    <Plus size={16} /> Bestellung anlegen
+                  </button>
+                ) : null
+              }
+            />
+          ) : (
+            <div className="table-wrap">
+              <table className="table bestell-table">
+                <thead>
+                  <tr>
+                    <th>Bestellnr.</th>
+                    <th>Lieferant</th>
+                    <th>Datum</th>
+                    <th className="num">Positionen</th>
+                    <th className="num">Netto</th>
+                    <th>Status</th>
+                    <th className="actions-col">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bestellungen.map((b) => (
+                    <tr key={b.id}>
+                      <td className="nowrap">
+                        <strong>{b.bestellnummer}</strong>
+                      </td>
+                      <td>
+                        <span className="cell-activity">{b.supplier_name}</span>
+                        {b.supplier_contact && <span className="cell-sub cell-block">{b.supplier_contact}</span>}
+                      </td>
+                      <td className="nowrap">{fmtDate(b.order_date)}</td>
+                      <td className="num nowrap">{b.item_count}</td>
+                      <td className="num nowrap">
+                        <strong>{fmtEuro(b.net_total)}</strong>
+                      </td>
+                      <td>
+                        <span className={`badge badge-${b.status === 'storniert' ? 'red' : 'green'}`}>
+                          <span className="badge-dot" />
+                          {b.status === 'storniert' ? 'Storniert' : 'Bestellt'}
+                        </span>
+                      </td>
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <a
+                            className="btn btn-sm btn-ghost"
+                            href={`/api/projects/${project.id}/bestellungen/${b.id}/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={`Bestellung ${b.bestellnummer} als PDF`}
+                          >
+                            <FileText size={14} /> PDF
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            disabled={Boolean(orderActionBusy)}
+                            onClick={() => toggleBestellungStatus(b)}
+                          >
+                            {b.status === 'storniert' ? 'Reaktivieren' : 'Stornieren'}
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Bestellung löschen"
+                            disabled={Boolean(orderActionBusy)}
+                            onClick={() => deleteBestellung(b)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CollapsibleCard>
+      )}
 
       <CollapsibleCard
         section="lieferscheine"
@@ -4705,6 +5036,7 @@ export default function ProjectDetail() {
         ) : (
           <DeliveryNoteViewer
             note={viewer}
+            projectId={project.id}
             canDelete={canDeleteNote(viewer)}
             canPlan={canPlan}
             onCheck={(n) => setCheckNote(n)}
@@ -4716,6 +5048,15 @@ export default function ProjectDetail() {
             }}
           />
         ))}
+
+      {orderModalOpen && canPlan && (
+        <BestellungCreateModal
+          projectId={project.id}
+          quellen={bestellQuellen}
+          onClose={() => setOrderModalOpen(false)}
+          onSaved={() => reload()}
+        />
+      )}
 
       {checkNote && (
         <DeliveryNoteCheckModal

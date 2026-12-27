@@ -6,25 +6,12 @@ export function isApprovedAbsence(a) {
 }
 
 /**
- * Urlaubsgewicht eines Tages: 0.5 für einen halben Tag (erster Tag mit half_day_start,
- * letzter Tag mit half_day_end bzw. Einzeltag mit einer der beiden Markierungen), sonst 1.
- */
-export function urlaubDayWeight(a, iso) {
-  if (!a || a.date_from > iso || a.date_to < iso) return 0;
-  if (a.date_from === a.date_to) return a.half_day_start || a.half_day_end ? 0.5 : 1;
-  if (iso === a.date_from && a.half_day_start) return 0.5;
-  if (iso === a.date_to && a.half_day_end) return 0.5;
-  return 1;
-}
-
-/**
- * Urlaubstage (Werktage Mo-Fr, ohne Feiertage) im Zeitraum [from, to] als aufsteigende Liste
- * `{ date, value }` – value 1 für einen vollen Tag, 0.5 für einen halben Tag.
+ * Urlaubstage (Werktage Mo-Fr, ohne Feiertage) im Zeitraum [from, to] als aufsteigende ISO-Datum-Liste.
  * Berücksichtigt nur genehmigte Urlaubs-Abwesenheiten (Krankheit wird hier ignoriert).
  */
-export function urlaubDayEntries(holidays, absences, from, to) {
+export function urlaubDates(holidays, absences, from, to) {
   const holidaySet = new Set(holidays.filter((h) => h.date >= from && h.date <= to).map((h) => h.date));
-  const weights = new Map();
+  const days = new Set();
   for (const a of absences) {
     if (a.type !== 'urlaub' || !isApprovedAbsence(a)) continue;
     const start = a.date_from < from ? from : a.date_from;
@@ -34,22 +21,11 @@ export function urlaubDayEntries(holidays, absences, from, to) {
       const wd = d.getDay();
       if (wd === 0 || wd === 6) continue;
       const iso = isoDate(d);
-      if (holidaySet.has(iso)) continue;
-      const weight = urlaubDayWeight(a, iso);
-      if (!(weights.get(iso) >= weight)) weights.set(iso, weight);
+      if (holidaySet.has(iso) || days.has(iso)) continue;
+      days.add(iso);
     }
   }
-  return [...weights.entries()]
-    .map(([date, value]) => ({ date, value }))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-}
-
-/**
- * Urlaubstage (Werktage Mo-Fr, ohne Feiertage) im Zeitraum [from, to] als aufsteigende ISO-Datum-Liste
- * (ohne halbe Tage zu unterscheiden – für die Tageswertung `urlaubDayEntries` verwenden).
- */
-export function urlaubDates(holidays, absences, from, to) {
-  return urlaubDayEntries(holidays, absences, from, to).map((e) => e.date);
+  return [...days].sort();
 }
 
 function round2(n) {
@@ -112,16 +88,14 @@ export function vacationBalance(
     const employed = months > 0;
     const yearCarry = employed ? carry : 0;
     const yearEntitlement = entitlementForYear(entitlement, y, entryDate, exitDate);
-    const entries = urlaubDayEntries(holidays, absences, `${y}-01-01`, `${y}-12-31`).filter(
-      (e) => (!entryDate || e.date >= entryDate) && (!exitDate || e.date <= exitDate)
+    const dates = urlaubDates(holidays, absences, `${y}-01-01`, `${y}-12-31`).filter(
+      (d) => (!entryDate || d >= entryDate) && (!exitDate || d <= exitDate)
     );
     const cutoff = `${y}-03-31`;
-    // Halbe Tage zählen 0,5 (Gewicht aus urlaubDayWeight)
-    const taken = round2(entries.reduce((s, e) => s + (e.value || 0), 0));
-    const early = round2(entries.filter((e) => e.date <= cutoff).reduce((s, e) => s + (e.value || 0), 0));
+    const early = dates.filter((d) => d <= cutoff).length;
     const usedFromCarry = Math.min(yearCarry, early);
     const carryLeft = round2(yearCarry - usedFromCarry);
-    const usedFromCurrent = round2(taken - usedFromCarry);
+    const usedFromCurrent = dates.length - usedFromCarry;
     const rest = Math.max(0, round2(yearEntitlement - usedFromCurrent));
 
     if (y === year) {
@@ -134,8 +108,8 @@ export function vacationBalance(
         usedFromCarry, // davon in diesem Jahr (bis 31.03.) genommen
         carryAvailable: expired ? 0 : carryLeft, // noch verfügbarer Übertrag
         expiredCarry: expired ? carryLeft : 0, // nach dem 31.03. verfallen
-        taken,
-        planned: round2(entries.filter((e) => e.date > today).reduce((s, e) => s + (e.value || 0), 0)),
+        taken: dates.length,
+        planned: dates.filter((d) => d > today).length,
         remaining: employed ? round2(yearEntitlement - usedFromCurrent + (expired ? 0 : carryLeft)) : 0,
         projected: yearCarry > 0 && y - 1 >= currentYear, // Vorjahr noch nicht abgeschlossen
       };

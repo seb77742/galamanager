@@ -59,15 +59,8 @@ function absenceForDay(absences, userId, iso) {
   return (absences || []).find((a) => a.user_id === userId && a.date_from <= iso && a.date_to >= iso) || null;
 }
 
-function absenceLabel(a, iso = null) {
-  const type = a.type === 'urlaub' ? 'Urlaub' : 'Krank';
-  let half = false;
-  if (a.type === 'urlaub') {
-    if (a.date_from === a.date_to) half = Boolean(a.half_day_start || a.half_day_end);
-    else if (iso && iso === a.date_from && a.half_day_start) half = true;
-    else if (iso && iso === a.date_to && a.half_day_end) half = true;
-  }
-  return half ? `${type} ½` : type;
+function absenceLabel(a) {
+  return a.type === 'urlaub' ? 'Urlaub' : 'Krank';
 }
 
 const CONFLICT_LABELS = {
@@ -900,7 +893,7 @@ export default function Planning() {
                                 : ''
                             })`}
                           >
-                            <CalendarDays size={11} /> {absenceLabel(dayAbsence, d.iso)}
+                            <CalendarDays size={11} /> {absenceLabel(dayAbsence)}
                           </span>
                         )}
                         {items.map((item) => {

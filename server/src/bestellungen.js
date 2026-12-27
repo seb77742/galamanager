@@ -64,6 +64,51 @@ export async function listBestellungenForProject(projectId, db = pool) {
   return rows.map(normalizeBestellung);
 }
 
+// Bestellbare Lieferantenangebote aus den Preisanfragen der mit dem Projekt verknüpften Vorkalkulationen:
+// je Preisanfrage + Lieferant mit mindestens einem erfassten Angebots-EP inkl. Positionen (Momentaufnahme).
+export async function listBestellQuellenForProject(projectId, db = pool) {
+  const rows = (
+    await db.query(
+      `SELECT k.id AS kalkulation_id, k.kalkulation_number, k.title AS kalkulation_title,
+              pf.id AS preisanfrage_id, pf.title AS preisanfrage_title,
+              s.id AS supplier_id, s.address_id, s.supplier_name, s.contact_name, s.email,
+              a.street, a.zip, a.city,
+              json_agg(json_build_object(
+                'position_id', p.id, 'position_no', p.position_no, 'short_text', p.short_text,
+                'description', p.description,
+                'quantity', COALESCE(NULLIF(o.offered_quantity, 0), p.quantity),
+                'unit', p.unit, 'unit_price', o.unit_price, 'sort_order', p.sort_order
+              ) ORDER BY p.sort_order, p.id) AS items
+         FROM kalkulationen k
+         JOIN kalkulation_preisanfragen pf ON pf.kalkulation_id = k.id
+         JOIN kalkulation_preisanfrage_suppliers s ON s.preisanfrage_id = pf.id
+         JOIN kalkulation_preisanfrage_offers o ON o.supplier_id = s.id AND o.unit_price IS NOT NULL
+         JOIN kalkulation_preisanfrage_positions p ON p.id = o.position_id
+         LEFT JOIN addresses a ON a.id = s.address_id
+        WHERE k.project_id = $1
+        GROUP BY k.id, k.kalkulation_number, k.title, k.created_at, pf.id, pf.title, pf.created_at,
+                 s.id, s.address_id, s.supplier_name, s.contact_name, s.email, a.street, a.zip, a.city
+        ORDER BY k.created_at DESC, k.id DESC, pf.created_at DESC, pf.id DESC, s.sort_order, s.id`,
+      [projectId]
+    )
+  ).rows;
+  return rows.map((r) => {
+    const items = (r.items || [])
+      .map((it) => {
+        const quantity = round2(it.quantity);
+        const unit_price = Math.round((Number(it.unit_price) || 0) * 10000) / 10000;
+        return { ...it, quantity, unit_price, total_price: round2(quantity * unit_price) };
+      })
+      .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+    return {
+      ...r,
+      items,
+      item_count: items.length,
+      net_total: round2(items.reduce((s, it) => s + it.total_price, 0)),
+    };
+  });
+}
+
 export async function fetchBestellungDetail(id, db = pool) {
   const row = (await db.query(`${BESTELLUNG_SELECT} WHERE b.id = $1`, [id])).rows[0];
   if (!row) return null;

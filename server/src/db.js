@@ -897,15 +897,16 @@ ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS checked_by INTEGER REFERENCE
 ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_delivery_notes_bestellung ON delivery_notes(bestellung_id);
 
--- ---------- Urlaubsanträge, Genehmigung, halbe Tage ----------
+-- ---------- Urlaubsanträge, Genehmigung ----------
 ALTER TABLE absences ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'genehmigt';
 ALTER TABLE absences DROP CONSTRAINT IF EXISTS absences_status_check;
 ALTER TABLE absences ADD CONSTRAINT absences_status_check CHECK (status IN ('beantragt', 'genehmigt', 'abgelehnt'));
 ALTER TABLE absences ADD COLUMN IF NOT EXISTS decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE absences ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
 ALTER TABLE absences ADD COLUMN IF NOT EXISTS decision_note TEXT;
-ALTER TABLE absences ADD COLUMN IF NOT EXISTS half_day_start BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE absences ADD COLUMN IF NOT EXISTS half_day_end BOOLEAN NOT NULL DEFAULT FALSE;
+-- Halbe Urlaubstage werden nicht mehr unterstützt: frühere Spalten entfernen
+ALTER TABLE absences DROP COLUMN IF EXISTS half_day_start;
+ALTER TABLE absences DROP COLUMN IF EXISTS half_day_end;
 `;
 
 const COLORS = {

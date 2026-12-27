@@ -180,8 +180,7 @@ router.get('/', async (req, res) => {
   const absences = (
     await pool.query(
       `SELECT a.id, a.user_id, u.name AS user_name, a.type,
-              to_char(a.date_from, 'YYYY-MM-DD') AS date_from, to_char(a.date_to, 'YYYY-MM-DD') AS date_to,
-              a.half_day_start, a.half_day_end
+              to_char(a.date_from, 'YYYY-MM-DD') AS date_from, to_char(a.date_to, 'YYYY-MM-DD') AS date_to
          FROM absences a
          JOIN users u ON u.id = a.user_id
         WHERE ${absenceWhere}

@@ -2439,8 +2439,8 @@ export default function KalkulationDetail() {
                 )}
               </div>
               <p className="field-hint">
-                Soll-DB/Std. deckt alle Kosten; Ziel-DB/Std. enthält zusätzlich das Gewinnziel. Die Fixkosten (AGK) werden –
-                wie in DATAflor – in % vom Umsatz vom Deckungsbeitrag abgezogen.
+                Soll-DB/Std. deckt alle Kosten; Ziel-DB/Std. enthält zusätzlich das Gewinnziel. Die Fixkosten (AGK) werden
+                in % vom Umsatz vom Deckungsbeitrag abgezogen.
               </p>
             </section>
           )}

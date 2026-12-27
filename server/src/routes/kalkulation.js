@@ -271,7 +271,7 @@ async function touchKalkulation(db, id) {
   await db.query('UPDATE kalkulationen SET updated_at = now() WHERE id = $1', [id]);
 }
 
-// --- Arbeitsbereiche (DATAflor: Kalkulationsgrundlage mit Zuschlagssätzen, Pflanzen- und DB-Parametern) ---
+// --- Arbeitsbereiche (Kalkulationsgrundlage mit Zuschlagssätzen, Pflanzen- und DB-Parametern) ---
 
 function parseArbeitsbereichBody(body, existing = null) {
   const b = body || {};
@@ -348,7 +348,7 @@ router.delete('/arbeitsbereiche/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-// --- Stammdaten (DATAflor-Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) ---
+// --- Stammdaten (Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) ---
 
 function parseStammdatenBody(body) {
   const b = body || {};
@@ -626,7 +626,7 @@ router.delete('/stammdaten-positionen/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-// --- Vorkalkulationen (Kopfdaten, Arbeitsbereich, Kalkulationsansatz DATAflor) ---
+// --- Vorkalkulationen (Kopfdaten, Arbeitsbereich, Kalkulationsansatz) ---
 
 function legacyAnsatzFromBody(b) {
   const a = defaultAnsatz('zuschlag1');
@@ -1440,7 +1440,7 @@ router.put('/:id/positions/:positionId/move', async (req, res) => {
   }
 });
 
-// Abweichende Zuschläge einer Position (DATAflor: Kalkulationsansatz der Position) speichern / zurücksetzen
+// Abweichende Zuschläge einer Position (Kalkulationsansatz der Position) speichern / zurücksetzen
 router.put('/:id/positions/:positionId/ansatz', async (req, res) => {
   const kalkulationId = Number(req.params.id);
   const positionId = Number(req.params.positionId);

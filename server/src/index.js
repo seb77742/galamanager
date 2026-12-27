@@ -21,6 +21,7 @@ import deliveryNoteRoutes from './routes/deliveryNotes.js';
 import battleLogRoutes from './routes/bautagebuch.js';
 import projectFileRoutes from './routes/projectFiles.js';
 import kalkulationRoutes from './routes/kalkulation.js';
+import jahresplanungRoutes from './routes/jahresplanung.js';
 import dashboardRoutes from './routes/dashboard.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -51,6 +52,7 @@ app.use('/api/lv', lvRoutes);
 app.use('/api/delivery-notes', deliveryNoteRoutes);
 app.use('/api/bautagebuch', battleLogRoutes);
 app.use('/api/project-files', projectFileRoutes);
+app.use('/api/kalkulation/jahresplanungen', jahresplanungRoutes);
 app.use('/api/kalkulation', kalkulationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 

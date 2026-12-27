@@ -12,7 +12,7 @@ import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
 import { Field } from './ui.jsx';
 
-// Eingabefelder für den DATAflor-Kalkulationsansatz (Arbeitsbereich, LV-Ansatz)
+// Eingabefelder für den Kalkulationsansatz (Arbeitsbereich, LV-Ansatz)
 export default function AnsatzFields({ ansatz, onChange, disabled = false }) {
   const a = ansatz;
   const set = (patch) => onChange({ ...a, ...patch });
@@ -28,7 +28,7 @@ export default function AnsatzFields({ ansatz, onChange, disabled = false }) {
   return (
     <div className="kalk-ansatz-fields">
       <div className="form-grid form-grid-2">
-        <Field label="Kalkulationsverfahren" hint="DATAflor-Verfahren zur Preisermittlung">
+        <Field label="Kalkulationsverfahren" hint="Verfahren zur Preisermittlung">
           <select value={method} onChange={(e) => set({ method: e.target.value })} disabled={disabled}>
             {KALK_ANSATZ_METHODS.map(([value, label]) => (
               <option key={value} value={value}>
@@ -287,7 +287,7 @@ export default function AnsatzFields({ ansatz, onChange, disabled = false }) {
 
       <div className="kalk-ansatz-section">
         <div className="form-grid form-grid-2">
-          <Field label="Preisberechnung bei Pflanzenpositionen" hint="DATAflor: Preis kalkulieren oder Katalogpreis abzgl. VK-Rabatt">
+          <Field label="Preisberechnung bei Pflanzenpositionen" hint="Preis kalkulieren oder Katalogpreis abzgl. VK-Rabatt">
             <select
               value={a.plant_mode}
               onChange={(e) => set({ plant_mode: e.target.value })}
@@ -371,7 +371,7 @@ export default function AnsatzFields({ ansatz, onChange, disabled = false }) {
   );
 }
 
-// Kalkulationsansatz des LV (DATAflor: Arbeitsbereich vorbelegen, für das LV individuell anpassbar)
+// Kalkulationsansatz des LV (Arbeitsbereich vorbelegen, für das LV individuell anpassbar)
 export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
   const toast = useToast();
   const [ansatz, setAnsatz] = useState(() => normalizeAnsatz(kalk.ansatz));
@@ -520,7 +520,7 @@ function normalizeOverrideInput(raw, ansatz) {
   };
 }
 
-// Abweichende Zuschläge einer Einzelposition (DATAflor: Kalkulationsansatz der Position)
+// Abweichende Zuschläge einer Einzelposition (Kalkulationsansatz der Position)
 export function PositionOverrideForm({ position, kalk, onChanged }) {
   const toast = useToast();
   const isOverride = Boolean(position.ansatz_override);

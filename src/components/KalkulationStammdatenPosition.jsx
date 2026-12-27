@@ -443,7 +443,7 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
               .
             </p>
           )}
-          <div className="kalk-item-preview kalk-item-preview-dataflor">
+          <div className="kalk-item-preview kalk-item-preview-calc">
             <div>
               <span>EKT je Einheit</span>
               <strong>{compPreview ? fmtEuro(compPreview.base) : '–'}</strong>
@@ -490,7 +490,7 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
 
         <div className="kalk-sp-summary">
           <h4>Vorkalkulierter Preis je 1 Einheit ({form.unit || 'Einheit'})</h4>
-          <div className="kalk-item-preview kalk-item-preview-dataflor">
+          <div className="kalk-item-preview kalk-item-preview-calc">
             <div>
               <span>EKT</span>
               <strong>{fmtEuro(summary.base)}</strong>

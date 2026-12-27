@@ -2379,6 +2379,28 @@ input[type='date'] {
   color: var(--muted);
 }
 
+/* Vergütung (Lohn/Gehalt) – nur für Administratoren sichtbar */
+.user-pay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.user-pay strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.user-pay span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .user-hours {
   padding: 12px;
   border-radius: 12px;
@@ -4599,8 +4621,9 @@ button.plan-item:hover {
 
 .kalk-card-totals {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  /* 2 Spalten: genug Platz für „Einzelkosten“ und „Zuschläge“ nebeneinander */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -5230,7 +5253,7 @@ button.plan-item:hover {
   }
 }
 
-/* ---------- Kalkulation nach DATAflor: Arbeitsbereiche & Kalkulationsansatz ---------- */
+/* ---------- Kalkulation: Arbeitsbereiche & Kalkulationsansatz ---------- */
 
 .kalk-ansatz-card {
   margin-bottom: 16px;
@@ -5354,7 +5377,7 @@ button.plan-item:hover {
   grid-template-columns: minmax(0, 1fr) 430px;
 }
 
-.kalk-pos-stats.is-dataflor {
+.kalk-pos-stats.is-kalk {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -5394,7 +5417,7 @@ button.plan-item:hover {
   padding-top: 0;
 }
 
-.kalk-item-preview-dataflor {
+.kalk-item-preview-calc {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -5427,8 +5450,8 @@ button.plan-item:hover {
 }
 
 @media (max-width: 700px) {
-  .kalk-pos-stats.is-dataflor,
-  .kalk-item-preview-dataflor {
+  .kalk-pos-stats.is-kalk,
+  .kalk-item-preview-calc {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -6527,4 +6550,387 @@ h4.lv-title-edit {
 
 .lv-text-cell {
   min-width: 180px;
+}
+
+/* ---------- Kalkulation: Jahresplanung (Plankostenrechnung) ---------- */
+.jp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.jp-intro {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #f2fbf6, #ffffff);
+}
+.jp-intro h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.jp-intro p {
+  margin: 0;
+  max-width: 980px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.jp-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+.jp-plan-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+}
+.jp-plan-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.jp-plan-tile h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ink);
+}
+.jp-plan-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.jp-plan-tile-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.jp-plan-tile-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.jp-plan-tile-kpis span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.jp-plan-tile-kpis strong {
+  font-size: 14px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.jp-plan-tile-kpis strong.is-neg {
+  color: #b91c1c;
+}
+.jp-plan-tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.jp-plan-tile-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.jp-plan-tile-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.jp-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.jp-editor-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.jp-editor-title h3 {
+  margin: 2px 0 2px;
+  font-size: 19px;
+  color: var(--ink);
+}
+.jp-editor-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.jp-dirty {
+  color: #b45309;
+  font-weight: 600;
+}
+.jp-editor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.jp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.jp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.jp-tab:hover {
+  background: #ffffff;
+}
+.jp-tab.is-active {
+  background: #ffffff;
+  border-color: var(--line);
+  color: var(--brand-800, #14532d);
+  box-shadow: var(--shadow-sm);
+}
+.jp-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e6f2eb;
+  color: #14532d;
+  font-size: 11px;
+  font-weight: 700;
+}
+.jp-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.jp-form {
+  padding: 0 2px;
+}
+.jp-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.jp-warn {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #f3d08a;
+  border-radius: 10px;
+  background: #fff9e8;
+  color: #7a4b00;
+  font-size: 13px;
+}
+.jp-cell-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.jp-subtitle {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.jp-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+.jp-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.jp-kpi span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.jp-kpi strong {
+  color: var(--ink);
+  font-size: 18px;
+}
+.jp-kpi small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.jp-kpi.is-neg strong,
+.jp-eval-table .is-neg {
+  color: #b91c1c;
+}
+.jp-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.jp-table th {
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.jp-table td {
+  vertical-align: top;
+}
+.jp-table td.num,
+.jp-table th.num,
+.jp-right {
+  text-align: right;
+}
+.jp-input,
+.jp-select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong, #c9d6cd);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.jp-input:focus,
+.jp-select:focus {
+  outline: 2px solid rgba(20, 83, 45, 0.18);
+  border-color: #14532d;
+}
+.jp-input:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.jp-input-num {
+  width: 104px;
+  text-align: right;
+}
+.jp-input-date {
+  width: 138px;
+}
+.jp-input-pct {
+  width: 62px;
+  text-align: right;
+}
+.jp-select-add {
+  width: auto;
+  min-width: 210px;
+}
+.jp-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.jp-unit {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.jp-splits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+}
+.jp-split-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.jp-split-row > span:first-child {
+  flex: 1;
+  min-width: 70px;
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jp-split-rest {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.jp-total-row td {
+  font-weight: 700;
+  border-top: 2px solid var(--line-strong, #c9d6cd);
+}
+.jp-total-row.is-invalid td {
+  color: #b91c1c;
+}
+.jp-sum-row td {
+  font-weight: 700;
+  background: var(--surface-2);
+}
+.jp-eval-table td:first-child {
+  position: sticky;
+  left: 0;
+  background: #ffffff;
+  z-index: 1;
+  min-width: 220px;
+}
+.jp-eval-table .jp-sum-row td:first-child {
+  background: var(--surface-2);
+}
+.jp-month-table th,
+.jp-month-table td {
+  font-size: 12px;
+}
+.jp-cost-table {
+  max-width: 720px;
+}
+@media (max-width: 760px) {
+  .jp-editor-head {
+    padding: 12px;
+  }
+  .jp-plan-grid {
+    grid-template-columns: 1fr;
+  }
+  .jp-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .jp-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

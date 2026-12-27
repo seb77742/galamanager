@@ -48,7 +48,7 @@ function positionFormFrom(p) {
   };
 }
 
-// LV-Position nach DATAflor kalkulieren: Teilleistungen (Bestandteile) aus Stammdaten/manuel,
+// LV-Position kalkulieren: Teilleistungen (Bestandteile) aus Stammdaten/manuel,
 // Zuschlagskalkulation 1/2 aus dem Kalkulationsansatz (LV bzw. abweichend je Position)
 export default function KalkulationPositionCalc({
   kalkulation,
@@ -469,7 +469,7 @@ export default function KalkulationPositionCalc({
               </span>
             </button>
             {statsOpen && (
-              <div className="kalk-pos-stats is-dataflor" id="kalk-pos-stats">
+              <div className="kalk-pos-stats is-kalk" id="kalk-pos-stats">
                 <div>
                   <span>EKT je Einheit</span>
                   <strong>{fmtEuro(position.einzelkosten)}</strong>
@@ -770,7 +770,7 @@ export default function KalkulationPositionCalc({
             </p>
           )}
           {form.category === 'pflanze' && <p className="field-hint">Pflanzenpreis: {plantModeLabel(ansatz.plant_mode)}</p>}
-          <div className="kalk-item-preview kalk-item-preview-dataflor">
+          <div className="kalk-item-preview kalk-item-preview-calc">
             <div>
               <span>EKT je LE</span>
               <strong>{preview ? fmtEuro(preview.base) : '–'}</strong>

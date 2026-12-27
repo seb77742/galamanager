@@ -7,11 +7,42 @@ import { HttpError, clean, round2, isValidDate } from '../utils.js';
 const router = Router();
 const ROLES = ['admin', 'bauleiter', 'mitarbeiter'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PAY_TYPES = ['lohn', 'gehalt'];
 const USER_COLUMNS = 'id, name, email, role, weekly_hours, vacation_days, entry_date, exit_date, phone, color, active';
+// Vergütung (Lohn/Gehalt) wird ausschließlich an Administratoren ausgeliefert
+const ADMIN_USER_COLUMNS = `${USER_COLUMNS}, pay_type, pay_amount`;
 
 router.use(requireAuth);
 
-function normalizeUserBody(body) {
+// Lohn (Stundenlohn) oder Gehalt (Monatsgehalt) – nur Admin; fehlende Felder behalten den bisherigen Wert
+function normalizePay(body, existing = {}) {
+  const hasType = Object.prototype.hasOwnProperty.call(body, 'pay_type');
+  const hasAmount = Object.prototype.hasOwnProperty.call(body, 'pay_amount');
+  const rawType = hasType ? body.pay_type : existing.pay_type;
+  const rawAmount = hasAmount ? body.pay_amount : existing.pay_amount;
+  const pay_type = clean(rawType) || null;
+  if (pay_type && !PAY_TYPES.includes(pay_type)) {
+    throw new HttpError(400, 'Bitte Lohn oder Gehalt auswählen.');
+  }
+
+  let pay_amount = null;
+  if (rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== '') {
+    pay_amount = Number(rawAmount);
+    if (!Number.isFinite(pay_amount) || pay_amount <= 0 || pay_amount > 10000000) {
+      throw new HttpError(400, 'Der Betrag für Lohn oder Gehalt muss größer als 0 und höchstens 10.000.000 € sein.');
+    }
+    pay_amount = round2(pay_amount);
+  }
+  if (pay_type && pay_amount === null) {
+    throw new HttpError(400, 'Bitte einen Betrag für Lohn oder Gehalt angeben.');
+  }
+  if (!pay_type && pay_amount !== null) {
+    throw new HttpError(400, 'Bitte Lohn oder Gehalt auswählen.');
+  }
+  return { pay_type, pay_amount };
+}
+
+function normalizeUserBody(body, existing = {}) {
   const name = clean(body.name);
   const email = clean(body.email)?.toLowerCase();
   const role = ROLES.includes(body.role) ? body.role : 'mitarbeiter';
@@ -21,6 +52,7 @@ function normalizeUserBody(body) {
   const active = body.active !== false;
   const entry_date = clean(body.entry_date);
   const exit_date = clean(body.exit_date);
+  const { pay_type, pay_amount } = normalizePay(body, existing);
 
   if (!name) throw new HttpError(400, 'Bitte einen Namen angeben.');
   if (!email || !EMAIL_RE.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben.');
@@ -31,15 +63,28 @@ function normalizeUserBody(body) {
     throw new HttpError(400, 'Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.');
   }
 
-  return { name, email, role, weekly_hours: round2(weekly), phone, color, active, entry_date, exit_date };
+  return {
+    name,
+    email,
+    role,
+    weekly_hours: round2(weekly),
+    phone,
+    color,
+    active,
+    entry_date,
+    exit_date,
+    pay_type,
+    pay_amount,
+  };
 }
 
-// Alle Mitarbeiter (Admin + Bauleiter) inkl. Stunden der aktuellen Woche
+// Alle Mitarbeiter (Admin + Bauleiter) inkl. Stunden der aktuellen Woche; Lohn/Gehalt nur für Admin
 router.get('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const { from, to } = currentWeekRange();
+  const paySelect = req.user.role === 'admin' ? ', u.pay_type, u.pay_amount' : '';
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.vacation_days, u.entry_date, u.exit_date,
-            u.phone, u.color, u.active, u.created_at,
+            u.phone, u.color, u.active, u.created_at${paySelect},
             COALESCE((SELECT SUM(t.hours) FROM time_entries t
                       WHERE t.user_id = u.id AND t.status <> 'abgelehnt' AND t.date BETWEEN $1 AND $2), 0) AS week_hours
        FROM users u
@@ -59,10 +104,24 @@ router.post('/', requireRole('admin'), async (req, res) => {
 
   const hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role, weekly_hours, entry_date, exit_date, phone, color, active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-     RETURNING ${USER_COLUMNS}`,
-    [data.name, data.email, hash, data.role, data.weekly_hours, data.entry_date, data.exit_date, data.phone, data.color, data.active]
+    `INSERT INTO users (name, email, password_hash, role, weekly_hours, entry_date, exit_date, phone, color, active,
+                        pay_type, pay_amount)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+     RETURNING ${ADMIN_USER_COLUMNS}`,
+    [
+      data.name,
+      data.email,
+      hash,
+      data.role,
+      data.weekly_hours,
+      data.entry_date,
+      data.exit_date,
+      data.phone,
+      data.color,
+      data.active,
+      data.pay_type,
+      data.pay_amount,
+    ]
   );
   res.status(201).json({ user: rows[0] });
 });
@@ -105,7 +164,7 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
   const existing = existingRows[0];
   if (!existing) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
 
-  const data = normalizeUserBody(req.body || {});
+  const data = normalizeUserBody(req.body || {}, existing);
 
   if (id === req.user.id) {
     if (data.role !== 'admin') throw new HttpError(400, 'Du kannst deine eigene Admin-Rolle nicht entfernen.');
@@ -124,10 +183,24 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
 
   const { rows } = await pool.query(
     `UPDATE users SET name=$1, email=$2, role=$3, weekly_hours=$4, phone=$5, color=$6, active=$7, password_hash=$8,
-            entry_date=$9, exit_date=$10
-      WHERE id=$11
-      RETURNING ${USER_COLUMNS}`,
-    [data.name, data.email, data.role, data.weekly_hours, data.phone, data.color, data.active, hash, data.entry_date, data.exit_date, id]
+            entry_date=$9, exit_date=$10, pay_type=$11, pay_amount=$12
+      WHERE id=$13
+      RETURNING ${ADMIN_USER_COLUMNS}`,
+    [
+      data.name,
+      data.email,
+      data.role,
+      data.weekly_hours,
+      data.phone,
+      data.color,
+      data.active,
+      hash,
+      data.entry_date,
+      data.exit_date,
+      data.pay_type,
+      data.pay_amount,
+      id,
+    ]
   );
   res.json({ user: rows[0] });
 });

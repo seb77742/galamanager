@@ -52,12 +52,17 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,
   color TEXT NOT NULL DEFAULT '#2f855a',
   active BOOLEAN NOT NULL DEFAULT TRUE,
+  pay_type TEXT CHECK (pay_type IN ('lohn','gehalt')),
+  pay_amount NUMERIC(12,2) CHECK (pay_amount IS NULL OR pay_amount >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 -- Nachrüstung für bestehende Datenbanken (Spalten kamen später hinzu)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS vacation_days NUMERIC(5,1) NOT NULL DEFAULT 30;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS entry_date DATE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS exit_date DATE;
+-- Nachrüstung: Lohn (Stundenlohn) oder Gehalt (Monatsgehalt), nur für Administratoren sichtbar
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_type TEXT CHECK (pay_type IN ('lohn','gehalt'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_amount NUMERIC(12,2) CHECK (pay_amount IS NULL OR pay_amount >= 0);
 
 CREATE TABLE IF NOT EXISTS projects (
   id SERIAL PRIMARY KEY,
@@ -279,7 +284,7 @@ CREATE TABLE IF NOT EXISTS addresses (
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
--- Nachrüstung: Kommunikationsdaten wie im DATAflor-Adress-Manager (Telefon 2, Mobiltelefon, Fax, E-Mail 2, Webseite)
+-- Nachrüstung: Kommunikationsdaten wie im Adress-Manager (Telefon 2, Mobiltelefon, Fax, E-Mail 2, Webseite)
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS phone2 TEXT;
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS mobile TEXT;
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS fax TEXT;
@@ -434,7 +439,7 @@ CREATE TABLE IF NOT EXISTS bautagebuch_notes (
   PRIMARY KEY (project_id, date)
 );
 
--- Kalkulation (DATAflor): Arbeitsbereiche als Kalkulationsgrundlage (Verfahren, Zuschlagssätze, Pflanzen, DB-Parameter)
+-- Kalkulation: Arbeitsbereiche als Kalkulationsgrundlage (Verfahren, Zuschlagssätze, Pflanzen, DB-Parameter)
 CREATE TABLE IF NOT EXISTS kalkulation_arbeitsbereiche (
   id SERIAL PRIMARY KEY,
   number TEXT NOT NULL UNIQUE,
@@ -447,7 +452,7 @@ CREATE TABLE IF NOT EXISTS kalkulation_arbeitsbereiche (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Kalkulation: Stammdaten (DATAflor-Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung)
+-- Kalkulation: Stammdaten (Teilleistungen: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung)
 CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
   id SERIAL PRIMARY KEY,
   category TEXT NOT NULL CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer')),
@@ -460,7 +465,7 @@ CREATE TABLE IF NOT EXISTS kalkulation_stammdaten (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_stammdaten_category ON kalkulation_stammdaten(category);
--- Nachrüstung DATAflor: Kostenart Entsorgung
+-- Nachrüstung: Kostenart Entsorgung
 ALTER TABLE kalkulation_stammdaten DROP CONSTRAINT IF EXISTS kalkulation_stammdaten_category_check;
 ALTER TABLE kalkulation_stammdaten ADD CONSTRAINT kalkulation_stammdaten_category_check
   CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
@@ -494,7 +499,7 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS bidder TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_number TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS phase TEXT;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'EUR';
--- Nachrüstung DATAflor: Arbeitsbereich und Kalkulationsansatz des LV (JSONB: Verfahren, Verteilung, BGK/AGK/WuG, Pflanzen, DB)
+-- Nachrüstung: Arbeitsbereich und Kalkulationsansatz des LV (JSONB: Verfahren, Verteilung, BGK/AGK/WuG, Pflanzen, DB)
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS ansatz JSONB;
 -- Nachrüstung: Bestandteile beziehen sich auf EINE Einheit der LV-Position (Mengen je LE statt Gesamtmenge)
@@ -551,7 +556,7 @@ ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS ansatz_override JSONB
 -- Nachrüstung: manuell überschriebener EP netto je Einheit (leer = aus Bestandteilen kalkuliert)
 ALTER TABLE kalkulation_positions ADD COLUMN IF NOT EXISTS price_override NUMERIC(14,4);
 
--- Kalkulationsbestandteile je LV-Position (DATAflor-Teilleistungen): Menge (Mengen-/Zeitansatz je Einheit der LV-Position) und Einzelkosten
+-- Kalkulationsbestandteile je LV-Position (Teilleistungen): Menge (Mengen-/Zeitansatz je Einheit der LV-Position) und Einzelkosten
 CREATE TABLE IF NOT EXISTS kalkulation_components (
   id SERIAL PRIMARY KEY,
   position_id INTEGER NOT NULL REFERENCES kalkulation_positions(id) ON DELETE CASCADE,
@@ -670,6 +675,76 @@ CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_offers (
   UNIQUE (supplier_id, position_id)
 );
 CREATE INDEX IF NOT EXISTS idx_kalk_pf_offers_supplier ON kalkulation_preisanfrage_offers(supplier_id);
+
+-- Jahresplanung (Plankostenrechnung): Planungszeitraum (12 Monate), Mitarbeiter, Geräte, Einzel- und Gemeinkosten
+CREATE TABLE IF NOT EXISTS jahresplanungen (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  note TEXT,
+  start_year INTEGER NOT NULL CHECK (start_year >= 2000 AND start_year <= 2100),
+  start_month INTEGER NOT NULL DEFAULT 1 CHECK (start_month >= 1 AND start_month <= 12),
+  productive_weeks NUMERIC(5,2) NOT NULL DEFAULT 42 CHECK (productive_weeks >= 0 AND productive_weeks <= 52),
+  lohnnebenkosten_pct NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK (lohnnebenkosten_pct >= 0 AND lohnnebenkosten_pct <= 300),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS jahresplanung_bereiche (
+  plan_id INTEGER NOT NULL REFERENCES jahresplanungen(id) ON DELETE CASCADE,
+  bereich_id INTEGER NOT NULL REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE CASCADE,
+  umlage_pct NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK (umlage_pct >= 0 AND umlage_pct <= 100),
+  umsatz NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (umsatz >= 0),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (plan_id, bereich_id)
+);
+CREATE TABLE IF NOT EXISTS jahresplanung_mitarbeiter (
+  id SERIAL PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES jahresplanungen(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  pay_type TEXT CHECK (pay_type IN ('lohn','gehalt')),
+  pay_amount NUMERIC(12,2) CHECK (pay_amount IS NULL OR pay_amount > 0),
+  employed_from DATE,
+  employed_to DATE,
+  productive_hours NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (productive_hours >= 0),
+  area_split JSONB NOT NULL DEFAULT '{}'::jsonb,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS jahresplanung_geraete (
+  id SERIAL PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES jahresplanungen(id) ON DELETE CASCADE,
+  device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  bereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
+  hours_year NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (hours_year >= 0),
+  fixed_cost NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (fixed_cost >= 0),
+  variable_rate NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (variable_rate >= 0),
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS jahresplanung_einzelkosten (
+  id SERIAL PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES jahresplanungen(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'sonstiges' CHECK (category IN ('material','pflanze','fremdunternehmer','sonstiges')),
+  description TEXT NOT NULL,
+  amount_year NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (amount_year >= 0),
+  bereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS jahresplanung_gemeinkosten (
+  id SERIAL PRIMARY KEY,
+  plan_id INTEGER NOT NULL REFERENCES jahresplanungen(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'agk' CHECK (kind IN ('agk','bgk')),
+  description TEXT NOT NULL,
+  amount_year NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (amount_year >= 0),
+  bereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_jp_bereiche_plan ON jahresplanung_bereiche(plan_id);
+CREATE INDEX IF NOT EXISTS idx_jp_mitarbeiter_plan ON jahresplanung_mitarbeiter(plan_id);
+CREATE INDEX IF NOT EXISTS idx_jp_geraete_plan ON jahresplanung_geraete(plan_id);
+CREATE INDEX IF NOT EXISTS idx_jp_einzelkosten_plan ON jahresplanung_einzelkosten(plan_id);
+CREATE INDEX IF NOT EXISTS idx_jp_gemeinkosten_plan ON jahresplanung_gemeinkosten(plan_id);
 `;
 
 const COLORS = {
@@ -1023,7 +1098,7 @@ async function seedKalkulationStammdaten(client) {
 }
 
 // Nachrüstung: Bestandteile wurden bisher als Gesamtmengen der Position erfasst. Für die Umstellung auf
-// DATAflor (Mengenansatz je Einheit der LV-Position) werden vorhandene Mengen einmalig durch die Positionsmenge
+// (Mengenansatz je Einheit der LV-Position) werden vorhandene Mengen einmalig durch die Positionsmenge
 // geteilt, damit die bisherigen Positionspreise erhalten bleiben.
 async function migrateComponentBasis(client) {
   const rows = (await client.query('SELECT id FROM kalkulationen WHERE component_basis IS NULL')).rows;
@@ -1039,7 +1114,7 @@ async function migrateComponentBasis(client) {
   }
 }
 
-// Nachrüstung DATAflor: vorhandene Vorkalkulationen erhalten einen Kalkulationsansatz (bisherige Zuschläge
+// Nachrüstung: vorhandene Vorkalkulationen erhalten einen Kalkulationsansatz (bisherige Zuschläge
 // werden als BGK je Kostenart im Verfahren Zuschlagskalkulation 1 / ungleichbelastend übernommen).
 async function migrateKalkulationAnsatz(client) {
   const rows = (await client.query('SELECT * FROM kalkulationen WHERE ansatz IS NULL')).rows;
@@ -1065,13 +1140,13 @@ async function migrateKalkulationAnsatz(client) {
     a.ziel_db_std = 0;
     await client.query('UPDATE kalkulationen SET ansatz = $1::jsonb WHERE id = $2', [JSON.stringify(a), row.id]);
   }
-  // Bisherige Entsorgungs-Stammdaten in die DATAflor-Kostenart Entsorgung umbuchen (nur Beispiel-Stammdaten)
+  // Bisherige Entsorgungs-Stammdaten in die Kostenart Entsorgung umbuchen (nur Beispiel-Stammdaten)
   await client.query(
     "UPDATE kalkulation_stammdaten SET category = 'entsorgung' WHERE name = 'Entsorgung Bauschutt' AND category = 'sonstiges' AND created_by IS NULL"
   );
 }
 
-// DATAflor-Arbeitsbereich als Kalkulationsgrundlage einmalig anlegen
+// Arbeitsbereich als Kalkulationsgrundlage einmalig anlegen
 async function seedKalkulationArbeitsbereiche(client) {
   const { rows } = await client.query('SELECT COUNT(*)::int AS c FROM kalkulation_arbeitsbereiche');
   if (Number(rows[0].c) > 0) return;

@@ -388,7 +388,7 @@ function drawPreisspiegel(doc, { kalkulation, preisanfrage }) {
       }
       const isMin = minPrice !== null && price === minPrice && valid.length >= 2;
       const isMax = maxPrice !== null && price === maxPrice && valid.length >= 2;
-      // günstigster Preis fett, teuerster kursiv (wie in DATAflor)
+      // günstigster Preis fett, teuerster kursiv
       const font = isMin ? 'Helvetica-Bold' : isMax ? 'Helvetica-Oblique' : 'Helvetica';
       doc.fillColor(isMin ? GREEN : isMax ? RED : INK).font(font).fontSize(7.8);
       doc.text(fmtEuro(price), x + 3, y + 5, { width: supW - 6, align: 'right', lineBreak: false });

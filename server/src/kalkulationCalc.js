@@ -1,6 +1,6 @@
 import { HttpError } from './utils.js';
 
-// Kalkulation nach DATAflor BUSINESS (Zuschlagskalkulation 1 und 2)
+// Kalkulation mit Zuschlagskalkulation 1 und 2
 // Teilleistungen / Kostenarten: Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung
 // (interner Schlüssel der bisherigen Kostenart "Fremdleistung" bleibt 'fremdunternehmer').
 
@@ -35,7 +35,7 @@ export const KALK_DOC_LABELS = {
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const round4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
 
-// Standard-Kalkulationsansatz (DATAflor: BGK je Kostenart, AGK und WuG, Pflanzen, Deckungsbeitrag)
+// Standard-Kalkulationsansatz (BGK je Kostenart, AGK und WuG, Pflanzen, Deckungsbeitrag)
 export function defaultAnsatz(method = 'zuschlag1') {
   return {
     method: KALK_ANSATZ_METHODS.includes(method) ? method : 'zuschlag1',
@@ -306,7 +306,7 @@ function lohnHours(component) {
 }
 
 /**
- * Differenzierte Zuschlagskalkulation nach DATAflor BUSINESS:
+ * Differenzierte Zuschlagskalkulation:
  * - Bestandteile (Teilleistungen) je LV-Position mit Menge (gesamt für die Position) und Einzelkostenpreis (netto/Einheit)
  * - Pflanzen: "kalkulieren" (EK-Rabatt auf Katalogpreis, danach Zuschläge) oder "katalog_vk" (Katalogpreis abzgl. VK-Rabatt, ohne Zuschläge)
  * - Zuschlagskalkulation 1: EKT + BGK (% EKT) + AGK (% EKT) + WuG (% EKT) = Kalkulationspreis;
@@ -505,7 +505,7 @@ export function calcKalkulation(kalk, positions) {
   const lohn_hours = round2(calcPositions.reduce((s, p) => s + (Number(p.lohn_hours) || 0), 0));
   const calculated = calcPositions.filter((p) => p.calculated).length;
 
-  // Deckungsbeitragsrechnung (DATAflor: Zuschlagskalkulation 1)
+  // Deckungsbeitragsrechnung (Zuschlagskalkulation 1)
   let db = null;
   if (method === 'zuschlag1') {
     const umsatz = net_total;

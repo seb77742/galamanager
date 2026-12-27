@@ -12,7 +12,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { PROJECT_COLORS, ROLE_LABELS, fmtDate, fmtNum, todayISO } from '../lib/format.js';
+import { PROJECT_COLORS, ROLE_LABELS, fmtDate, fmtEuro, fmtNum, todayISO } from '../lib/format.js';
 import {
   Avatar,
   ColorPicker,
@@ -24,7 +24,7 @@ import {
   RoleBadge,
 } from '../components/ui.jsx';
 
-function UserFormModal({ user, onClose, onSaved }) {
+function UserFormModal({ user, canSeePay, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(user);
   const [form, setForm] = useState(() => ({
@@ -36,6 +36,9 @@ function UserFormModal({ user, onClose, onSaved }) {
     exit_date: user?.exit_date || '',
     phone: user?.phone || '',
     color: user?.color || PROJECT_COLORS[2],
+    pay_type: user?.pay_type || '',
+    pay_amount:
+      user?.pay_amount !== null && user?.pay_amount !== undefined ? String(Number(user.pay_amount)) : '',
     active: user?.active ?? true,
     password: '',
   }));
@@ -54,6 +57,15 @@ function UserFormModal({ user, onClose, onSaved }) {
     if (form.entry_date && form.exit_date && form.exit_date < form.entry_date) {
       return setError('Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.');
     }
+    if (canSeePay && form.pay_type) {
+      const amount = Number(form.pay_amount);
+      if (!String(form.pay_amount).trim() || !Number.isFinite(amount) || amount <= 0) {
+        return setError('Bitte einen Betrag größer als 0 für Lohn oder Gehalt angeben.');
+      }
+      if (amount > 10000000) {
+        return setError('Der Betrag für Lohn oder Gehalt darf höchstens 10.000.000 € betragen.');
+      }
+    }
     setBusy(true);
     try {
       const body = {
@@ -67,6 +79,13 @@ function UserFormModal({ user, onClose, onSaved }) {
         color: form.color,
         active: form.active,
         password: form.password || undefined,
+        ...(canSeePay
+          ? {
+              pay_type: form.pay_type || null,
+              pay_amount:
+                form.pay_type && String(form.pay_amount).trim() !== '' ? Number(form.pay_amount) : null,
+            }
+          : {}),
       };
       if (isEdit) {
         await api(`/users/${user.id}`, { method: 'PUT', body });
@@ -124,6 +143,43 @@ function UserFormModal({ user, onClose, onSaved }) {
             <span className="field-label">Farbe</span>
             <ColorPicker value={form.color} onChange={(c) => setForm((f) => ({ ...f, color: c }))} colors={PROJECT_COLORS} />
           </div>
+          {canSeePay && (
+            <>
+              <Field label="Vergütung" hint="Nur für Administratoren sichtbar">
+                <select value={form.pay_type} onChange={set('pay_type')}>
+                  <option value="">– keine Angabe –</option>
+                  <option value="lohn">Lohn (Stundenlohn)</option>
+                  <option value="gehalt">Gehalt (Monatsgehalt)</option>
+                </select>
+              </Field>
+              <Field
+                label={
+                  form.pay_type === 'gehalt'
+                    ? 'Gehalt (€/Monat)'
+                    : form.pay_type === 'lohn'
+                      ? 'Lohn (€/Std.)'
+                      : 'Betrag (€)'
+                }
+                hint={
+                  form.pay_type === 'gehalt'
+                    ? 'Monatliches Bruttogehalt'
+                    : form.pay_type === 'lohn'
+                      ? 'Bruttostundenlohn'
+                      : 'Bitte zuerst Lohn oder Gehalt auswählen'
+                }
+              >
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={form.pay_amount}
+                  onChange={set('pay_amount')}
+                  placeholder={form.pay_type === 'gehalt' ? 'z. B. 3200,00' : 'z. B. 18,50'}
+                  disabled={!form.pay_type}
+                />
+              </Field>
+            </>
+          )}
           <Field label={isEdit ? 'Neues Passwort' : 'Passwort'} hint={isEdit ? 'Leer lassen, um das Passwort nicht zu ändern. Mindestens 8 Zeichen.' : 'Mindestens 8 Zeichen'} required={!isEdit}>
             <input
               type="text"
@@ -159,6 +215,7 @@ function UserFormModal({ user, onClose, onSaved }) {
 
 export default function Employees() {
   const { user: me } = useAuth();
+  const canSeePay = me?.role === 'admin';
   const toast = useToast();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -296,6 +353,14 @@ export default function Employees() {
                   )}
                 </div>
 
+                {canSeePay && u.pay_type && u.pay_amount !== null && u.pay_amount !== undefined && (
+                  <div className="user-pay">
+                    {u.pay_type === 'gehalt' ? 'Gehalt' : 'Lohn'}:{' '}
+                    <strong>{fmtEuro(u.pay_amount)}</strong>
+                    <span>{u.pay_type === 'gehalt' ? '/ Monat' : '/ Std.'}</span>
+                  </div>
+                )}
+
                 {(u.entry_date || u.exit_date) && (
                   <div className="user-dates">
                     {u.entry_date && <span>Eintritt: {fmtDate(u.entry_date)}</span>}
@@ -339,7 +404,9 @@ export default function Employees() {
         </div>
       )}
 
-      {modal && <UserFormModal user={modal.user} onClose={() => setModal(null)} onSaved={reload} />}
+      {modal && (
+        <UserFormModal user={modal.user} canSeePay={canSeePay} onClose={() => setModal(null)} onSaved={reload} />
+      )}
 
       {deleting && (
         <ConfirmDialog

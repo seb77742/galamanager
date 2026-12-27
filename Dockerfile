@@ -6,6 +6,7 @@ RUN npm ci
 COPY index.html vite.config.js ./
 COPY public ./public
 COPY src ./src
+COPY shared ./shared
 RUN npm run build
 
 # ---------- 2. Backend-Abhängigkeiten (nur Produktion) ----------
@@ -23,6 +24,7 @@ WORKDIR /app
 COPY --from=server-deps --chown=node:node /app/server/node_modules ./server/node_modules
 COPY --chown=node:node server/package.json ./server/package.json
 COPY --chown=node:node server/src ./server/src
+COPY --chown=node:node shared ./shared
 COPY --from=frontend --chown=node:node /app/dist ./dist
 
 USER node

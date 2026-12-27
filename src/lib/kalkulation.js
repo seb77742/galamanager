@@ -1,4 +1,4 @@
-// Kalkulation nach DATAflor BUSINESS: Teilleistungen/Kostenarten, Arbeitsbereiche, Kalkulationsansatz,
+// Kalkulation: Teilleistungen/Kostenarten, Arbeitsbereiche, Kalkulationsansatz,
 // Zuschlagskalkulation 1 und 2 (BGK/AGK/WuG), Pflanzen EK-/VK-Rabatt, Deckungsbeitrag
 
 export const KALK_CATEGORIES = [

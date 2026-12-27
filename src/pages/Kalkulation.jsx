@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
 import { fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js';
@@ -37,6 +38,7 @@ import {
 } from '../lib/kalkulation.js';
 import AnsatzFields from '../components/KalkulationAnsatz.jsx';
 import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosition.jsx';
+import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const CATEGORY_ICONS = {
@@ -144,7 +146,7 @@ function KalkulationFormModal({ onClose, arbeitsbereiche = [] }) {
           </Field>
           <Field
             label="Arbeitsbereich (Kalkulationsgrundlage)"
-            hint="DATAflor-Arbeitsbereich mit Verfahren, Zuschlagssätzen und Pflanzen-/DB-Parametern – im LV später anpassbar."
+            hint="Arbeitsbereich mit Verfahren, Zuschlagssätzen und Pflanzen-/DB-Parametern - im LV später anpassbar."
             className="span-2"
           >
             <select
@@ -215,7 +217,7 @@ function KalkulationFormModal({ onClose, arbeitsbereiche = [] }) {
   );
 }
 
-// --- Arbeitsbereich (DATAflor-Kalkulationsgrundlage) erfassen / bearbeiten ---
+// --- Arbeitsbereich (Kalkulationsgrundlage) erfassen / bearbeiten ---
 
 function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
   const toast = useToast();
@@ -264,7 +266,7 @@ function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
   return (
     <Modal
       title={isEdit ? 'Arbeitsbereich bearbeiten' : 'Neuer Arbeitsbereich'}
-      subtitle="DATAflor-Kalkulationsgrundlage: Verfahren, Zuschlagssätze, Pflanzen und Deckungsbeitrag"
+      subtitle="Kalkulationsgrundlage: Verfahren, Zuschlagssätze, Pflanzen und Deckungsbeitrag"
       onClose={busy ? undefined : onClose}
       size="xl"
     >
@@ -446,11 +448,15 @@ function StammdatenFormModal({ item, defaultCategory, materialSources = [], devi
 }
 
 export default function Kalkulation() {
+  const { user: me } = useAuth();
+  const isAdmin = me?.role === 'admin';
   const toast = useToast();
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
     const t = searchParams.get('tab');
-    return t === 'stammdaten' || t === 'arbeitsbereiche' ? t : 'kalkulationen';
+    if (t === 'stammdaten' || t === 'arbeitsbereiche') return t;
+    if (t === 'jahresplanung' && me?.role === 'admin') return 'jahresplanung';
+    return 'kalkulationen';
   });
   const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
@@ -691,6 +697,16 @@ export default function Kalkulation() {
         >
           Arbeitsbereiche
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            className={`view-switch-btn ${tab === 'jahresplanung' ? 'is-active' : ''}`}
+            aria-pressed={tab === 'jahresplanung'}
+            onClick={() => setTab('jahresplanung')}
+          >
+            Jahresplanung
+          </button>
+        )}
       </div>
 
       {error && (
@@ -730,7 +746,7 @@ export default function Kalkulation() {
                 title={kalkulationen.length === 0 ? 'Noch keine Vorkalkulationen' : 'Keine Vorkalkulationen gefunden'}
                 text={
                   kalkulationen.length === 0
-                    ? 'Erstelle eine Vorkalkulation nach DATAflor (Zuschlagskalkulation 1/2) auf Basis deiner Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) und Arbeitsbereiche.'
+                    ? 'Erstelle eine Vorkalkulation (Zuschlagskalkulation 1/2) auf Basis deiner Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) und Arbeitsbereiche.'
                     : 'Passe die Suche an, um andere Vorkalkulationen zu sehen.'
                 }
                 action={
@@ -872,7 +888,7 @@ export default function Kalkulation() {
               <div>
                 <h3>Kostenarten-Stammdaten (Teilleistungen)</h3>
                 <p>
-                  Grundlage für die Vorkalkulation (DATAflor-Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
+                  Grundlage für die Vorkalkulation (Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
                   Entsorgung und Fremdleistung – mit Einheit und Preis (netto je Einheit).
                 </p>
               </div>
@@ -1157,6 +1173,8 @@ export default function Kalkulation() {
             )}
           </div>
         </>
+      ) : tab === 'jahresplanung' && isAdmin ? (
+        <KalkulationJahresplanung arbeitsbereiche={arbeitsbereiche} />
       ) : (
         <>
           <div className="page-toolbar">
@@ -1171,7 +1189,7 @@ export default function Kalkulation() {
           <div className="card">
             <div className="card-head card-head-wrap">
               <div>
-                <h3>Arbeitsbereiche (DATAflor)</h3>
+                <h3>Arbeitsbereiche</h3>
                 <p>
                   Kalkulationsgrundlage je Tätigkeitsfeld (z. B. GaLaBau, Dachbegrünung, Pflege): Kalkulationsverfahren
                   (Zuschlagskalkulation 1/2), Verteilung, Zuschlagssätze BGK/AGK/WuG, Pflanzenpreise und

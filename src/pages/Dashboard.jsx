@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -320,66 +320,6 @@ function MyPlanningCard({ items = [], today, title, subtitle }) {
   );
 }
 
-function TodayForMeCard({ todayItems = [], upcoming = [] }) {
-  return (
-    <div className="card">
-      <div className="card-head">
-        <div>
-          <h3>Heute für dich</h3>
-          <p>Dein Einsatz heute</p>
-        </div>
-        <span className="pill pill-green">{todayItems.length}</span>
-      </div>
-      {todayItems.length > 0 ? (
-        <div className="today-list">
-          {todayItems.map((p) => (
-            <div key={p.id} className="today-row">
-              <i style={{ background: p.project_color }} className="dash-project-dot" />
-              <div className="today-info">
-                <strong>{p.project_name}</strong>
-                <span>
-                  {planTime(p)}
-                  {p.note ? ` · ${p.note}` : ''}
-                </span>
-              </div>
-              <span className="today-time">{p.start_time || 'heute'}</span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="mini-empty">
-            <CalendarDays size={16} /> Für heute ist kein Einsatz geplant.
-          </div>
-          {upcoming.length > 0 && (
-            <>
-              <div className="dash-subhead">Nächste Einsätze</div>
-              <div className="plan-list">
-                {upcoming.slice(0, 3).map((p) => (
-                  <div key={p.id} className="plan-row">
-                    <div className="plan-date">
-                      <strong>{fmtDateShort(p.date).split(',')[1]?.trim() || fmtDateShort(p.date)}</strong>
-                      <span>{fmtDateShort(p.date).split(',')[0]}</span>
-                    </div>
-                    <div className="plan-info">
-                      <strong>{p.project_name}</strong>
-                      <span>
-                        {planTime(p)}
-                        {p.note ? ` · ${p.note}` : ''}
-                      </span>
-                    </div>
-                    <i style={{ background: p.project_color }} className="color-dot-static" />
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 function AngebotePipelineCard({ pipeline = {} }) {
   const total = KALK_STATUS_OPTIONS.reduce((s, o) => s + (Number(pipeline[o.value]) || 0), 0);
   return (
@@ -486,7 +426,6 @@ export default function Dashboard() {
   const todayPlan = data.today_planning || [];
   const pendingEntries = data.pending_entries || [];
   const myPlanning = data.my_planning || [];
-  const upcoming = data.upcoming_planning || [];
   const firstName = user.name.split(' ')[0];
   const today = todayISO();
   const hero = HERO_CONFIG[role] || HERO_CONFIG.mitarbeiter;
@@ -652,8 +591,7 @@ export default function Dashboard() {
             <TodayTeamCard items={todayPlan} today={today} canPlan={canPlan} />
           </section>
 
-          <section className="dash-grid">
-            <WeeklyChartCard week={week} total={stats.week_hours} title="Wochenstunden" subtitle="Alle Mitarbeiter, Mo–So" />
+          <section className="dash-grid dash-single">
             <MyPlanningCard items={myPlanning} today={today} title="Meine Einsätze" subtitle="Deine Planung diese Woche" />
           </section>
 
@@ -702,9 +640,8 @@ export default function Dashboard() {
             />
           </section>
 
-          <section className="dash-grid">
+          <section className="dash-grid dash-single">
             <WeeklyChartCard week={week} total={stats.week_hours} title="Meine Wochenstunden" subtitle="Deine erfassten Stunden, Mo–So" />
-            <TodayForMeCard todayItems={todayPlan} upcoming={upcoming} />
           </section>
 
           <section className="dash-grid dash-even">

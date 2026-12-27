@@ -78,10 +78,10 @@ Die Oberfläche ist durchgängig deutsch.
   - **Wochenstunden** (alle Mitarbeiter, Mo–So), **Heute im Einsatz**, **Baustellenfortschritt** (erfasste/geplante Stunden) und **Letzte Zeiteinträge** (alle Mitarbeiter).
 - **Bauleiter** (Baustellen & Einsätze, petrolfarbener Hero mit Zeit erfassen, Einsatzplanung, Projekte):
   - Kennzahlen: **Heute im Einsatz** (geplante Mitarbeiter/Einsätze), **Offene Freigaben**, **Aktive Baustellen**, **Stunden diese Woche** (Team).
-  - **Offene Freigaben** und **Heute im Einsatz** direkt oben; **Wochenstunden** (Team) neben **Meine Einsätze** (eigene Planung der Woche); **Baustellenfortschritt** und **Letzte Zeiteinträge**.
+  - **Offene Freigaben** und **Heute im Einsatz** direkt oben; **Meine Einsätze** (eigene Planung der Woche); **Baustellenfortschritt** und **Letzte Zeiteinträge**.
 - **Mitarbeiter** (persönliche Wochenansicht, grüner Hero mit Zeit erfassen und Einsatzplanung – ausschließlich eigene Daten):
   - Kennzahlen: **Stunden diese Woche** (mit Soll aus den Wochenstunden), **Stunden diesen Monat**, **Offene Einträge** (warten auf Freigabe), **Geplante Einsätze** (Tage in dieser Woche).
-  - **Meine Wochenstunden** (eigenes Diagramm), **Heute für dich** (eigener Einsatz heute; sonst Hinweis und nächste Einsätze), **Meine Einsätze** (eigene Planung der Woche) und **Meine letzten Zeiteinträge**.
+  - **Meine Wochenstunden** (eigenes Diagramm), **Meine Einsätze** (eigene Planung der Woche) und **Meine letzten Zeiteinträge**.
   - Keine Team-/Freigabe-/Projektfortschritts-/Angebotsdaten; die API liefert für Mitarbeiter nur die eigenen Daten.
 
 **Freigabe-Logik der Zeiterfassung**

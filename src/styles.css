@@ -7202,6 +7202,9 @@ h4.lv-title-edit {
 .dash-grid.dash-even {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.dash-grid.dash-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .dash-pipeline-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

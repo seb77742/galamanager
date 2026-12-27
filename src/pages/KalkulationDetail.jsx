@@ -1382,6 +1382,9 @@ export default function KalkulationDetail() {
   const [data, setData] = useState(null);
   const [stammdaten, setStammdaten] = useState([]);
   const [stammdatenPositionen, setStammdatenPositionen] = useState([]);
+  const [materialQuellen, setMaterialQuellen] = useState([]);
+  const [stockQuellen, setStockQuellen] = useState([]);
+  const [deviceQuellen, setDeviceQuellen] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1424,14 +1427,20 @@ export default function KalkulationDetail() {
       api('/addresses?type=kunde'),
       api('/kalkulation/arbeitsbereiche'),
       api('/kalkulation/stammdaten-positionen'),
+      api('/materials'),
+      api('/stock-items'),
+      api('/devices'),
     ])
-      .then(([d, s, a, ab, sp]) => {
+      .then(([d, s, a, ab, sp, m, st, dv]) => {
         if (!alive) return;
         setData(d);
         setStammdaten(s.items || []);
         setCustomers(a.addresses || []);
         setArbeitsbereiche(ab.items || []);
         setStammdatenPositionen(sp.items || []);
+        setMaterialQuellen(m.materials || []);
+        setStockQuellen(st.items || []);
+        setDeviceQuellen(dv.devices || []);
         setError('');
       })
       .catch((err) => {
@@ -2486,6 +2495,9 @@ export default function KalkulationDetail() {
           positions={kalk.positions}
           stammdaten={stammdaten}
           stammdatenPositionen={stammdatenPositionen}
+          materialQuellen={materialQuellen}
+          stockQuellen={stockQuellen}
+          deviceQuellen={deviceQuellen}
           onSelectPosition={setCalcPositionId}
           onClose={() => setCalcPositionId(null)}
           onChanged={reload}

@@ -202,3 +202,63 @@ export function customerAddress(a) {
   const line2 = [a?.zip, a?.city].filter(Boolean).join(' ');
   return [a?.street, line2].filter(Boolean).join('\n');
 }
+
+// --- Externe Quellen für „Aus Stammdaten“ im Bestandteil-Dialog ---
+// Materialien/Lagermaterial und Geräte mit hinterlegtem Preis aus den Hauptbereichen
+// (Navigation „Material“ bzw. „Geräte“) erscheinen zusätzlich zu den Kalkulations-Stammdaten.
+export const EXTERNAL_STAMMDATEN_PREFIX = 'ext:';
+
+export function isExternalStammdatenKey(value) {
+  return typeof value === 'string' && value.startsWith(EXTERNAL_STAMMDATEN_PREFIX);
+}
+
+export function buildExternalQuellen({ materialQuellen = [], stockQuellen = [], deviceQuellen = [] } = {}) {
+  const validPrice = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+  const material = [];
+  const seenMat = new Set();
+  const addMaterial = (key, source, item, rawPrice) => {
+    const name = String(item?.name || '').trim();
+    if (!name) return;
+    const price = Number(rawPrice);
+    if (!Number.isFinite(price)) return;
+    const unit = String(item?.unit || '').trim();
+    const dedupe = `${name.toLowerCase()}|${unit.toLowerCase()}|${price}`;
+    if (seenMat.has(dedupe)) return;
+    seenMat.add(dedupe);
+    material.push({
+      key: `${EXTERNAL_STAMMDATEN_PREFIX}${key}`,
+      source,
+      name,
+      unit,
+      price,
+      note: item?.note || '',
+    });
+  };
+  for (const s of stockQuellen) {
+    if (validPrice(s?.price)) addMaterial(`stock-${s.id}`, 'Lagermaterial', s, s.price);
+  }
+  for (const m of materialQuellen) {
+    if (validPrice(m?.price)) addMaterial(`material-${m.id}`, 'Material', m, m.price);
+  }
+
+  const geraet = [];
+  const seenDev = new Set();
+  for (const d of deviceQuellen) {
+    if (!validPrice(d?.hourly_rate)) continue;
+    const name = String(d?.name || '').trim();
+    const price = Number(d.hourly_rate);
+    if (!name || !Number.isFinite(price)) continue;
+    const dedupe = `${name.toLowerCase()}|${price}`;
+    if (seenDev.has(dedupe)) continue;
+    seenDev.add(dedupe);
+    geraet.push({
+      key: `${EXTERNAL_STAMMDATEN_PREFIX}device-${d.id}`,
+      source: 'Geräte',
+      name,
+      unit: 'h',
+      price,
+      note: d?.note || '',
+    });
+  }
+  return { material, geraet };
+}

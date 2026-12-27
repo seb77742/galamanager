@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
@@ -7,8 +7,10 @@ import {
   KALK_CATEGORIES,
   KALK_CATEGORY_MAP,
   KALK_UNITS,
+  buildExternalQuellen,
   calcComponent,
   defaultAnsatz,
+  isExternalStammdatenKey,
   normalizeAnsatz,
 } from '../lib/kalkulation.js';
 import { Field, Modal } from './ui.jsx';
@@ -44,7 +46,16 @@ function componentFromRow(c) {
 }
 
 // Stammdatenposition (vorkalkulierte Position) aus Beschreibung, Einheit und mehreren Teilleistungen anlegen/bearbeiten
-export default function StammdatenPositionFormModal({ item, stammdaten = [], arbeitsbereiche = [], onClose, onSaved }) {
+export default function StammdatenPositionFormModal({
+  item,
+  stammdaten = [],
+  arbeitsbereiche = [],
+  materialQuellen = [],
+  stockQuellen = [],
+  deviceQuellen = [],
+  onClose,
+  onSaved,
+}) {
   const toast = useToast();
   const isEdit = Boolean(item);
   const [form, setForm] = useState(() => ({
@@ -66,6 +77,10 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
   const [compError, setCompError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const externalQuellen = useMemo(
+    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen }),
+    [materialQuellen, stockQuellen, deviceQuellen]
+  );
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const setComp = (key) => (e) => setCompForm((f) => ({ ...f, [key]: e.target.value }));
@@ -76,6 +91,12 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
 
   const catMeta = KALK_CATEGORY_MAP[compForm.category] || KALK_CATEGORIES[0];
   const categoryStamm = stammdaten.filter((s) => s.category === compForm.category);
+  const categoryExternal =
+    compForm.category === 'material'
+      ? externalQuellen.material
+      : compForm.category === 'geraet'
+        ? externalQuellen.geraet
+        : [];
   const compCost = toNum(compForm.unit_cost);
   const compQty = toNum(compForm.quantity);
   const compValid =
@@ -129,6 +150,22 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
 
   function onPickStamm(e) {
     const value = e.target.value;
+    if (isExternalStammdatenKey(value)) {
+      const ext = [...externalQuellen.material, ...externalQuellen.geraet].find((x) => x.key === value);
+      if (!ext) {
+        setCompForm((f) => ({ ...f, stammdaten_id: '' }));
+        return;
+      }
+      setCompForm((f) => ({
+        ...f,
+        stammdaten_id: value,
+        description: ext.name,
+        unit: ext.unit,
+        unit_cost: String(ext.price),
+        quantity: f.quantity === '' ? '1' : f.quantity,
+      }));
+      return;
+    }
     const s = stammdaten.find((x) => String(x.id) === value);
     if (!s) {
       setCompForm((f) => ({ ...f, stammdaten_id: '' }));
@@ -170,7 +207,7 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
     const next = {
       key: editingKey ?? nextKey(),
       category: compForm.category,
-      stammdaten_id: compForm.stammdaten_id || '',
+      stammdaten_id: isExternalStammdatenKey(compForm.stammdaten_id) ? '' : compForm.stammdaten_id || '',
       description: compForm.description.trim(),
       quantity: String(compQty),
       unit: compForm.unit.trim(),
@@ -379,14 +416,36 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
                 ))}
               </select>
             </Field>
-            <Field label="Aus Stammdaten" hint="übernimmt Bezeichnung, Einheit und Preis – danach frei änderbar">
+            <Field
+              label="Aus Stammdaten"
+              hint="übernimmt Bezeichnung, Einheit und Preis - danach frei änderbar; enthält auch Material, Lagermaterial und Geräte mit Preis aus den Hauptbereichen"
+            >
               <select value={compForm.stammdaten_id} onChange={onPickStamm} disabled={busy}>
-                <option value="">– manuell / ohne Stammdaten –</option>
-                {categoryStamm.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {fmtEuroUnit(s.unit_price)} / {s.unit}
-                  </option>
-                ))}
+                <option value="">- manuell / ohne Stammdaten -</option>
+                {categoryStamm.length > 0 && (
+                  <optgroup label="Kalkulations-Stammdaten">
+                    {categoryStamm.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} · {fmtEuroUnit(s.unit_price)} / {s.unit}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {categoryExternal.length > 0 && (
+                  <optgroup
+                    label={
+                      compForm.category === 'material'
+                        ? 'Material & Lagermaterial (Hauptbereich)'
+                        : 'Geräte (Hauptbereich)'
+                    }
+                  >
+                    {categoryExternal.map((ext) => (
+                      <option key={ext.key} value={ext.key}>
+                        {ext.name} · {fmtEuroUnit(ext.price)} / {ext.unit} ({ext.source})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <Field label="Bezeichnung" required className="span-2">
@@ -433,9 +492,9 @@ export default function StammdatenPositionFormModal({ item, stammdaten = [], arb
               />
             </Field>
           </div>
-          {categoryStamm.length === 0 && (
+          {categoryStamm.length === 0 && categoryExternal.length === 0 && (
             <p className="field-hint">
-              Für die Kostenart „{catMeta.label}“ sind noch keine Stammdaten angelegt – der Bestandteil kann manuell erfasst
+              Für die Kostenart "{catMeta.label}" sind noch keine Stammdaten angelegt - der Bestandteil kann manuell erfasst
               werden oder{' '}
               <a href="/kalkulation?tab=stammdaten" className="inline-link">
                 Stammdaten pflegen

@@ -1298,6 +1298,9 @@ export default function Kalkulation() {
           item={stammPosModal.item}
           stammdaten={stammdaten}
           arbeitsbereiche={arbeitsbereiche}
+          materialQuellen={materialQuellen}
+          stockQuellen={stockQuellen}
+          deviceQuellen={deviceQuellen}
           onClose={() => setStammPosModal(null)}
           onSaved={reload}
         />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
@@ -7,7 +7,9 @@ import {
   KALK_CATEGORIES,
   KALK_CATEGORY_MAP,
   KALK_UNITS,
+  buildExternalQuellen,
   calcComponent,
+  isExternalStammdatenKey,
   normalizeAnsatz,
   plantModeLabel,
 } from '../lib/kalkulation.js';
@@ -56,6 +58,9 @@ export default function KalkulationPositionCalc({
   positions = [],
   stammdaten,
   stammdatenPositionen = [],
+  materialQuellen = [],
+  stockQuellen = [],
+  deviceQuellen = [],
   onSelectPosition,
   onClose,
   onChanged,
@@ -81,6 +86,10 @@ export default function KalkulationPositionCalc({
   const [spError, setSpError] = useState('');
 
   const pickedSp = stammdatenPositionen.find((s) => String(s.id) === spId) || null;
+  const externalQuellen = useMemo(
+    () => buildExternalQuellen({ materialQuellen, stockQuellen, deviceQuellen }),
+    [materialQuellen, stockQuellen, deviceQuellen]
+  );
 
   const posQtyValue = posForm.quantity.trim() === '' ? 0 : Number(String(posForm.quantity).replace(',', '.'));
   const posDirty =
@@ -183,6 +192,22 @@ export default function KalkulationPositionCalc({
 
   function onPickStamm(e) {
     const value = e.target.value;
+    if (isExternalStammdatenKey(value)) {
+      const ext = [...externalQuellen.material, ...externalQuellen.geraet].find((x) => x.key === value);
+      if (!ext) {
+        setForm((f) => ({ ...f, stammdaten_id: '' }));
+        return;
+      }
+      setForm((f) => ({
+        ...f,
+        stammdaten_id: value,
+        description: ext.name,
+        unit: ext.unit,
+        unit_cost: String(ext.price),
+        quantity: f.quantity === '' ? '1' : f.quantity,
+      }));
+      return;
+    }
     const s = stammdaten.find((x) => String(x.id) === value);
     if (!s) {
       setForm((f) => ({ ...f, stammdaten_id: '' }));
@@ -221,6 +246,12 @@ export default function KalkulationPositionCalc({
     ? calcComponent({ category: form.category, quantity: qty, unitCost: cost, ansatz, override })
     : null;
   const categoryStamm = stammdaten.filter((s) => s.category === form.category);
+  const categoryExternal =
+    form.category === 'material'
+      ? externalQuellen.material
+      : form.category === 'geraet'
+        ? externalQuellen.geraet
+        : [];
 
   async function submitComponent(e) {
     e.preventDefault();
@@ -232,7 +263,8 @@ export default function KalkulationPositionCalc({
     try {
       const body = {
         category: form.category,
-        stammdaten_id: form.stammdaten_id || null,
+        stammdaten_id:
+          form.stammdaten_id && !isExternalStammdatenKey(form.stammdaten_id) ? form.stammdaten_id : null,
         description: form.description,
         quantity: form.quantity,
         unit: form.unit,
@@ -702,14 +734,36 @@ export default function KalkulationPositionCalc({
                 ))}
               </select>
             </Field>
-            <Field label="Aus Stammdaten" hint="übernimmt Bezeichnung, Einheit und Preis – danach frei änderbar">
+            <Field
+              label="Aus Stammdaten"
+              hint="übernimmt Bezeichnung, Einheit und Preis – danach frei änderbar; enthält auch Material, Lagermaterial und Geräte mit Preis aus den Hauptbereichen"
+            >
               <select value={form.stammdaten_id} onChange={onPickStamm} disabled={busy}>
                 <option value="">– manuell / ohne Stammdaten –</option>
-                {categoryStamm.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {fmtEuroUnit(s.unit_price)} / {s.unit}
-                  </option>
-                ))}
+                {categoryStamm.length > 0 && (
+                  <optgroup label="Kalkulations-Stammdaten">
+                    {categoryStamm.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} · {fmtEuroUnit(s.unit_price)} / {s.unit}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {categoryExternal.length > 0 && (
+                  <optgroup
+                    label={
+                      form.category === 'material'
+                        ? 'Material & Lagermaterial (Hauptbereich)'
+                        : 'Geräte (Hauptbereich)'
+                    }
+                  >
+                    {categoryExternal.map((ext) => (
+                      <option key={ext.key} value={ext.key}>
+                        {ext.name} · {fmtEuroUnit(ext.price)} / {ext.unit} ({ext.source})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <Field label="Bezeichnung" required className="span-2">
@@ -759,7 +813,7 @@ export default function KalkulationPositionCalc({
               />
             </Field>
           </div>
-          {categoryStamm.length === 0 && (
+          {categoryStamm.length === 0 && categoryExternal.length === 0 && (
             <p className="field-hint">
               Für die Kostenart „{catMeta.label}“ sind noch keine Stammdaten angelegt – die Position kann manuell erfasst
               werden oder{' '}

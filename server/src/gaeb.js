@@ -69,9 +69,51 @@ function normalizeCurrency(...candidates) {
   return 'EUR';
 }
 
+// Datum aus GAEB (XML: YYYY-MM-DD, GAEB 90/2000: DD.MM.YY oder DD.MM.YYYY) -> YYYY-MM-DD
+function normalizeGaebDate(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return null;
+  let year;
+  let month;
+  let day;
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(s);
+  if (m) {
+    year = Number(m[1]);
+    month = Number(m[2]);
+    day = Number(m[3]);
+  } else {
+    m = /^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/.exec(s);
+    if (m) {
+      day = Number(m[1]);
+      month = Number(m[2]);
+      const y = Number(m[3]);
+      year = m[3].length === 2 ? (y < 70 ? 2000 + y : 1900 + y) : y;
+    } else {
+      m = /^(\d{2})(\d{2})(\d{2})$/.exec(s);
+      if (!m) return null;
+      day = Number(m[1]);
+      month = Number(m[2]);
+      const y = Number(m[3]);
+      year = y < 70 ? 2000 + y : 1900 + y;
+    }
+  }
+  if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function emptyHeader() {
   return {
     project_name: null,
+    service_name: null,
+    tender_date: null,
     client: null,
     bidder: null,
     tender_number: null,
@@ -270,6 +312,15 @@ function partyName(party) {
   return null;
 }
 
+function partyAwardNo(party) {
+  for (const p of asArray(party)) {
+    if (!p || typeof p !== 'object') continue;
+    const value = clean(rawValue(p.AwardNo));
+    if (value) return value;
+  }
+  return null;
+}
+
 function extractXmlHeader(gaeb) {
   const header = emptyHeader();
   const prj = gaeb?.PrjInfo || {};
@@ -280,9 +331,20 @@ function extractXmlHeader(gaeb) {
   const boqInfo = boqs[0]?.BoQInfo || {};
   const dp = clean(rawValue(award.DP)) || clean(rawValue(gaeb?.GAEBInfo?.DPType)) || clean(rawValue(gaeb?.GAEBInfo?.DP));
 
-  // Bauvorhaben nur aus den Projektdaten (nicht aus der LV-/BoQ-Bezeichnung)
-  header.project_name = clean(rawValue(prj.NamePrj)) || clean(rawValue(prj.LblPrj)) || null;
+  // Bauvorhaben / Baumaßnahme: Bezeichnung (LblPrj) vor Kurzname (NamePrj)
+  header.project_name = clean(rawValue(prj.LblPrj)) || clean(rawValue(prj.NamePrj)) || null;
+  // Leistung: Bezeichnung des Leistungsverzeichnisses (LblBoQ) vor Name
+  header.service_name = clean(rawValue(boqInfo.LblBoQ)) || clean(rawValue(boqInfo.Name)) || null;
+  // Datum: LV-Datum (BoQInfo/Date), ersatzweise Angebotsdatum (BidDate) bzw. GAEBInfo/Date
+  header.tender_date =
+    normalizeGaebDate(rawValue(boqInfo.Date)) ||
+    normalizeGaebDate(rawValue(awardInfo.BidDate)) ||
+    normalizeGaebDate(rawValue(gaeb?.GAEBInfo?.Date)) ||
+    null;
+  // Vergabenummer: AwardNo des Auftraggebers (OWN) bzw. Bieters (CTR), danach bekannte Kurzformen
   header.tender_number =
+    partyAwardNo(award.OWN) ||
+    partyAwardNo(award.CTR) ||
     clean(rawValue(awardInfo.TenderNo)) ||
     clean(rawValue(award.TenderNo)) ||
     clean(rawValue(awardInfo.AwardNo)) ||
@@ -569,25 +631,30 @@ export function parseGaeb90Content(content) {
     if (type === '00') {
       const dp = line.slice(10, 12).trim();
       if (/^\d{2}$/.test(dp)) header.phase = dp;
+      // Satz 00: VERGAG (Spalten 14-28) / VERGAN (Spalten 40-54)
+      const vergag = line.slice(13, 28).trim();
+      const vergan = line.slice(39, 54).trim();
+      if (vergag) header.tender_number = vergag;
+      else if (vergan && !header.tender_number) header.tender_number = vergan;
     } else if (type === '01') {
-      const dp = line.slice(10, 12).trim();
-      if (!header.phase && /^\d{2}$/.test(dp)) header.phase = dp;
-      const candidates = [line.slice(13, 28).trim(), line.slice(39, 54).trim()].filter(
-        (v) => v && !/^\d{2}\.\d{2}\.\d{2,4}$/.test(v)
-      );
-      if (candidates.length > 0) header.tender_number = candidates[0];
+      // Satz 01: LVBEZ (Spalten 3-42), LVDATUM (Spalten 43-50)
+      const lvbez = line.slice(2, 42).trim();
+      if (lvbez) header.service_name = lvbez;
+      const lvdatum = normalizeGaebDate(line.slice(42, 50));
+      if (lvdatum) header.tender_date = lvdatum;
     } else if (type === '02') {
-      const v = line.slice(2, 74).trim();
-      if (v) header.project_name = v;
+      // Satz 02: PROBEZ (Projektbezeichnung, Spalten 3-62) – erster nichtleerer Satz zählt
+      const v = line.slice(2, 62).trim();
+      if (v && !header.project_name) header.project_name = v;
     } else if (type === '03') {
-      const v = line.slice(2, 74).trim();
+      const v = line.slice(2, 62).trim();
       if (v) header.client = v;
     } else if (type === '04') {
-      const v = line.slice(2, 74).trim();
+      const v = line.slice(2, 62).trim();
       if (v) header.bidder = v;
     } else if (type === '08') {
-      const parts = line.slice(2, 74).trim().split(/\s+/);
-      header.currency = normalizeCurrency(parts[0], parts.slice(1).join(' '));
+      // Satz 08: WAEKU (Spalten 3-8), WAEBEZ (Spalten 9-58)
+      header.currency = normalizeCurrency(line.slice(2, 8).trim(), line.slice(8, 58).trim());
     } else if (type === '99') {
       // Abschlusssatz
     }
@@ -814,7 +881,22 @@ function extractGaeb2000Header(content) {
     return m ? m[1].trim() : '';
   };
 
-  header.project_name = valueOf(prj, 'Name') || valueOf(lv, 'Bez') || null;
+  // Projektbezeichnung: [Bez] vor [Name] (Name ist oft nur die Projektnummer/Kurzbezeichnung)
+  header.project_name =
+    valueOf(prj, 'Bez') ||
+    valueOf(prj, 'Bezeichnung') ||
+    valueOf(prj, 'LblPrj') ||
+    valueOf(prj, 'Name') ||
+    valueOf(lv, 'Bez') ||
+    null;
+  // LV-Bezeichnung (Leistung) und LV-Datum aus [LVInfo]
+  header.service_name =
+    valueOf(lvInfo, 'Bez') ||
+    valueOf(lvInfo, 'BezTx') ||
+    valueOf(lvInfo, 'LblBoQ') ||
+    valueOf(lvInfo, 'Name') ||
+    null;
+  header.tender_date = normalizeGaebDate(valueOf(lvInfo, 'Datum')) || null;
   header.phase = valueOf(vergabe, 'DP') || null;
   const cur =
     valueOf(vergabe, 'Wae') ||
@@ -832,6 +914,9 @@ function extractGaeb2000Header(content) {
     valueOf(vergabe, 'VergabeNummer') ||
     valueOf(vergabe, 'AusschreibungsNr') ||
     valueOf(vergabe, 'TenderNo') ||
+    valueOf(vergabe, 'AwardNo') ||
+    valueOf(extractGaeb2000Block(vergabe, 'VergabeInfo'), 'VergabeNr') ||
+    valueOf(extractGaeb2000Block(vergabe, 'VergabeInfo'), 'AwardNo') ||
     null;
   const ust = parseGaebNumber(valueOf(lvInfo, 'USt'));
   if (ust !== null && ust >= 0 && ust <= 100) header.tax_rate = round2(ust);

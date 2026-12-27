@@ -15,23 +15,33 @@ import {
   parseAnsatzInput,
   parsePositionOverride,
   calcKalkulation,
+  DEFAULT_BIDDER,
+  isoDateOnly,
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
 import { sendKalkulationPdf, generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
 import { sendEfb221Pdf, sendEfb223Pdf } from '../efbPdf.js';
+import { isMailConfigured, sendMail } from '../mailer.js';
+import {
+  generatePreisanfragePdfBuffer,
+  generatePreisspiegelPdfBuffer,
+  preisanfrageEmailText,
+  preisanfrageEmailSubject,
+  preisanfragePdfFilename,
+  preisspiegelPdfFilename,
+} from '../preisanfragePdf.js';
 
 const router = Router();
 // Kalkulation ist ausschließlich für Admin und Bauleiter – Mitarbeiter sehen den Bereich nicht (auch nicht über die API)
 router.use(requireAuth, requireRole('admin', 'bauleiter'));
 
 const PROJECT_COLORS = ['#2f855a', '#0e7490', '#b45309', '#7c3aed', '#be123c', '#4338ca', '#0f766e', '#a16207'];
-const COMPANY_NAME = 'abel. – Ihr Landschaftsgärtner';
 const TITLE_KINDS = ['los', 'titel', 'untertitel'];
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
 
 const KALK_SELECT = `
-  SELECT k.*, p.project_number, p.name AS project_name, p.status AS project_status
+  SELECT k.*, p.project_number, p.name AS linked_project_name, p.status AS project_status
     FROM kalkulationen k
     LEFT JOIN projects p ON p.id = k.project_id
 `;
@@ -230,7 +240,7 @@ async function fetchKalkulationDetail(id, db = pool) {
     )
   ).rows;
   const project = row.project_id
-    ? { id: row.project_id, project_number: row.project_number, name: row.project_name, status: row.project_status }
+    ? { id: row.project_id, project_number: row.project_number, name: row.linked_project_name, status: row.project_status }
     : null;
   return {
     kalkulation: {
@@ -652,7 +662,7 @@ async function resolveArbeitsbereichId(rawId) {
 
 function parseKalkBody(body, existing = null, ansatz = null) {
   const b = body || {};
-  const title = clean(b.title);
+  const title = clean(b.title !== undefined ? b.title : existing ? existing.title : '');
   if (!title) throw new HttpError(400, 'Bitte eine Bezeichnung angeben.');
   if (title.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
   const text = (key, max, label) => {
@@ -667,7 +677,28 @@ function parseKalkBody(body, existing = null, ansatz = null) {
     site_address: text('site_address', 300, 'Die Baustellenadresse'),
     description: text('description', 2000, 'Die Beschreibung'),
     note: text('note', 2000, 'Die Hinweise'),
+    project_name: text('project_name', 200, 'Die Baumaßnahme'),
+    service_name: text('service_name', 500, 'Die Leistung'),
+    bidder: text('bidder', 200, 'Der Bieter') || DEFAULT_BIDDER,
+    tender_number: text('tender_number', 100, 'Die Vergabenummer'),
+    phase: text('phase', 10, 'Die Phase'),
   };
+  const currencyRaw = b.currency !== undefined ? clean(b.currency) : existing ? existing.currency : 'EUR';
+  out.currency = (currencyRaw || 'EUR').toUpperCase().slice(0, 10);
+  let tenderDate = existing ? isoDateOnly(existing.tender_date) : null;
+  if (b.tender_date !== undefined) {
+    const raw = clean(b.tender_date);
+    if (!raw) tenderDate = null;
+    else {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) throw new HttpError(400, 'Das Datum ist ungültig.');
+      const dt = new Date(`${raw}T00:00:00Z`);
+      if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== raw) {
+        throw new HttpError(400, 'Das Datum ist ungültig.');
+      }
+      tenderDate = raw;
+    }
+  }
+  out.tender_date = tenderDate;
   const rawVat = b.vat_rate !== undefined ? b.vat_rate : existing ? existing.vat_rate : 19;
   const vat = parseNumberInput(rawVat);
   if (!Number.isFinite(vat) || vat < 0 || vat > 100) {
@@ -704,7 +735,7 @@ router.get('/', async (req, res) => {
       note: row.note,
       project_id: row.project_id,
       project_number: row.project_number,
-      project_name: row.project_name,
+      project_name: row.linked_project_name,
       project_status: row.project_status,
       auftrag_datum: row.auftrag_datum,
       created_at: row.created_at,
@@ -752,8 +783,9 @@ router.post('/', async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO kalkulationen (
          kalkulation_number, title, client_name, client_address, site_address, description, note,
+         bidder, tender_number, phase, project_name, service_name, tender_date,
          vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EUR',$9,$10::jsonb,'einheit',$11) RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,'einheit',$18) RETURNING id`,
       [
         number,
         data.title,
@@ -762,7 +794,14 @@ router.post('/', async (req, res) => {
         data.site_address,
         data.description,
         data.note,
+        data.bidder,
+        data.tender_number,
+        data.phase,
+        data.project_name,
+        data.service_name,
+        data.tender_date,
         data.vat_rate,
+        data.currency,
         ab ? ab.id : null,
         JSON.stringify(data.ansatz),
         req.user.id,
@@ -1140,7 +1179,11 @@ function parsePositionBody(body, existing = null) {
   if (position_no && position_no.length > 80) throw new HttpError(400, 'Die Position / OZ ist zu lang.');
   const short_text = b.short_text !== undefined ? clean(b.short_text) : existing ? existing.short_text : null;
   const rawDesc = b.description !== undefined ? clean(b.description) : existing ? existing.description : null;
-  const description = rawDesc || short_text;
+  // Langtext darf geleert werden, solange ein Kurztext vorhanden ist; ohne eigene Angabe bleibt er wie bisher erhalten
+  let description;
+  if (b.description !== undefined) description = rawDesc || '';
+  else if (existing) description = existing.description || '';
+  else description = short_text || '';
   if (!short_text && !description) throw new HttpError(400, 'Bitte Kurz- oder Langtext angeben.');
   if (description && description.length > 20000) throw new HttpError(400, 'Der Langtext ist zu lang.');
   if (short_text && short_text.length > 500) throw new HttpError(400, 'Der Kurztext ist zu lang.');
@@ -1610,12 +1653,21 @@ function mergeKalkHeader(existing, imported, mode) {
     if (mode === 'replace') return clean(impVal) || clean(existingVal) || null;
     return clean(existingVal) || clean(impVal) || null;
   };
+  const pickDate = (existingVal, impVal) => {
+    const e = isoDateOnly(existingVal);
+    const i = isoDateOnly(impVal);
+    if (mode === 'replace') return i || e || null;
+    return e || i || null;
+  };
   const impTitle = clean(imp.project_name);
   const title = mode === 'replace' && impTitle ? impTitle.slice(0, 200) : existing.title;
   const client_name = pick(existing.client_name, imp.client);
-  const bidder = pick(existing.bidder, imp.bidder);
+  const bidder = pick(existing.bidder, imp.bidder) || DEFAULT_BIDDER;
   const tender_number = pick(existing.tender_number, imp.tender_number);
   const phase = pick(existing.phase, imp.phase);
+  const project_name = pick(existing.project_name, imp.project_name);
+  const service_name = pick(existing.service_name, imp.service_name);
+  const tender_date = pickDate(existing.tender_date, imp.tender_date);
   const curRaw = mode === 'replace' ? clean(imp.currency) || clean(existing.currency) : clean(existing.currency) || clean(imp.currency);
   const currency = /^[A-Za-z]{3}$/.test(curRaw || '') ? curRaw.toUpperCase() : 'EUR';
   let vat_rate = Number(existing.vat_rate) || 0;
@@ -1629,6 +1681,9 @@ function mergeKalkHeader(existing, imported, mode) {
     bidder: bidder ? bidder.slice(0, 200) : null,
     tender_number: tender_number ? tender_number.slice(0, 100) : null,
     phase: phase ? String(phase).slice(0, 10) : null,
+    project_name: project_name ? project_name.slice(0, 200) : null,
+    service_name: service_name ? service_name.slice(0, 500) : null,
+    tender_date,
     currency,
     vat_rate,
   };
@@ -1704,8 +1759,8 @@ router.post('/:id/import', async (req, res) => {
     await client.query(
       `UPDATE kalkulationen
           SET title = $1, client_name = $2, bidder = $3, tender_number = $4, phase = $5, currency = $6,
-              vat_rate = $7, updated_at = now()
-        WHERE id = $8`,
+              vat_rate = $7, project_name = $8, service_name = $9, tender_date = $10, updated_at = now()
+        WHERE id = $11`,
       [
         merged.title,
         merged.client_name,
@@ -1714,6 +1769,9 @@ router.post('/:id/import', async (req, res) => {
         merged.phase,
         merged.currency,
         merged.vat_rate,
+        merged.project_name,
+        merged.service_name,
+        merged.tender_date,
         kalkulationId,
       ]
     );
@@ -1851,12 +1909,7 @@ async function prepareEfbPdf(id) {
     throw new HttpError(409, 'Bitte zuerst Positionen im Leistungsverzeichnis anlegen, bevor ein EFB ausgegeben wird.');
   }
   const calc = { ...detail.kalkulation.calc, positions: detail.kalkulation.positions };
-  let arbeitsbereichName = null;
-  if (detail.kalkulation.arbeitsbereich_id) {
-    const ab = await fetchArbeitsbereich(detail.kalkulation.arbeitsbereich_id);
-    if (ab) arbeitsbereichName = `${ab.number} · ${ab.name}`;
-  }
-  return { kalkulation: detail.kalkulation, calc, arbeitsbereichName };
+  return { kalkulation: detail.kalkulation, calc };
 }
 
 router.get('/:id/efb-221', async (req, res) => {
@@ -1977,9 +2030,9 @@ router.post('/:id/auftrag', async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())`,
       [
         projectId,
-        kalk.title,
+        kalk.project_name || kalk.title,
         kalk.client_name,
-        kalk.bidder || COMPANY_NAME,
+        kalk.bidder || DEFAULT_BIDDER,
         kalk.tender_number,
         kalk.phase,
         kalk.currency || 'EUR',
@@ -2045,6 +2098,407 @@ router.post('/:id/auftrag', async (req, res) => {
   }
 });
 
+// --- Preisanfragen & Preisspiegel (LV-Positionen an Lieferanten anfragen, Angebote vergleichen) ---
+
+function parseIsoDateField(raw, label = 'Das Datum') {
+  const value = clean(raw);
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new HttpError(400, `${label} ist ungültig.`);
+  const dt = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, `${label} ist ungültig.`);
+  }
+  return value;
+}
+
+function parseOptionalNonNegative(raw, label, { max = 100000000, digits = 4 } = {}) {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+  const n = Number(String(raw).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, `${label} ist ungültig.`);
+  const factor = 10 ** digits;
+  return Math.round(n * factor) / factor;
+}
+
+async function fetchPreisanfrageDetail(id, db = pool) {
+  const row = (
+    await db.query(
+      `SELECT p.id, p.kalkulation_id, p.title, p.subject, p.message,
+              to_char(p.due_date, 'YYYY-MM-DD') AS due_date,
+              p.created_by, p.created_at, p.updated_at,
+              k.kalkulation_number, k.title AS kalkulation_title, k.project_name, k.service_name,
+              k.tender_number, k.bidder, k.client_name
+         FROM kalkulation_preisanfragen p
+         JOIN kalkulationen k ON k.id = p.kalkulation_id
+        WHERE p.id = $1`,
+      [id]
+    )
+  ).rows[0];
+  if (!row) return null;
+  const positions = (
+    await db.query(
+      `SELECT id, source_position_id, position_no, short_text, description, quantity, unit, sort_order
+         FROM kalkulation_preisanfrage_positions WHERE preisanfrage_id = $1 ORDER BY sort_order, id`,
+      [id]
+    )
+  ).rows.map((p) => ({ ...p, quantity: Number(p.quantity) || 0 }));
+  const suppliers = (
+    await db.query(
+      `SELECT s.id, s.address_id, s.supplier_name, s.contact_name, s.email, s.status, s.sent_at, s.offered_at,
+              s.sort_order, a.street, a.zip, a.city
+         FROM kalkulation_preisanfrage_suppliers s
+         LEFT JOIN addresses a ON a.id = s.address_id
+        WHERE s.preisanfrage_id = $1 ORDER BY s.sort_order, s.id`,
+      [id]
+    )
+  ).rows;
+  const offers = (
+    await db.query(
+      `SELECT o.supplier_id, o.position_id, o.unit_price, o.offered_quantity, o.note
+         FROM kalkulation_preisanfrage_offers o
+         JOIN kalkulation_preisanfrage_suppliers s ON s.id = o.supplier_id
+        WHERE s.preisanfrage_id = $1`,
+      [id]
+    )
+  ).rows;
+  const offerMap = new Map();
+  for (const o of offers) {
+    if (!offerMap.has(o.supplier_id)) offerMap.set(o.supplier_id, {});
+    offerMap.get(o.supplier_id)[String(o.position_id)] = {
+      unit_price: o.unit_price === null || o.unit_price === undefined ? null : Number(o.unit_price),
+      offered_quantity:
+        o.offered_quantity === null || o.offered_quantity === undefined ? null : Number(o.offered_quantity),
+      note: o.note || '',
+    };
+  }
+  const suppliersWithOffers = suppliers.map((s) => ({ ...s, offers: offerMap.get(s.id) || {} }));
+  return { ...row, positions, suppliers: suppliersWithOffers };
+}
+
+async function requirePreisanfrage(id) {
+  const pfId = Number(id);
+  if (!Number.isInteger(pfId) || pfId <= 0) throw new HttpError(400, 'Preisanfrage-ID ist ungültig.');
+  const pf = await fetchPreisanfrageDetail(pfId);
+  if (!pf) throw new HttpError(404, 'Preisanfrage nicht gefunden.');
+  return pf;
+}
+
+router.get('/:id/preisanfragen', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  await requireKalkulation(kalkulationId);
+  const ids = (
+    await pool.query(
+      'SELECT id FROM kalkulation_preisanfragen WHERE kalkulation_id = $1 ORDER BY created_at DESC, id DESC',
+      [kalkulationId]
+    )
+  ).rows.map((r) => r.id);
+  const preisanfragen = [];
+  for (const pfId of ids) {
+    const detail = await fetchPreisanfrageDetail(pfId);
+    if (detail) preisanfragen.push(detail);
+  }
+  res.json({ preisanfragen, smtp_configured: isMailConfigured() });
+});
+
+router.post('/:id/preisanfragen', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  const kalkRow = await requireKalkulation(kalkulationId);
+  const b = req.body || {};
+  const positionIds = [
+    ...new Set(
+      (Array.isArray(b.position_ids) ? b.position_ids : [])
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    ),
+  ];
+  if (positionIds.length === 0) throw new HttpError(400, 'Bitte mindestens eine Position auswählen.');
+  const supplierIds = [
+    ...new Set(
+      (Array.isArray(b.supplier_ids) ? b.supplier_ids : [])
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    ),
+  ];
+  if (supplierIds.length === 0) throw new HttpError(400, 'Bitte mindestens einen Lieferanten auswählen.');
+
+  const kalkDetail = await fetchKalkulationDetail(kalkulationId);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const selectedPositions = kalkDetail.kalkulation.positions.filter((p) => positionIds.includes(p.id));
+  if (selectedPositions.length !== positionIds.length) {
+    throw new HttpError(400, 'Mindestens eine ausgewählte Position gehört nicht zu dieser Vorkalkulation.');
+  }
+  const supplierRows = (
+    await pool.query(
+      `SELECT id, name, contact_name, email FROM addresses
+        WHERE id = ANY($1::int[]) AND type = 'lieferant'`,
+      [supplierIds]
+    )
+  ).rows;
+  if (supplierRows.length !== supplierIds.length) {
+    throw new HttpError(400, 'Mindestens ein ausgewählter Lieferant wurde nicht gefunden (Art Lieferant).');
+  }
+  const supplierById = new Map(supplierRows.map((s) => [s.id, s]));
+  const orderedSuppliers = supplierIds.map((id) => supplierById.get(id));
+  for (const s of orderedSuppliers) {
+    if (!clean(s.email)) {
+      throw new HttpError(400, `Für den Lieferanten „${s.name}“ ist keine E-Mail-Adresse hinterlegt.`);
+    }
+  }
+  const title = (clean(b.title) || `Preisanfrage ${kalkRow.kalkulation_number}`).slice(0, 200);
+  const subject = clean(b.subject);
+  if (subject && subject.length > 300) throw new HttpError(400, 'Der Betreff ist zu lang.');
+  const message = clean(b.message);
+  if (message && message.length > 5000) throw new HttpError(400, 'Die Nachricht ist zu lang.');
+  const dueDate = parseIsoDateField(b.due_date, 'Die Antwortfrist');
+
+  const client = await pool.connect();
+  let pfId;
+  try {
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO kalkulation_preisanfragen (kalkulation_id, title, subject, message, due_date, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [kalkulationId, title, subject || null, message || null, dueDate, req.user.id]
+    );
+    pfId = ins.rows[0].id;
+    for (let i = 0; i < selectedPositions.length; i++) {
+      const p = selectedPositions[i];
+      await client.query(
+        `INSERT INTO kalkulation_preisanfrage_positions
+           (preisanfrage_id, source_position_id, position_no, short_text, description, quantity, unit, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          pfId,
+          p.id,
+          p.position_no || null,
+          p.short_text || null,
+          p.description || '',
+          Number(p.quantity) || 0,
+          p.unit || '',
+          i + 1,
+        ]
+      );
+    }
+    for (let i = 0; i < orderedSuppliers.length; i++) {
+      const s = orderedSuppliers[i];
+      await client.query(
+        `INSERT INTO kalkulation_preisanfrage_suppliers
+           (preisanfrage_id, address_id, supplier_name, contact_name, email, status, sort_order)
+         VALUES ($1,$2,$3,$4,$5,'offen',$6)`,
+        [pfId, s.id, s.name, s.contact_name || null, clean(s.email), i + 1]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ preisanfrage: await fetchPreisanfrageDetail(pfId) });
+});
+
+router.put('/preisanfragen/:pfId', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const b = req.body || {};
+  const sets = [];
+  const params = [];
+  const push = (sql, value) => {
+    params.push(value);
+    sets.push(`${sql} = $${params.length}`);
+  };
+  if (b.title !== undefined) {
+    const title = clean(b.title);
+    if (!title) throw new HttpError(400, 'Bitte eine Bezeichnung angeben.');
+    if (title.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
+    push('title', title);
+  }
+  if (b.subject !== undefined) {
+    const subject = clean(b.subject);
+    if (subject && subject.length > 300) throw new HttpError(400, 'Der Betreff ist zu lang.');
+    push('subject', subject || null);
+  }
+  if (b.message !== undefined) {
+    const message = clean(b.message);
+    if (message && message.length > 5000) throw new HttpError(400, 'Die Nachricht ist zu lang.');
+    push('message', message || null);
+  }
+  if (b.due_date !== undefined) push('due_date', parseIsoDateField(b.due_date, 'Die Antwortfrist'));
+
+  const positionIdSet = new Set(pf.positions.map((p) => p.id));
+  const supplierIdSet = new Set(pf.suppliers.map((s) => s.id));
+  const supplierUpdates = Array.isArray(b.suppliers) ? b.suppliers : [];
+  for (const sup of supplierUpdates) {
+    const sid = Number(sup?.id);
+    if (!supplierIdSet.has(sid)) throw new HttpError(400, 'Lieferant gehört nicht zu dieser Preisanfrage.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (sets.length) {
+      params.push(pf.id);
+      await client.query(
+        `UPDATE kalkulation_preisanfragen SET ${sets.join(', ')}, updated_at = now() WHERE id = $${params.length}`,
+        params
+      );
+    } else {
+      await client.query('UPDATE kalkulation_preisanfragen SET updated_at = now() WHERE id = $1', [pf.id]);
+    }
+    for (const sup of supplierUpdates) {
+      const sid = Number(sup.id);
+      const status = ['offen', 'angefragt', 'angebot'].includes(sup.status) ? sup.status : null;
+      if (status) {
+        await client.query(
+          `UPDATE kalkulation_preisanfrage_suppliers
+              SET status = $1,
+                  offered_at = CASE WHEN $1 = 'angebot' THEN COALESCE(offered_at, now()) ELSE offered_at END
+            WHERE id = $2`,
+          [status, sid]
+        );
+      }
+      const offers = Array.isArray(sup.offers) ? sup.offers : [];
+      for (const off of offers) {
+        const pid = Number(off?.position_id);
+        if (!positionIdSet.has(pid)) throw new HttpError(400, 'Position gehört nicht zu dieser Preisanfrage.');
+        const unit_price = parseOptionalNonNegative(off.unit_price, 'Der Angebotspreis', { digits: 4 });
+        const offered_quantity = parseOptionalNonNegative(off.offered_quantity, 'Die Angebotsmenge', {
+          max: 100000000,
+          digits: 2,
+        });
+        const note = clean(off.note);
+        if (note && note.length > 500) throw new HttpError(400, 'Die Notiz ist zu lang.');
+        await client.query(
+          `INSERT INTO kalkulation_preisanfrage_offers (supplier_id, position_id, unit_price, offered_quantity, note, updated_at)
+           VALUES ($1,$2,$3,$4,$5,now())
+           ON CONFLICT (supplier_id, position_id) DO UPDATE
+             SET unit_price = EXCLUDED.unit_price, offered_quantity = EXCLUDED.offered_quantity,
+                 note = EXCLUDED.note, updated_at = now()`,
+          [sid, pid, unit_price, offered_quantity, note || null]
+        );
+      }
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json({ preisanfrage: await fetchPreisanfrageDetail(pf.id) });
+});
+
+router.delete('/preisanfragen/:pfId', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  await pool.query('DELETE FROM kalkulation_preisanfragen WHERE id = $1', [pf.id]);
+  res.json({ ok: true });
+});
+
+router.post('/preisanfragen/:pfId/send', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const b = req.body || {};
+  const wantedIds = Array.isArray(b.supplier_ids)
+    ? b.supplier_ids.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+    : pf.suppliers.map((s) => s.id);
+  const targets = pf.suppliers.filter((s) => wantedIds.includes(s.id));
+  if (targets.length === 0) throw new HttpError(400, 'Bitte mindestens einen Lieferanten auswählen.');
+  const markOnly = Boolean(b.mark_only);
+  if (markOnly) {
+    for (const s of targets) {
+      await pool.query(
+        `UPDATE kalkulation_preisanfrage_suppliers
+            SET status = CASE WHEN status = 'angebot' THEN status ELSE 'angefragt' END,
+                sent_at = COALESCE(sent_at, now())
+          WHERE id = $1`,
+        [s.id]
+      );
+    }
+    return res.json({
+      preisanfrage: await fetchPreisanfrageDetail(pf.id),
+      results: targets.map((s) => ({ supplier_id: s.id, ok: true, mode: 'markiert' })),
+    });
+  }
+  if (!isMailConfigured()) {
+    throw new HttpError(
+      503,
+      'E-Mail-Versand ist auf dem Server nicht konfiguriert (SMTP_HOST fehlt). Bitte den Entwurf im E-Mail-Programm öffnen oder die SMTP-Zugangsdaten hinterlegen.'
+    );
+  }
+  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const kalkulation = kalkDetail.kalkulation;
+  const subject = preisanfrageEmailSubject(kalkulation, pf);
+  const results = [];
+  for (const s of targets) {
+    if (!clean(s.email)) {
+      results.push({ supplier_id: s.id, ok: false, error: 'Keine E-Mail-Adresse hinterlegt.' });
+      continue;
+    }
+    try {
+      const pdf = await generatePreisanfragePdfBuffer({ kalkulation, preisanfrage: pf, supplier: s });
+      const text = preisanfrageEmailText(kalkulation, pf, s);
+      await sendMail({
+        to: s.email,
+        subject,
+        text,
+        attachments: [
+          {
+            filename: preisanfragePdfFilename(pf, s),
+            content: pdf,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+      await pool.query(
+        `UPDATE kalkulation_preisanfrage_suppliers
+            SET status = CASE WHEN status = 'angebot' THEN status ELSE 'angefragt' END,
+                sent_at = now()
+          WHERE id = $1`,
+        [s.id]
+      );
+      results.push({ supplier_id: s.id, ok: true });
+    } catch (err) {
+      results.push({ supplier_id: s.id, ok: false, error: err?.message || 'Versand fehlgeschlagen.' });
+    }
+  }
+  const detail = await fetchPreisanfrageDetail(pf.id);
+  if (results.every((r) => !r.ok)) {
+    const firstError = results[0]?.error || 'Versand fehlgeschlagen.';
+    return res.status(502).json({ error: `E-Mail-Versand fehlgeschlagen: ${firstError}`, results, preisanfrage: detail });
+  }
+  res.json({ preisanfrage: detail, results });
+});
+
+router.get('/preisanfragen/:pfId/preisanfrage-pdf', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const supplierId = Number(req.query.supplier_id);
+  const supplier = Number.isInteger(supplierId)
+    ? pf.suppliers.find((s) => s.id === supplierId)
+    : pf.suppliers[0];
+  if (!supplier) throw new HttpError(404, 'Lieferant nicht gefunden.');
+  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const pdf = await generatePreisanfragePdfBuffer({
+    kalkulation: kalkDetail.kalkulation,
+    preisanfrage: pf,
+    supplier,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${preisanfragePdfFilename(pf, supplier)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
+});
+
+router.get('/preisanfragen/:pfId/preisspiegel-pdf', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const pdf = await generatePreisspiegelPdfBuffer({ kalkulation: kalkDetail.kalkulation, preisanfrage: pf });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${preisspiegelPdfFilename(pf)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
+});
+
 // --- Detail, Bearbeiten, Löschen ---
 
 router.get('/:id', async (req, res) => {
@@ -2073,8 +2527,10 @@ router.put('/:id', async (req, res) => {
   await pool.query(
     `UPDATE kalkulationen
         SET title = $1, client_name = $2, client_address = $3, site_address = $4, description = $5, note = $6,
-            vat_rate = $7, arbeitsbereich_id = $8, ansatz = $9::jsonb, updated_at = now()
-      WHERE id = $10`,
+            vat_rate = $7, arbeitsbereich_id = $8, ansatz = $9::jsonb,
+            bidder = $10, tender_number = $11, phase = $12, currency = $13,
+            project_name = $14, service_name = $15, tender_date = $16, updated_at = now()
+      WHERE id = $17`,
     [
       data.title,
       data.client_name,
@@ -2085,6 +2541,13 @@ router.put('/:id', async (req, res) => {
       data.vat_rate,
       arbeitsbereichId,
       JSON.stringify(data.ansatz),
+      data.bidder,
+      data.tender_number,
+      data.phase,
+      data.currency,
+      data.project_name,
+      data.service_name,
+      data.tender_date,
       id,
     ]
   );

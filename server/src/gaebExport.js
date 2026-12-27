@@ -1,6 +1,8 @@
 // GAEB-DA-XML-Export für das Leistungsverzeichnis einer Vorkalkulation
 // Formate: x84 = Angebotsabgabe (mit Preisen EP/GP), x83 = Angebotsaufforderung (ohne Preise)
 
+import { DEFAULT_BIDDER, isoDateOnly } from './kalkulationCalc.js';
+
 const stripControls = (text) =>
   Array.from(String(text ?? ''))
     .map((ch) => {
@@ -124,8 +126,11 @@ export function buildGaebXml({ kalkulation, titles, format = 'x84' }) {
     hour12: false,
   }).format(now);
   const client = String(kalkulation.client_name || '').trim();
-  const bidder = String(kalkulation.bidder || 'abel. – Ihr Landschaftsgärtner').trim();
+  const bidder = String(kalkulation.bidder || DEFAULT_BIDDER).trim();
   const tender = String(kalkulation.tender_number || '').trim();
+  const projectName = String(kalkulation.project_name || '').trim();
+  const serviceName = String(kalkulation.service_name || '').trim();
+  const tenderDate = isoDateOnly(kalkulation.tender_date);
   const currency = String(kalkulation.currency || 'EUR').trim() || 'EUR';
   const vat = Number(kalkulation.vat_rate) || 0;
 
@@ -141,18 +146,21 @@ export function buildGaebXml({ kalkulation, titles, format = 'x84' }) {
   lines.push(`    <DPType>${dp}</DPType>`);
   lines.push('  </GAEBInfo>');
   lines.push('  <PrjInfo>');
-  lines.push(`    <NamePrj>${esc(kalkulation.title || '')}</NamePrj>`);
+  lines.push(`    <NamePrj>${esc(kalkulation.title || projectName || '')}</NamePrj>`);
+  if (projectName) lines.push(`    <LblPrj>${esc(projectName)}</LblPrj>`);
   lines.push('  </PrjInfo>');
   lines.push('  <Award>');
   lines.push('    <AwardInfo>');
   lines.push(`      <DP>${dp}</DP>`);
   if (tender) lines.push(`      <TenderNo>${esc(tender)}</TenderNo>`);
+  if (tenderDate) lines.push(`      <BidDate>${tenderDate}</BidDate>`);
   lines.push(`      <Cur>${esc(currency)}</Cur>`);
   lines.push('    </AwardInfo>');
   lines.push('    <OWN>');
   lines.push('      <Address>');
   lines.push(`        <Name1>${esc(client || '–')}</Name1>`);
   lines.push('      </Address>');
+  if (tender) lines.push(`      <AwardNo>${esc(tender)}</AwardNo>`);
   lines.push('    </OWN>');
   lines.push('    <CTR>');
   lines.push('      <Address>');
@@ -161,7 +169,8 @@ export function buildGaebXml({ kalkulation, titles, format = 'x84' }) {
   lines.push('    </CTR>');
   lines.push('    <BoQ>');
   lines.push('      <BoQInfo>');
-  lines.push('        <LblBoQ>Leistungsverzeichnis</LblBoQ>');
+  lines.push(`        <LblBoQ>${esc(serviceName || 'Leistungsverzeichnis')}</LblBoQ>`);
+  if (tenderDate) lines.push(`        <Date>${tenderDate}</Date>`);
   lines.push(`        <Totals><VAT>${fmtGaebNumber(vat, 2)}</VAT></Totals>`);
   lines.push('      </BoQInfo>');
   lines.push('      <BoQBody>');

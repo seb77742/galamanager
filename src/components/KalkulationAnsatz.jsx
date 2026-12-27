@@ -434,11 +434,11 @@ export function KalkulationsAnsatzPanel({ kalk, arbeitsbereiche, onSaved }) {
           aria-expanded={open}
           title={open ? 'Kalkulationsansatz einklappen' : 'Kalkulationsansatz ausklappen'}
         >
-          <span className="kalk-ansatz-chevron" aria-hidden="true">
-            <ChevronDown size={18} />
-          </span>
           <span className="kalk-ansatz-heading">
             <h3>Kalkulationsansatz</h3>
+          </span>
+          <span className="kalk-ansatz-chevron" aria-hidden="true">
+            <ChevronDown size={16} />
           </span>
         </button>
         <div className="card-head-actions kalk-ansatz-summary">

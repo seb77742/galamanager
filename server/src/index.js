@@ -78,7 +78,7 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Die Datei ist zu groß (max. 15 MB).' });
   }
-  if (err.status && err.status < 500) {
+  if (err.status && err.status < 600) {
     return res.status(err.status).json({ error: err.message });
   }
   if (err.code === '23505') {

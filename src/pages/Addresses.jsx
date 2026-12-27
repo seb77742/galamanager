@@ -8,7 +8,10 @@ import {
   RefreshCw,
   FilterX,
   Phone,
+  Smartphone,
+  Printer,
   Mail,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -44,7 +47,12 @@ function AddressFormModal({ address, onClose, onSaved }) {
     zip: address?.zip || '',
     city: address?.city || '',
     phone: address?.phone || '',
+    phone2: address?.phone2 || '',
+    mobile: address?.mobile || '',
+    fax: address?.fax || '',
     email: address?.email || '',
+    email2: address?.email2 || '',
+    website: address?.website || '',
     note: address?.note || '',
   }));
   const [error, setError] = useState('');
@@ -58,6 +66,9 @@ function AddressFormModal({ address, onClose, onSaved }) {
     if (!form.name.trim()) return setError('Bitte einen Namen bzw. eine Firma angeben.');
     if (form.email.trim() && !EMAIL_RE.test(form.email.trim())) {
       return setError('Bitte eine gültige E-Mail-Adresse angeben.');
+    }
+    if (form.email2.trim() && !EMAIL_RE.test(form.email2.trim())) {
+      return setError('Bitte eine gültige zweite E-Mail-Adresse angeben.');
     }
     setBusy(true);
     try {
@@ -83,7 +94,7 @@ function AddressFormModal({ address, onClose, onSaved }) {
       title={isEdit ? 'Adresse bearbeiten' : 'Adresse erfassen'}
       subtitle={isEdit ? (address.type === 'lieferant' ? 'Lieferant' : 'Kunde') : 'Kunden und Lieferanten verwalten'}
       onClose={busy ? undefined : onClose}
-      size="md"
+      size="lg"
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
@@ -119,11 +130,29 @@ function AddressFormModal({ address, onClose, onSaved }) {
           <Field label="Ort" hint="optional">
             <input value={form.city} onChange={set('city')} placeholder="z. B. Hameln" />
           </Field>
-          <Field label="Telefon" hint="optional">
+        </div>
+        <div className="form-section-title">Telefon &amp; Internet</div>
+        <div className="form-grid form-grid-2">
+          <Field label="Telefon (geschäftlich)" hint="optional">
             <input value={form.phone} onChange={set('phone')} placeholder="z. B. 05151 7788-0" />
           </Field>
-          <Field label="E-Mail" hint="optional">
+          <Field label="Telefon 2 (geschäftlich)" hint="optional">
+            <input value={form.phone2} onChange={set('phone2')} placeholder="z. B. 05151 7788-12" />
+          </Field>
+          <Field label="Mobiltelefon" hint="optional">
+            <input value={form.mobile} onChange={set('mobile')} placeholder="z. B. 0171 2345678" inputMode="tel" />
+          </Field>
+          <Field label="Fax (geschäftlich)" hint="optional">
+            <input value={form.fax} onChange={set('fax')} placeholder="z. B. 05151 7788-99" />
+          </Field>
+          <Field label="E-Mail 1" hint="optional">
             <input type="email" value={form.email} onChange={set('email')} placeholder="z. B. info@betrieb.de" />
+          </Field>
+          <Field label="E-Mail 2" hint="optional">
+            <input type="email" value={form.email2} onChange={set('email2')} placeholder="z. B. buchhaltung@betrieb.de" />
+          </Field>
+          <Field label="Webseite / Homepage" hint="optional" className="span-2">
+            <input value={form.website} onChange={set('website')} placeholder="z. B. www.betrieb.de" />
           </Field>
         </div>
         <Field label="Notiz" hint="optional">
@@ -199,7 +228,12 @@ export default function Addresses() {
         a.zip,
         a.city,
         a.phone,
+        a.phone2,
+        a.mobile,
+        a.fax,
         a.email,
+        a.email2,
+        a.website,
         a.note,
         TYPE_MAP[a.type]?.label,
       ].some((v) => (v || '').toLowerCase().includes(q));
@@ -336,16 +370,41 @@ export default function Addresses() {
                       )}
                     </td>
                     <td>
-                      {a.phone || a.email ? (
+                      {a.phone || a.phone2 || a.mobile || a.fax || a.email || a.email2 || a.website ? (
                         <>
                           {a.phone && (
                             <span className="cell-contact-line">
                               <Phone size={13} /> {a.phone}
                             </span>
                           )}
-                          {a.email && (
+                          {a.phone2 && (
                             <span className="cell-contact-line cell-sub">
+                              <Phone size={13} /> {a.phone2}
+                            </span>
+                          )}
+                          {a.mobile && (
+                            <span className="cell-contact-line">
+                              <Smartphone size={13} /> {a.mobile}
+                            </span>
+                          )}
+                          {a.fax && (
+                            <span className="cell-contact-line cell-sub">
+                              <Printer size={13} /> {a.fax}
+                            </span>
+                          )}
+                          {a.email && (
+                            <span className="cell-contact-line">
                               <Mail size={13} /> {a.email}
+                            </span>
+                          )}
+                          {a.email2 && (
+                            <span className="cell-contact-line cell-sub">
+                              <Mail size={13} /> {a.email2}
+                            </span>
+                          )}
+                          {a.website && (
+                            <span className="cell-contact-line cell-sub">
+                              <Globe size={13} /> {a.website}
                             </span>
                           )}
                         </>

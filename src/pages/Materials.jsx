@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { fmtNum, fmtTimestampDate } from '../lib/format.js';
+import { fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const UNITS = ['Stück', 'm²', 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Pauschale'];
@@ -60,6 +60,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
     quantity: material ? String(material.quantity) : '',
     unit: material?.unit || 'Stück',
     origin: material?.origin || 'vom_lager',
+    price: material?.price !== null && material?.price !== undefined ? String(material.price) : '',
     note: material?.note || '',
   }));
   const [noteFile, setNoteFile] = useState(null);
@@ -95,6 +96,13 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
     const qty = Number(form.quantity);
     if (!Number.isFinite(qty) || qty <= 0) return setError('Bitte eine Menge größer als 0 angeben.');
     if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
+    let price = null;
+    if (String(form.price).trim() !== '') {
+      price = Number(String(form.price).trim().replace(',', '.'));
+      if (!Number.isFinite(price) || price < 0) {
+        return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
+      }
+    }
     setBusy(true);
     try {
       const body = {
@@ -103,6 +111,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
         quantity: qty,
         unit: form.unit.trim(),
         origin: form.origin,
+        price,
         note: form.note,
       };
       if (noteFile) {
@@ -169,6 +178,19 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
               </datalist>
             </Field>
           </div>
+          <Field
+            label="Preis (netto je Einheit)"
+            hint="optional – nur für Admin/Bauleiter sichtbar; Material mit Preis wird in den Kalkulations-Stammdaten angeboten"
+          >
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.price}
+              onChange={set('price')}
+              placeholder="z. B. 12,50 € / m²"
+            />
+          </Field>
           <Field
             label="Art"
             required
@@ -262,6 +284,7 @@ function StockItemFormModal({ item, onClose, onSaved }) {
     name: item?.name || '',
     stock: item ? String(item.stock) : '',
     unit: item?.unit || 'Stück',
+    price: item?.price !== null && item?.price !== undefined ? String(item.price) : '',
     note: item?.note || '',
   }));
   const [error, setError] = useState('');
@@ -276,9 +299,16 @@ function StockItemFormModal({ item, onClose, onSaved }) {
     const stock = form.stock === '' ? 0 : Number(form.stock);
     if (!Number.isFinite(stock) || stock < 0) return setError('Bitte einen Bestand von 0 oder größer angeben.');
     if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
+    let price = null;
+    if (String(form.price).trim() !== '') {
+      price = Number(String(form.price).trim().replace(',', '.'));
+      if (!Number.isFinite(price) || price < 0) {
+        return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
+      }
+    }
     setBusy(true);
     try {
-      const body = { name: form.name, stock, unit: form.unit.trim(), note: form.note };
+      const body = { name: form.name, stock, unit: form.unit.trim(), price, note: form.note };
       if (isEdit) {
         await api(`/stock-items/${item.id}`, { method: 'PUT', body });
         toast('Lagermaterial wurde aktualisiert.');
@@ -319,6 +349,19 @@ function StockItemFormModal({ item, onClose, onSaved }) {
             </datalist>
           </Field>
         </div>
+        <Field
+          label="Preis (netto je Einheit)"
+          hint="optional – nur für Admin/Bauleiter sichtbar; Lagermaterial mit Preis wird in den Kalkulations-Stammdaten angeboten"
+        >
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.price}
+            onChange={set('price')}
+            placeholder="z. B. 12,50 € / m²"
+          />
+        </Field>
         <Field label="Notiz">
           <input value={form.note} onChange={set('note')} placeholder="optional, z. B. Farbe, Lagerort" />
         </Field>
@@ -564,6 +607,7 @@ export default function Materials() {
                   <th>Projekt</th>
                   <th>Art</th>
                   <th className="num">Menge</th>
+                  {canPlan && <th className="num">Preis / Einheit</th>}
                   <th>Verbucht am</th>
                   <th>Notiz</th>
                   <th>Lieferschein</th>
@@ -589,6 +633,15 @@ export default function Materials() {
                     <td className="num nowrap">
                       <strong>{fmtNum(m.quantity, 2)}</strong> {m.unit}
                     </td>
+                    {canPlan && (
+                      <td className="num nowrap">
+                        {m.price !== null && m.price !== undefined ? (
+                          <strong>{fmtEuroUnit(m.price)}</strong>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    )}
                     <td className="nowrap">{fmtTimestampDate(m.created_at)}</td>
                     <td>{m.note ? m.note : <span className="muted">–</span>}</td>
                     <td className="nowrap">
@@ -700,6 +753,7 @@ export default function Materials() {
                   <th>Material</th>
                   <th className="num">Bestand</th>
                   <th>Einheit</th>
+                  {canPlan && <th className="num">Preis / Einheit</th>}
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
                 </tr>
@@ -714,6 +768,15 @@ export default function Materials() {
                       <strong>{fmtNum(s.stock, 2)}</strong>
                     </td>
                     <td>{s.unit}</td>
+                    {canPlan && (
+                      <td className="num nowrap">
+                        {s.price !== null && s.price !== undefined ? (
+                          <strong>{fmtEuroUnit(s.price)}</strong>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    )}
                     <td>{s.note ? s.note : <span className="muted">–</span>}</td>
                     {canPlan && (
                       <td className="actions-col">

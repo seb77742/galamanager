@@ -151,6 +151,10 @@ CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'vom_lager';
 -- Nachrüstung: Rapportleistung (erscheint im Rapport-PDF)
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS rapport BOOLEAN NOT NULL DEFAULT FALSE;
+-- Nachrüstung: Preis je Einheit (netto, optional) – für Kalkulations-Stammdaten und nur für Admin/Bauleiter sichtbar
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS price NUMERIC(14,4);
+ALTER TABLE materials DROP CONSTRAINT IF EXISTS materials_price_check;
+ALTER TABLE materials ADD CONSTRAINT materials_price_check CHECK (price IS NULL OR price >= 0);
 
 -- LV-Kopfdaten (Projekt- & Vergabekopf gemäß GAEB): Bauvorhaben, Auftraggeber, Bieter, Vergabenummer, Phase, Währung, USt.
 CREATE TABLE IF NOT EXISTS lv_headers (
@@ -237,6 +241,10 @@ CREATE TABLE IF NOT EXISTS stock_items (
 );
 -- Nachrüstung: Material mit Art „zum Lager“ wird dem Lagermaterial zugerechnet (Verweis auf den Lagerartikel)
 ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_item_id INTEGER REFERENCES stock_items(id) ON DELETE SET NULL;
+-- Nachrüstung: Preis je Einheit (netto, optional) für Lagermaterial – nur für Admin/Bauleiter sichtbar
+ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS price NUMERIC(14,4);
+ALTER TABLE stock_items DROP CONSTRAINT IF EXISTS stock_items_price_check;
+ALTER TABLE stock_items ADD CONSTRAINT stock_items_price_check CHECK (price IS NULL OR price >= 0);
 
 CREATE TABLE IF NOT EXISTS delivery_note_items (
   id SERIAL PRIMARY KEY,
@@ -259,11 +267,22 @@ CREATE TABLE IF NOT EXISTS addresses (
   zip TEXT,
   city TEXT,
   phone TEXT,
+  phone2 TEXT,
+  mobile TEXT,
+  fax TEXT,
   email TEXT,
+  email2 TEXT,
+  website TEXT,
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Nachrüstung: Kommunikationsdaten wie im DATAflor-Adress-Manager (Telefon 2, Mobiltelefon, Fax, E-Mail 2, Webseite)
+ALTER TABLE addresses ADD COLUMN IF NOT EXISTS phone2 TEXT;
+ALTER TABLE addresses ADD COLUMN IF NOT EXISTS mobile TEXT;
+ALTER TABLE addresses ADD COLUMN IF NOT EXISTS fax TEXT;
+ALTER TABLE addresses ADD COLUMN IF NOT EXISTS email2 TEXT;
+ALTER TABLE addresses ADD COLUMN IF NOT EXISTS website TEXT;
 
 -- Geräte der Firma: Geräte mit Zeitwert (Stundensatz) und Kleingeräte (pauschal, ohne Zeitwert)
 CREATE TABLE IF NOT EXISTS devices (
@@ -478,6 +497,19 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS arbeitsbereich_id INTEGER REF
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS ansatz JSONB;
 -- Nachrüstung: Bestandteile beziehen sich auf EINE Einheit der LV-Position (Mengen je LE statt Gesamtmenge)
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS component_basis TEXT;
+-- Nachrüstung: Kopf-/Vergabedaten aus der GAEB-Datei des Auftraggebers (Baumaßnahme, Leistung, Datum)
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS project_name TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS service_name TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS tender_date DATE;
+-- Nachrüstung: Standard-Bieter (Sebastian Abel) für EFB/GAEB und Kopfdaten, falls noch kein Bieter hinterlegt ist
+UPDATE kalkulationen
+   SET bidder = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim'
+ WHERE bidder IS NULL OR btrim(bidder) = ''
+    OR bidder IN ('abel. – Ihr Landschaftsgärtner', 'abel. - Ihr Landschaftsgärtner');
+UPDATE lv_headers
+   SET bidder = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim'
+ WHERE bidder IS NULL OR btrim(bidder) = ''
+    OR bidder IN ('abel. – Ihr Landschaftsgärtner', 'abel. - Ihr Landschaftsgärtner');
 
 -- Leistungsverzeichnis der Vorkalkulation: Gliederungsebenen (Los / Titel / Untertitel) als Baum
 CREATE TABLE IF NOT EXISTS kalkulation_titles (
@@ -577,6 +609,59 @@ CREATE TABLE IF NOT EXISTS kalkulation_document_counters (
   last_no INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (doc_type, year)
 );
+
+-- Preisanfragen (Leistungsanfragen) je Vorkalkulation: ausgewählte LV-Positionen + Lieferanten
+CREATE TABLE IF NOT EXISTS kalkulation_preisanfragen (
+  id SERIAL PRIMARY KEY,
+  kalkulation_id INTEGER NOT NULL REFERENCES kalkulationen(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  subject TEXT,
+  message TEXT,
+  due_date DATE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_preisanfragen_kalk ON kalkulation_preisanfragen(kalkulation_id);
+-- Momentaufnahme der angefragten LV-Positionen (bleibt erhalten, auch wenn sich das LV später ändert)
+CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_positions (
+  id SERIAL PRIMARY KEY,
+  preisanfrage_id INTEGER NOT NULL REFERENCES kalkulation_preisanfragen(id) ON DELETE CASCADE,
+  source_position_id INTEGER REFERENCES kalkulation_positions(id) ON DELETE SET NULL,
+  position_no TEXT,
+  short_text TEXT,
+  description TEXT,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_pf_positions_pf ON kalkulation_preisanfrage_positions(preisanfrage_id);
+-- Lieferanten je Preisanfrage (aus Adressen, Art Lieferant) inkl. Status und Sendedatum
+CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_suppliers (
+  id SERIAL PRIMARY KEY,
+  preisanfrage_id INTEGER NOT NULL REFERENCES kalkulation_preisanfragen(id) ON DELETE CASCADE,
+  address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL,
+  supplier_name TEXT NOT NULL,
+  contact_name TEXT,
+  email TEXT,
+  status TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','angefragt','angebot')),
+  sent_at TIMESTAMPTZ,
+  offered_at TIMESTAMPTZ,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_pf_suppliers_pf ON kalkulation_preisanfrage_suppliers(preisanfrage_id);
+-- Erfasste Lieferantenpreise (Angebote) für den Preisspiegel
+CREATE TABLE IF NOT EXISTS kalkulation_preisanfrage_offers (
+  id SERIAL PRIMARY KEY,
+  supplier_id INTEGER NOT NULL REFERENCES kalkulation_preisanfrage_suppliers(id) ON DELETE CASCADE,
+  position_id INTEGER NOT NULL REFERENCES kalkulation_preisanfrage_positions(id) ON DELETE CASCADE,
+  unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
+  offered_quantity NUMERIC(12,2) CHECK (offered_quantity IS NULL OR offered_quantity >= 0),
+  note TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (supplier_id, position_id)
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_pf_offers_supplier ON kalkulation_preisanfrage_offers(supplier_id);
 `;
 
 const COLORS = {

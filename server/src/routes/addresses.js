@@ -7,7 +7,8 @@ const router = Router();
 router.use(requireAuth);
 
 const TYPES = ['kunde', 'lieferant'];
-const ADDRESS_COLUMNS = 'id, type, name, contact_name, street, zip, city, phone, email, note, created_at';
+const ADDRESS_COLUMNS =
+  'id, type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note, created_at';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function parseAddressBody(body) {
@@ -18,16 +19,31 @@ function parseAddressBody(body) {
   const zip = clean(body.zip);
   const city = clean(body.city);
   const phone = clean(body.phone);
+  const phone2 = clean(body.phone2);
+  const mobile = clean(body.mobile);
+  const fax = clean(body.fax);
   const email = clean(body.email);
+  const email2 = clean(body.email2);
+  const website = clean(body.website);
   const note = clean(body.note);
 
   if (!TYPES.includes(type)) throw new HttpError(400, 'Bitte die Art wählen (Kunde oder Lieferant).');
   if (!name) throw new HttpError(400, 'Bitte einen Namen bzw. eine Firma angeben.');
   if (name.length > 200) throw new HttpError(400, 'Der Name ist zu lang.');
   if (contact_name && contact_name.length > 200) throw new HttpError(400, 'Der Ansprechpartner ist zu lang.');
+  for (const [value, label] of [
+    [phone, 'Telefon'],
+    [phone2, 'Telefon 2'],
+    [mobile, 'Mobiltelefon'],
+    [fax, 'Fax'],
+  ]) {
+    if (value && value.length > 60) throw new HttpError(400, `${label} ist zu lang.`);
+  }
   if (email && !EMAIL_RE.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben.');
+  if (email2 && !EMAIL_RE.test(email2)) throw new HttpError(400, 'Bitte eine gültige zweite E-Mail-Adresse angeben.');
+  if (website && website.length > 300) throw new HttpError(400, 'Die Webseite ist zu lang.');
 
-  return { type, name, contact_name, street, zip, city, phone, email, note };
+  return { type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note };
 }
 
 // Adressen (Kunden und Lieferanten) – alle angemeldeten Rollen dürfen lesen
@@ -50,9 +66,25 @@ router.get('/', async (req, res) => {
 router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const data = parseAddressBody(req.body || {});
   const { rows } = await pool.query(
-    `INSERT INTO addresses (type, name, contact_name, street, zip, city, phone, email, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${ADDRESS_COLUMNS}`,
-    [data.type, data.name, data.contact_name, data.street, data.zip, data.city, data.phone, data.email, data.note, req.user.id]
+    `INSERT INTO addresses (type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING ${ADDRESS_COLUMNS}`,
+    [
+      data.type,
+      data.name,
+      data.contact_name,
+      data.street,
+      data.zip,
+      data.city,
+      data.phone,
+      data.phone2,
+      data.mobile,
+      data.fax,
+      data.email,
+      data.email2,
+      data.website,
+      data.note,
+      req.user.id,
+    ]
   );
   res.status(201).json({ address: rows[0] });
 });
@@ -64,9 +96,26 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
 
   const data = parseAddressBody(req.body || {});
   const { rows } = await pool.query(
-    `UPDATE addresses SET type=$1, name=$2, contact_name=$3, street=$4, zip=$5, city=$6, phone=$7, email=$8, note=$9
-      WHERE id=$10 RETURNING ${ADDRESS_COLUMNS}`,
-    [data.type, data.name, data.contact_name, data.street, data.zip, data.city, data.phone, data.email, data.note, id]
+    `UPDATE addresses SET type=$1, name=$2, contact_name=$3, street=$4, zip=$5, city=$6, phone=$7, phone2=$8,
+            mobile=$9, fax=$10, email=$11, email2=$12, website=$13, note=$14
+      WHERE id=$15 RETURNING ${ADDRESS_COLUMNS}`,
+    [
+      data.type,
+      data.name,
+      data.contact_name,
+      data.street,
+      data.zip,
+      data.city,
+      data.phone,
+      data.phone2,
+      data.mobile,
+      data.fax,
+      data.email,
+      data.email2,
+      data.website,
+      data.note,
+      id,
+    ]
   );
   res.json({ address: rows[0] });
 });

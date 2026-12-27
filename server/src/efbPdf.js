@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb, PDFName, PDFArray, PDFDict } from 'pdf-lib';
+import { DEFAULT_BIDDER, isoDateOnly } from './kalkulationCalc.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_221 = fs.readFileSync(path.join(__dirname, 'assets', 'efb', '221.pdf'));
@@ -23,6 +24,13 @@ function berlinDateString() {
     month: '2-digit',
     year: 'numeric',
   }).format(new Date());
+}
+
+function formatDateDe(value) {
+  const iso = isoDateOnly(value);
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
 }
 
 function categoryGroup(category) {
@@ -188,13 +196,6 @@ export function buildEfbData(kalkulation, calc) {
     netTotal: calcNet,
     vatRate: Number(kalkulation.vat_rate) || 0,
   };
-}
-
-function methodLabel(kalkulation) {
-  const a = kalkulation.ansatz || {};
-  const method = a.method === 'zuschlag2' ? 'Zuschlagskalkulation 2' : 'Zuschlagskalkulation 1';
-  const dist = a.distribution === 'gleich' ? 'gleichbelastend' : 'ungleichbelastend';
-  return `${method} / ${dist}`;
 }
 
 // --- Text-Overlay auf den amtlichen VHB-Formblättern (Stand 2023) ---
@@ -376,20 +377,20 @@ function removeFormFields(pdfDoc) {
 }
 
 function baseHeaderValues(kalkulation) {
+  const tenderDate = formatDateDe(kalkulation.tender_date);
   return {
-    bieter: kalkulation.bidder || 'abel. – Ihr Landschaftsgärtner',
+    bieter: String(kalkulation.bidder || '').trim() || DEFAULT_BIDDER,
     vergabenummer: kalkulation.tender_number || '',
-    datum: berlinDateString(),
-    baumassnahme: kalkulation.title || '',
-    leistung: kalkulation.description || kalkulation.title || 'Leistungsverzeichnis',
+    datum: tenderDate || berlinDateString(),
+    baumassnahme: kalkulation.project_name || kalkulation.title || '',
+    leistung: kalkulation.service_name || kalkulation.description || kalkulation.title || 'Leistungsverzeichnis',
   };
 }
 
 // --- EFB 221 ---
 
-async function buildEfb221Pdf({ kalkulation, calc, arbeitsbereichName = null }) {
+async function buildEfb221Pdf({ kalkulation, calc }) {
   const data = buildEfbData(kalkulation, calc);
-  const dateStr = berlinDateString();
   const pdfDoc = await PDFDocument.load(TEMPLATE_221);
   removeFormFields(pdfDoc);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -448,22 +449,7 @@ async function buildEfb221Pdf({ kalkulation, calc, arbeitsbereichName = null }) 
   }
   drawCellNumber(page2, font, fmtNum(data.netTotal), 468.3, 559.7, 459.1, 489.5, { size: 10 });
 
-  // Erläuterungen des Bieters (Zeilen im vorgedruckten Kasten, y=423.1 bis 85.1, Zeilenabstand 26)
-  const notes = [
-    `Automatisch erstellt aus der Vorkalkulation ${kalkulation.kalkulation_number} „${kalkulation.title}“ am ${dateStr}; Verfahren: ${methodLabel(
-      kalkulation
-    )}${arbeitsbereichName ? ` · Arbeitsbereich ${arbeitsbereichName}` : ' · Standardansatz'}.`,
-    'Zuordnung der Teilleistungen: Stoffkosten = Material + Pflanze; Sonstige Kosten = Sonstiges + Entsorgung; Nachunternehmerleistungen = Fremdleistung.',
-    'Mittellohn ML = gewichteter durchschnittlicher Lohnansatz der Lohnbestandteile; Lohnzusatzkosten und Lohnnebenkosten werden nicht separat ausgewiesen (0 %).',
-    'Wagnis und Gewinn gemäß Kalkulationsansatz zusammengefasst in Zeile 2.3.1 (2.3.2 und 2.3.3 = 0 %). Alle Beträge netto ohne Umsatzsteuer.',
-  ];
-  const noteLines = [];
-  for (const note of notes) {
-    for (const line of wrapLines(note, font, 6.6, 490)) noteLines.push(line);
-  }
-  noteLines.slice(0, 13).forEach((line, i) => {
-    page2.drawText(line, { x: 66.5, y: 406.8 - i * 26, size: 6.6, font, color: BLACK });
-  });
+  // Erläuterungen des Bieters bleiben leer (Vorgabe: keine Einträge im Feld Erläuterungen)
 
   return { bytes: await pdfDoc.save(), data };
 }

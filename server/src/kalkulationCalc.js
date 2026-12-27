@@ -134,10 +134,29 @@ export function normalizeStoredAnsatz(raw) {
   return out;
 }
 
+export const DEFAULT_BIDDER = 'Sebastian Abel, In der Clamm 14, 68776 Hockenheim';
+
+// Datum (DATE) einheitlich als YYYY-MM-DD oder null zurückgeben
+export function isoDateOnly(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
+  return match ? match[1] : null;
+}
+
 export function normalizeKalkulation(row) {
   if (!row) return row;
+  const bidder = row.bidder === null || row.bidder === undefined ? '' : String(row.bidder).trim();
   return {
     ...row,
+    bidder: bidder || DEFAULT_BIDDER,
+    tender_date: isoDateOnly(row.tender_date),
     ansatz: normalizeStoredAnsatz(row.ansatz),
     vat_rate: Number(row.vat_rate) || 0,
   };

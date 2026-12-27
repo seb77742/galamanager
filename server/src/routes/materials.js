@@ -15,7 +15,7 @@ const MATERIAL_ORIGINS = ['vom_lager', 'zum_lager', 'lieferant'];
 
 const MATERIAL_SELECT = `
   SELECT m.id, m.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
-         m.name, m.quantity, m.unit, m.origin, m.rapport, m.note, m.created_at,
+         m.name, m.quantity, m.unit, m.origin, m.rapport, m.note, m.price, m.created_at,
          dn.id AS delivery_note_id, dn.filename AS delivery_note_filename, dn.created_at AS delivery_note_created_at
     FROM materials m
     JOIN projects p ON p.id = m.project_id
@@ -26,6 +26,11 @@ const MATERIAL_SELECT = `
     ) dn ON true
 `;
 
+// Mitarbeiter sehen keine Preise – das Backend liefert den Preis für sie nicht mit.
+function materialSelectFor(user) {
+  return user && user.role === 'mitarbeiter' ? MATERIAL_SELECT.replace('m.price', 'NULL::numeric AS price') : MATERIAL_SELECT;
+}
+
 function parseMaterialBody(body) {
   const project_id = Number(body.project_id);
   const name = clean(body.name);
@@ -33,6 +38,14 @@ function parseMaterialBody(body) {
   const unit = clean(body.unit);
   const origin = clean(body.origin) || 'vom_lager';
   const note = clean(body.note);
+  let price = null;
+  if (body.price !== undefined && body.price !== null && String(body.price).trim() !== '') {
+    const n = Number(String(body.price).trim().replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > 100000000) {
+      throw new HttpError(400, 'Der Preis muss 0 oder größer sein.');
+    }
+    price = Math.round(n * 10000) / 10000;
+  }
 
   if (!project_id) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
   if (!name) throw new HttpError(400, 'Bitte eine Materialbezeichnung angeben.');
@@ -44,7 +57,7 @@ function parseMaterialBody(body) {
   if (!MATERIAL_ORIGINS.includes(origin)) {
     throw new HttpError(400, 'Bitte die Art wählen (vom Lager, zum Lager oder Lieferant).');
   }
-  return { project_id, name, quantity: round2(quantity), unit, origin, note };
+  return { project_id, name, quantity: round2(quantity), unit, origin, note, price };
 }
 
 // Optionales Lieferschein-Bild (für Art „Lieferant“) aus dem Request lesen
@@ -111,7 +124,7 @@ router.get('/', async (req, res) => {
     where.push(`m.project_id = $${params.length}`);
   }
   const { rows } = await pool.query(
-    `${MATERIAL_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.name, m.name, m.id`,
+    `${materialSelectFor(req.user)} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.name, m.name, m.id`,
     params
   );
   res.json({ materials: rows });
@@ -129,9 +142,9 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   try {
     await client.query('BEGIN');
     const ins = await client.query(
-      `INSERT INTO materials (project_id, name, quantity, unit, origin, note, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, req.user.id]
+      `INSERT INTO materials (project_id, name, quantity, unit, origin, note, price, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, data.price, req.user.id]
     );
     materialId = ins.rows[0].id;
 
@@ -157,7 +170,7 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
     client.release();
   }
 
-  const created = await pool.query(`${MATERIAL_SELECT} WHERE m.id = $1`, [materialId]);
+  const created = await pool.query(`${materialSelectFor(req.user)} WHERE m.id = $1`, [materialId]);
   res.status(201).json({ material: created.rows[0] });
 });
 
@@ -172,7 +185,7 @@ router.put('/:id/rapport', async (req, res) => {
   const rapport = raw === true || raw === 'true' || raw === 1;
   const upd = await pool.query('UPDATE materials SET rapport = $1 WHERE id = $2 RETURNING id', [rapport, id]);
   if (!upd.rows[0]) throw new HttpError(404, 'Material nicht gefunden.');
-  const { rows } = await pool.query(`${MATERIAL_SELECT} WHERE m.id = $1`, [id]);
+  const { rows } = await pool.query(`${materialSelectFor(req.user)} WHERE m.id = $1`, [id]);
   res.json({ material: rows[0] });
 });
 
@@ -214,8 +227,8 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
     }
 
     await client.query(
-      `UPDATE materials SET project_id=$1, name=$2, quantity=$3, unit=$4, origin=$5, note=$6, stock_item_id=$7 WHERE id=$8`,
-      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, stockItemId, id]
+      `UPDATE materials SET project_id=$1, name=$2, quantity=$3, unit=$4, origin=$5, note=$6, price=$7, stock_item_id=$8 WHERE id=$9`,
+      [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, data.price, stockItemId, id]
     );
 
     if (image) {
@@ -237,7 +250,7 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
     client.release();
   }
 
-  const updated = await pool.query(`${MATERIAL_SELECT} WHERE m.id = $1`, [id]);
+  const updated = await pool.query(`${materialSelectFor(req.user)} WHERE m.id = $1`, [id]);
   res.json({ material: updated.rows[0] });
 });
 

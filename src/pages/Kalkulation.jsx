@@ -294,7 +294,7 @@ function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
 
 // --- Stammdaten-Position erfassen / bearbeiten ---
 
-function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
+function StammdatenFormModal({ item, defaultCategory, materialSources = [], deviceSources = [], onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(item);
   const [form, setForm] = useState(() => ({
@@ -304,10 +304,32 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
     unit_price: item?.unit_price !== undefined && item?.unit_price !== null ? String(item.unit_price) : '',
     note: item?.note || '',
   }));
+  const [sourceKey, setSourceKey] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const sourceList =
+    form.category === 'geraet' ? deviceSources : form.category === 'material' ? materialSources : [];
+
+  function changeCategory(e) {
+    setSourceKey('');
+    setForm((f) => ({ ...f, category: e.target.value }));
+  }
+
+  function pickSource(e) {
+    const key = e.target.value;
+    setSourceKey(key);
+    const src = sourceList.find((s) => s.key === key);
+    if (!src) return;
+    setForm((f) => ({
+      ...f,
+      name: src.name,
+      unit: src.unit,
+      unit_price: String(src.price),
+      note: src.note || f.note,
+    }));
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -345,7 +367,7 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
           <Field label="Kostenart" required>
-            <select value={form.category} onChange={set('category')}>
+            <select value={form.category} onChange={changeCategory}>
               {KALK_CATEGORIES.map((c) => (
                 <option key={c.key} value={c.key}>
                   {c.label}
@@ -353,6 +375,30 @@ function StammdatenFormModal({ item, defaultCategory, onClose, onSaved }) {
               ))}
             </select>
           </Field>
+          {(form.category === 'material' || form.category === 'geraet') && (
+            <Field
+              label={form.category === 'geraet' ? 'Aus Geräte übernehmen' : 'Aus Material übernehmen'}
+              hint="Nur Einträge mit hinterlegtem Preis aus den Hauptbereichen Material und Geräte"
+            >
+              {sourceList.length > 0 ? (
+                <select value={sourceKey} onChange={pickSource} aria-label="Vorlage aus Hauptbereich übernehmen">
+                  <option value="">– manuell eingeben / Eintrag wählen –</option>
+                  {sourceList.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.source ? `${s.source}: ` : ''}
+                      {s.name} · {s.unit} · {fmtEuroUnit(s.price)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="form-static">
+                  {form.category === 'geraet'
+                    ? 'Keine Geräte mit Preis hinterlegt (Hauptbereich Geräte).'
+                    : 'Keine Materialien mit Preis hinterlegt (Hauptbereich Material).'}
+                </div>
+              )}
+            </Field>
+          )}
           <Field label="Bezeichnung" required>
             <input
               value={form.name}
@@ -410,6 +456,9 @@ export default function Kalkulation() {
   const [stammdaten, setStammdaten] = useState([]);
   const [stammPositionen, setStammPositionen] = useState([]);
   const [arbeitsbereiche, setArbeitsbereiche] = useState([]);
+  const [materialQuellen, setMaterialQuellen] = useState([]);
+  const [stockQuellen, setStockQuellen] = useState([]);
+  const [deviceQuellen, setDeviceQuellen] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -437,13 +486,19 @@ export default function Kalkulation() {
       api('/kalkulation/stammdaten'),
       api('/kalkulation/arbeitsbereiche'),
       api('/kalkulation/stammdaten-positionen'),
+      api('/materials'),
+      api('/stock-items'),
+      api('/devices'),
     ])
-      .then(([k, s, a, sp]) => {
+      .then(([k, s, a, sp, m, st, d]) => {
         if (!alive) return;
         setKalkulationen(k.kalkulationen || []);
         setStammdaten(s.items || []);
         setArbeitsbereiche(a.items || []);
         setStammPositionen(sp.items || []);
+        setMaterialQuellen(m.materials || []);
+        setStockQuellen(st.items || []);
+        setDeviceQuellen(d.devices || []);
         setError('');
       })
       .catch((err) => {
@@ -488,6 +543,55 @@ export default function Kalkulation() {
   }, [stammdaten, stammSearch, categoryFilter]);
 
   const hasStammFilter = Boolean(stammSearch.trim() || categoryFilter);
+
+  // Quellen für die Stammdaten-Übernahme: nur Materialien/Geräte mit hinterlegtem Preis
+  const materialSourceItems = useMemo(() => {
+    const out = [];
+    for (const s of stockQuellen) {
+      if (s.price === null || s.price === undefined || s.price === '') continue;
+      out.push({
+        key: `stock-${s.id}`,
+        source: 'Lagermaterial',
+        name: s.name,
+        unit: s.unit,
+        price: Number(s.price),
+        note: s.note || '',
+      });
+    }
+    for (const m of materialQuellen) {
+      if (m.price === null || m.price === undefined || m.price === '') continue;
+      out.push({
+        key: `material-${m.id}`,
+        source: 'Material',
+        name: m.name,
+        unit: m.unit,
+        price: Number(m.price),
+        note: [m.project_name, m.note].filter(Boolean).join(' · '),
+      });
+    }
+    const seen = new Set();
+    return out.filter((x) => {
+      const k = `${x.name.trim().toLowerCase()}|${String(x.unit).trim().toLowerCase()}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [stockQuellen, materialQuellen]);
+
+  const deviceSourceItems = useMemo(
+    () =>
+      deviceQuellen
+        .filter((d) => d.hourly_rate !== null && d.hourly_rate !== undefined && d.hourly_rate !== '')
+        .map((d) => ({
+          key: `device-${d.id}`,
+          source: 'Geräte',
+          name: d.name,
+          unit: 'h',
+          price: Number(d.hourly_rate),
+          note: d.note || '',
+        })),
+    [deviceQuellen]
+  );
 
   function resetStammFilters() {
     setStammSearch('');
@@ -1164,6 +1268,8 @@ export default function Kalkulation() {
         <StammdatenFormModal
           item={stammModal.item}
           defaultCategory={stammModal.category}
+          materialSources={materialSourceItems}
+          deviceSources={deviceSourceItems}
           onClose={() => setStammModal(null)}
           onSaved={reload}
         />

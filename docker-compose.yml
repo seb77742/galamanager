@@ -21,6 +21,13 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       # false = Login über HTTP erlauben (Standard hier). Bei HTTPS-Reverse-Proxy auf true setzen.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Optional: SMTP für den E-Mail-Versand von Preisanfragen (ohne SMTP_HOST nur mailto-Entwurf)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

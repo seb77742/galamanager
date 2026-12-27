@@ -61,7 +61,7 @@ function DeviceFormModal({ device, onClose, onSaved }) {
   return (
     <Modal
       title={isEdit ? 'Gerät bearbeiten' : 'Gerät erfassen'}
-      subtitle="Geräteliste des Betriebs – Geräte mit Zeitwert, Kleingeräte pauschal"
+      subtitle="Geräteliste des Betriebs – Geräte mit Preis/Zeitwert (€/h), Kleingeräte pauschal"
       onClose={busy ? undefined : onClose}
       size="md"
     >
@@ -81,8 +81,8 @@ function DeviceFormModal({ device, onClose, onSaved }) {
             required
             hint={
               form.kind === 'kleingeraet'
-                ? 'Kleingerät: wird pauschal erfasst – ohne Zeitwert.'
-                : 'Gerät mit Zeitwert (Stundensatz / Zeitwert).'
+                ? 'Kleingerät: wird pauschal erfasst – ohne Preis/Zeitwert.'
+                : 'Gerät mit Preis/Zeitwert (Stundensatz) – wird auch für die Kalkulations-Stammdaten (Kostenart Gerät) angeboten.'
             }
           >
             <select value={form.kind} onChange={set('kind')}>
@@ -94,7 +94,7 @@ function DeviceFormModal({ device, onClose, onSaved }) {
             </select>
           </Field>
           {form.kind === 'geraet' ? (
-            <Field label="Zeitwert" hint="in € pro Stunde (optional)">
+            <Field label="Preis / Zeitwert" hint="in € pro Stunde (optional)">
               <input
                 type="number"
                 min="0"
@@ -106,8 +106,8 @@ function DeviceFormModal({ device, onClose, onSaved }) {
             </Field>
           ) : (
             <div className="field">
-              <span className="field-label">Zeitwert</span>
-              <div className="form-static">pauschal – ohne Zeitwert</div>
+              <span className="field-label">Preis / Zeitwert</span>
+              <div className="form-static">pauschal – ohne Preis/Zeitwert</div>
             </div>
           )}
         </div>
@@ -297,7 +297,7 @@ export default function Devices() {
                 <tr>
                   <th>Gerät</th>
                   <th>Art</th>
-                  {canPlan && <th className="num">Zeitwert</th>}
+                  {canPlan && <th className="num">Preis / Zeitwert</th>}
                   <th>Notiz</th>
                   {canPlan && <th className="actions-col">Aktionen</th>}
                 </tr>

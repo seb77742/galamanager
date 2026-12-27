@@ -16,6 +16,7 @@ import {
   Check,
   Calculator,
   Upload,
+  Mail,
   ListTree,
   GripVertical,
   ListOrdered,
@@ -32,6 +33,7 @@ import {
 } from '../lib/kalkulation.js';
 import { KalkulationsAnsatzPanel } from '../components/KalkulationAnsatz.jsx';
 import KalkulationPositionCalc from '../components/KalkulationPositionCalc.jsx';
+import KalkulationPreisanfrage from '../components/KalkulationPreisanfrage.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const LV_KINDS = [
@@ -49,6 +51,25 @@ const POSITION_TYPES = [
   ['zulage', 'Zulageposition', 'green'],
 ];
 const POSITION_TYPE_MAP = Object.fromEntries(POSITION_TYPES.map(([value, label, tone]) => [value, { label, tone }]));
+
+const LV_PHASES = [
+  ['80', 'DA 80 – LV-Stammdaten'],
+  ['81', 'DA 81 – Leistungsbeschreibung'],
+  ['82', 'DA 82 – Kostenanschlag'],
+  ['83', 'DA 83 – Angebotsaufforderung'],
+  ['84', 'DA 84 – Angebotsabgabe'],
+  ['85', 'DA 85 – Nebenangebot'],
+  ['86', 'DA 86 – Auftragserteilung'],
+  ['87', 'DA 87 – Auftragsbestätigung'],
+  ['88', 'DA 88 – Nachtrag'],
+  ['89', 'DA 89 – Rechnung'],
+];
+
+function phaseLabel(phase) {
+  const p = phase === null || phase === undefined ? '' : String(phase).trim();
+  if (!p) return '–';
+  return LV_PHASES.find(([value]) => value === p)?.[1] || p;
+}
 const LV_UNITS = [...new Set([...KALK_UNITS, 'm³', 'lfm', 'kg', 't', 'l', 'Sack', 'Palette', 'Stück'])];
 
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
@@ -200,6 +221,113 @@ function KalkulationHeaderModal({ kalkulation, customers, onClose, onSaved }) {
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Speichern …' : 'Änderungen speichern'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// --- Projekt- & Vergabekopf (Kopfdaten des Leistungsverzeichnisses, wie in den Projektdetails) ---
+
+function KalkLvHeaderModal({ kalkulation, onClose, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState(() => ({
+    project_name: kalkulation.project_name || '',
+    service_name: kalkulation.service_name || '',
+    tender_date: kalkulation.tender_date || '',
+    client_name: kalkulation.client_name || '',
+    bidder: kalkulation.bidder || '',
+    tender_number: kalkulation.tender_number || '',
+    phase: kalkulation.phase || '',
+    currency: kalkulation.currency || 'EUR',
+    vat_rate: kalkulation.vat_rate !== null && kalkulation.vat_rate !== undefined ? String(kalkulation.vat_rate) : '',
+  }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await api(`/kalkulation/${kalkulation.id}`, { method: 'PUT', body: form });
+      toast('Kopfdaten des Leistungsverzeichnisses wurden gespeichert.');
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Projekt- & Vergabekopf bearbeiten"
+      subtitle="Metadaten des Leistungsverzeichnisses (GAEB-Kopfdaten – werden auch für EFB 221/223 verwendet)"
+      onClose={busy ? undefined : onClose}
+      size="md"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="form-grid form-grid-2">
+          <Field label="Baumaßnahme / Bauvorhaben" className="span-2" hint="wird aus der GAEB-Datei (Projektbezeichnung) übernommen">
+            <input
+              value={form.project_name}
+              onChange={set('project_name')}
+              placeholder="z. B. Neubau Sportheim"
+              autoFocus
+            />
+          </Field>
+          <Field label="Vergabenummer" hint="aus der GAEB-Datei (Vergabenummer des Auftraggebers)">
+            <input value={form.tender_number} onChange={set('tender_number')} placeholder="z. B. 2026-014" />
+          </Field>
+          <Field label="Datum" hint="LV-Datum aus der GAEB-Datei (erscheint im EFB-Kopf)">
+            <input type="date" value={form.tender_date} onChange={set('tender_date')} />
+          </Field>
+          <Field label="Auftraggeber">
+            <input value={form.client_name} onChange={set('client_name')} placeholder="z. B. Stadtwerke Aerzen" />
+          </Field>
+          <Field label="Bieter / Auftragnehmer">
+            <input value={form.bidder} onChange={set('bidder')} placeholder="z. B. Sebastian Abel, In der Clamm 14, 68776 Hockenheim" />
+          </Field>
+          <Field label="Leistung" className="span-2" hint="Bezeichnung des Leistungsverzeichnisses aus der GAEB-Datei">
+            <input value={form.service_name} onChange={set('service_name')} placeholder="z. B. Landschaftsbauarbeiten" />
+          </Field>
+          <Field label="Phase (DA)" hint="GAEB-Datenaustauschphase">
+            <select value={form.phase} onChange={set('phase')}>
+              <option value="">– keine Angabe –</option>
+              {LV_PHASES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Währung" hint="z. B. EUR">
+            <input value={form.currency} onChange={set('currency')} placeholder="EUR" maxLength={10} />
+          </Field>
+          <Field label="USt-Satz (%)" hint="z. B. 19">
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={form.vat_rate}
+              onChange={set('vat_rate')}
+              placeholder="z. B. 19"
+            />
+          </Field>
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Speichern …' : 'Kopfdaten speichern'}
           </button>
         </div>
       </form>
@@ -772,6 +900,8 @@ function InlineCellInput({
   title,
   size,
   allowEmpty = false,
+  multiline = false,
+  rows = 2,
 }) {
   const toDisplay = (v) => (kind === 'number' ? formatInlineNumber(v) : v === null || v === undefined ? '' : String(v));
   const [draft, setDraft] = useState('');
@@ -804,54 +934,61 @@ function InlineCellInput({
       if (current !== null && Math.abs(parsed - current) < 1e-9) return;
       onCommit(parsed);
     } else {
-      const next = draft.trim();
-      const current = value === null || value === undefined ? '' : String(value);
+      const next = draft.replace(/\r\n/g, '\n').trim();
+      const current = value === null || value === undefined ? '' : String(value).trim();
       if (next === current) return;
       if (!next && !allowEmpty) return;
       onCommit(next);
     }
   }
 
+  const sharedProps = {
+    className: `kalk-inline-input ${kind === 'number' ? 'is-number' : ''} ${className}`,
+    value: shownValue,
+    placeholder,
+    disabled,
+    'aria-label': ariaLabel,
+    title,
+    onChange: (e) => setDraft(e.target.value),
+    onFocus: (e) => {
+      setFocused(true);
+      setDraft(toDisplay(value));
+      if (!multiline) e.target.select?.();
+    },
+    onBlur: () => {
+      if (skipCommitRef.current) {
+        skipCommitRef.current = false;
+        setFocused(false);
+        return;
+      }
+      const wasFocused = focused;
+      setFocused(false);
+      if (wasFocused) commit();
+    },
+    onKeyDown: (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        skipCommitRef.current = true;
+        e.currentTarget.blur();
+      } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
+    },
+  };
+
+  if (multiline) {
+    return <textarea {...sharedProps} rows={rows} />;
+  }
   return (
     <input
-      className={`kalk-inline-input ${kind === 'number' ? 'is-number' : ''} ${className}`}
+      {...sharedProps}
       type={kind === 'number' ? 'number' : 'text'}
       inputMode={kind === 'number' ? 'decimal' : undefined}
       min={min}
       step={step}
-      value={shownValue}
-      placeholder={placeholder}
       list={list}
       size={size}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      title={title}
-      onChange={(e) => setDraft(e.target.value)}
-      onFocus={(e) => {
-        setFocused(true);
-        setDraft(toDisplay(value));
-        e.target.select?.();
-      }}
-      onBlur={() => {
-        if (skipCommitRef.current) {
-          skipCommitRef.current = false;
-          setFocused(false);
-          return;
-        }
-        const wasFocused = focused;
-        setFocused(false);
-        if (wasFocused) commit();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          skipCommitRef.current = true;
-          e.currentTarget.blur();
-        }
-      }}
     />
   );
 }
@@ -1021,12 +1158,34 @@ function KalkTitleNode({
                       </td>
                       <td className="nowrap lv-pos">{it.position_no || '–'}</td>
                     <td className="lv-text-cell">
-                      {it.short_text && <span className="lv-short">{it.short_text}</span>}
-                      {it.description && (
-                        <span className={it.short_text ? 'lv-long cell-sub' : 'lv-long'} title={it.description}>
-                          {it.description}
-                        </span>
-                      )}
+                      <InlineCellInput
+                        kind="text"
+                        value={it.short_text || ''}
+                        onCommit={(short_text) =>
+                          onInlinePosition(it.id, { short_text }, 'Kurztext wurde aktualisiert.')
+                        }
+                        disabled={inlineBusy || moveBusy}
+                        className="kalk-inline-short"
+                        allowEmpty
+                        placeholder="Kurztext"
+                        ariaLabel="Kurztext"
+                        title="Kurztext direkt bearbeiten"
+                      />
+                      <InlineCellInput
+                        multiline
+                        rows={2}
+                        kind="text"
+                        value={it.description || ''}
+                        onCommit={(description) =>
+                          onInlinePosition(it.id, { description }, 'Langtext wurde aktualisiert.')
+                        }
+                        disabled={inlineBusy || moveBusy}
+                        className="kalk-inline-langtext"
+                        allowEmpty
+                        placeholder="Langtext"
+                        ariaLabel="Langtext"
+                        title="Langtext direkt bearbeiten (Strg+Enter speichert, Escape bricht ab)"
+                      />
                     </td>
                     <td className="num nowrap">
                       <InlineCellInput
@@ -1230,6 +1389,7 @@ export default function KalkulationDetail() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const [headerOpen, setHeaderOpen] = useState(false);
+  const [lvHeaderOpen, setLvHeaderOpen] = useState(false);
   const [titleModal, setTitleModal] = useState(null);
   const [positionModal, setPositionModal] = useState(null);
   const [calcPositionId, setCalcPositionId] = useState(null);
@@ -1239,6 +1399,7 @@ export default function KalkulationDetail() {
   const [deleteError, setDeleteError] = useState('');
   const [gaebImportOpen, setGaebImportOpen] = useState(false);
   const [gaebExportOpen, setGaebExportOpen] = useState(false);
+  const [preisanfrageOpen, setPreisanfrageOpen] = useState(false);
   const [deleteKalkOpen, setDeleteKalkOpen] = useState(false);
   const [deleteKalkBusy, setDeleteKalkBusy] = useState(false);
   const [deleteKalkError, setDeleteKalkError] = useState('');
@@ -1867,6 +2028,19 @@ export default function KalkulationDetail() {
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
+                  onClick={() => setPreisanfrageOpen(true)}
+                  disabled={kalk.positions.length === 0}
+                  title={
+                    kalk.positions.length === 0
+                      ? 'Zuerst Positionen im Leistungsverzeichnis anlegen oder importieren'
+                      : 'Preisanfragen an Lieferanten senden und Preisspiegel erstellen'
+                  }
+                >
+                  <Mail size={15} /> Preisanfragen
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
                   onClick={() => setGaebImportOpen(true)}
                 >
                   <Upload size={15} /> GAEB importieren
@@ -1902,6 +2076,56 @@ export default function KalkulationDetail() {
                   <Plus size={15} /> Titel hinzufügen
                 </button>
               </div>
+            </div>
+
+            <div className="lv-header-box">
+              <div className="lv-header-top">
+                <span className="lv-header-title">
+                  <Building2 size={15} /> Projekt- &amp; Vergabekopf
+                </span>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLvHeaderOpen(true)}>
+                  <Pencil size={14} /> Kopfdaten bearbeiten
+                </button>
+              </div>
+              <dl className="lv-header-grid">
+                <div>
+                  <dt>Baumaßnahme</dt>
+                  <dd>{kalk.project_name || '–'}</dd>
+                </div>
+                <div>
+                  <dt>Auftraggeber</dt>
+                  <dd>{kalk.client_name || '–'}</dd>
+                </div>
+                <div>
+                  <dt>Bieter / Auftragnehmer</dt>
+                  <dd>{kalk.bidder || '–'}</dd>
+                </div>
+                <div>
+                  <dt>Vergabenummer</dt>
+                  <dd>{kalk.tender_number || '–'}</dd>
+                </div>
+                <div>
+                  <dt>Leistung</dt>
+                  <dd>{kalk.service_name || '–'}</dd>
+                </div>
+                <div>
+                  <dt>Datum</dt>
+                  <dd>{kalk.tender_date ? fmtDate(kalk.tender_date) : '–'}</dd>
+                </div>
+                <div>
+                  <dt>Phase</dt>
+                  <dd>{phaseLabel(kalk.phase)}</dd>
+                </div>
+                <div>
+                  <dt>Währung / USt.</dt>
+                  <dd>
+                    {kalk.currency || 'EUR'}
+                    {kalk.vat_rate !== null && kalk.vat_rate !== undefined
+                      ? ` · ${fmtNum(kalk.vat_rate, 2)} % USt.`
+                      : ''}
+                  </dd>
+                </div>
+              </dl>
             </div>
 
             {kalk.titles.length === 0 ? (
@@ -2280,6 +2504,18 @@ export default function KalkulationDetail() {
 
       {gaebExportOpen && (
         <KalkGaebExportModal kalkulation={kalk} onClose={() => setGaebExportOpen(false)} />
+      )}
+
+      {preisanfrageOpen && (
+        <KalkulationPreisanfrage kalk={kalk} onClose={() => setPreisanfrageOpen(false)} />
+      )}
+
+      {lvHeaderOpen && (
+        <KalkLvHeaderModal
+          kalkulation={kalk}
+          onClose={() => setLvHeaderOpen(false)}
+          onSaved={reload}
+        />
       )}
 
       {deletingTitle && (

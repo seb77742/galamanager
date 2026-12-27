@@ -30,7 +30,6 @@ export const KALK_DOCS = [
   { key: 'kostenvoranschlag', label: 'Kostenvoranschlag', filename: 'Kostenvoranschlag' },
   { key: 'angebot', label: 'Angebot', filename: 'Angebot' },
   { key: 'auftragsbestaetigung', label: 'Auftragsbestätigung', filename: 'Auftragsbestaetigung' },
-  { key: 'rechnung', label: 'Rechnung', filename: 'Rechnung' },
 ];
 export const KALK_DOC_MAP = Object.fromEntries(KALK_DOCS.map((d) => [d.key, d]));
 

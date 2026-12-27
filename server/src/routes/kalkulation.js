@@ -1742,7 +1742,7 @@ router.get('/:id/gaeb-export', async (req, res) => {
   res.send(xml);
 });
 
-// --- Dokumente als PDF (Kostenvoranschlag, Angebot, Auftragsbestätigung, Rechnung) ---
+// --- Dokumente als PDF (Kostenvoranschlag, Angebot, Auftragsbestätigung) ---
 
 // Dokumentnummer/Datum sicherstellen – läuft innerhalb einer bestehenden Transaktion (db = Client)
 async function ensureKalkulationDocumentWithDb(db, kalkulationId, docType) {
@@ -1803,7 +1803,7 @@ router.get('/:id/pdf', async (req, res) => {
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
   const docType = clean(req.query.type);
   if (!KALK_DOC_TYPES.includes(docType)) {
-    throw new HttpError(400, 'Bitte den Dokumenttyp angeben (kostenvoranschlag, angebot, auftragsbestaetigung oder rechnung).');
+    throw new HttpError(400, 'Bitte den Dokumenttyp angeben (kostenvoranschlag, angebot oder auftragsbestaetigung).');
   }
   const detail = await fetchKalkulationDetail(id);
   if (!detail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');

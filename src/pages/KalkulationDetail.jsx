@@ -1710,7 +1710,7 @@ export default function KalkulationDetail() {
             <div className="card-head card-head-wrap">
               <div>
                 <h3>Dokumente</h3>
-                <p>Kostenvoranschlag, Angebot, Auftragsbestätigung und Rechnung als PDF-Datei ausgeben.</p>
+                <p>Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF-Datei ausgeben.</p>
               </div>
             </div>
             {positionCount === 0 && (

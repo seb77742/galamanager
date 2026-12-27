@@ -47,8 +47,6 @@ const INTRO_TEXT = {
     'wir bieten Ihnen die nachfolgend aufgeführten Leistungen zu den angegebenen Preisen an. Alle Preise verstehen sich netto zuzüglich der gesetzlichen Umsatzsteuer.',
   auftragsbestaetigung:
     'wir bestätigen Ihnen den Auftrag für die nachfolgend aufgeführten Leistungen zu den vereinbarten Preisen. Alle Preise verstehen sich netto zuzüglich der gesetzlichen Umsatzsteuer.',
-  rechnung:
-    'wir berechnen Ihnen die nachfolgend aufgeführten Leistungen. Alle Preise verstehen sich netto zuzüglich der gesetzlichen Umsatzsteuer.',
 };
 
 const CLOSING_TEXT = {
@@ -57,8 +55,6 @@ const CLOSING_TEXT = {
   angebot: 'Wir freuen uns auf Ihren Auftrag. Für Rückfragen stehen wir Ihnen gerne zur Verfügung.',
   auftragsbestaetigung:
     'Wir danken für Ihren Auftrag und freuen uns auf die gemeinsame Zusammenarbeit. Bei Rückfragen stehen wir Ihnen gerne zur Verfügung.',
-  rechnung:
-    'Bitte überweisen Sie den Gesamtbetrag innerhalb von 14 Tagen ohne Abzug unter Angabe der Rechnungsnummer.',
 };
 
 // Spalten der Positionstabelle (LV-Positionen mit Netto-Verkaufspreisen)
@@ -84,7 +80,6 @@ const DOC_FILENAMES = {
   kostenvoranschlag: 'Kostenvoranschlag',
   angebot: 'Angebot',
   auftragsbestaetigung: 'Auftragsbestaetigung',
-  rechnung: 'Rechnung',
 };
 
 export function kalkulationPdfFilename(docType, docNumber) {
@@ -93,7 +88,7 @@ export function kalkulationPdfFilename(docType, docNumber) {
   return `${base}_${safe}.pdf`;
 }
 
-// Zeichnet ein Kunden-Dokument (Kostenvoranschlag, Angebot, Auftragsbestätigung oder Rechnung) in ein PDFDocument
+// Zeichnet ein Kunden-Dokument (Kostenvoranschlag, Angebot oder Auftragsbestätigung) in ein PDFDocument
 function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType }) {
   const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
 

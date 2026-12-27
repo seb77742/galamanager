@@ -20,18 +20,16 @@ export const KALK_ANSATZ_METHODS = ['zuschlag1', 'zuschlag2'];
 export const KALK_DISTRIBUTIONS = ['gleich', 'ungleich'];
 export const KALK_BGK_KEYS = ['lohn_geraete', 'lohn_rest', ...KALK_CATEGORY_KEYS.filter((k) => k !== 'lohn')];
 
-export const KALK_DOC_TYPES = ['kostenvoranschlag', 'angebot', 'auftragsbestaetigung', 'rechnung'];
+export const KALK_DOC_TYPES = ['kostenvoranschlag', 'angebot', 'auftragsbestaetigung'];
 export const KALK_DOC_PREFIX = {
   kostenvoranschlag: 'KV',
   angebot: 'AN',
   auftragsbestaetigung: 'AB',
-  rechnung: 'RE',
 };
 export const KALK_DOC_LABELS = {
   kostenvoranschlag: 'Kostenvoranschlag',
   angebot: 'Angebot',
   auftragsbestaetigung: 'Auftragsbestätigung',
-  rechnung: 'Rechnung',
 };
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;

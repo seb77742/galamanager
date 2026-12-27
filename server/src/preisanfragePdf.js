@@ -437,6 +437,300 @@ function oNumberChanged(off, pos, oq) {
   return Boolean(off) && Math.abs(oq - original) > 0.0001;
 }
 
+function comparePositionKey(pos) {
+  const no = String(pos.position_no || '').trim().toLowerCase();
+  if (no) return `no:${no}`;
+  return `txt:${String(pos.short_text || pos.description || '').trim().toLowerCase()}`;
+}
+
+function compareOfferPrice(off) {
+  if (!off || off.unit_price === null || off.unit_price === undefined || off.unit_price === '') return null;
+  const n = Number(off.unit_price);
+  return Number.isFinite(n) ? n : null;
+}
+
+function compareOfferTotal(pos, off) {
+  const price = compareOfferPrice(off);
+  if (price === null) return null;
+  const qty =
+    off.offered_quantity !== null && off.offered_quantity !== undefined && off.offered_quantity !== ''
+      ? Number(off.offered_quantity)
+      : Number(pos.quantity) || 0;
+  return Number.isFinite(qty) ? price * qty : null;
+}
+
+function compareSupplierTotals(pf) {
+  return (pf.suppliers || [])
+    .map((s) => {
+      let sum = 0;
+      let any = false;
+      for (const pos of pf.positions || []) {
+        const off = (s.offers || {})[String(pos.id)] || (s.offers || {})[pos.id];
+        const total = compareOfferTotal(pos, off);
+        if (total === null) continue;
+        sum += total;
+        any = true;
+      }
+      return { name: s.supplier_name || 'Lieferant', total: any ? sum : null };
+    })
+    .filter((x) => x.total !== null)
+    .sort((a, b) => a.total - b.total);
+}
+
+function drawPreisspiegelVergleich(doc, { kalkulation, preisanfragen }) {
+  const LEFT = 40;
+  const PAGE_W = doc.page.width;
+  const PAGE_H = doc.page.height;
+  const RIGHT = PAGE_W - 40;
+  const PAGE_BOTTOM = PAGE_H - 46;
+  const WIDTH = RIGHT - LEFT;
+
+  const pfs = preisanfragen || [];
+  const today = todayDe();
+
+  // Gemeinsame Positionsliste (Vereinigung aller ausgewählten Preisanfragen, in LV-Reihenfolge)
+  const rows = [];
+  const rowByKey = new Map();
+  for (const pf of pfs) {
+    for (const pos of pf.positions || []) {
+      const key = comparePositionKey(pos);
+      if (!rowByKey.has(key)) {
+        const row = {
+          key,
+          position_no: pos.position_no || '',
+          short_text: pos.short_text || '',
+          description: pos.description || '',
+          quantity: Number(pos.quantity) || 0,
+          unit: pos.unit || '',
+        };
+        rowByKey.set(key, row);
+        rows.push(row);
+      }
+    }
+  }
+
+  // Angebote je Zeile/Preisanfrage: [{ supplierName, price, qty, changedQty }]
+  const rowOffers = rows.map((row) => {
+    const perPf = pfs.map((pf) => {
+      const matches = (pf.positions || []).filter((pos) => comparePositionKey(pos) === row.key);
+      const lines = [];
+      for (const pos of matches) {
+        for (const s of pf.suppliers || []) {
+          const off = (s.offers || {})[String(pos.id)] || (s.offers || {})[pos.id];
+          const price = compareOfferPrice(off);
+          if (price === null) continue;
+          const qty =
+            off.offered_quantity !== null && off.offered_quantity !== undefined && off.offered_quantity !== ''
+              ? Number(off.offered_quantity)
+              : Number(pos.quantity) || 0;
+          const origQty = Number(pos.quantity) || 0;
+          lines.push({
+            supplierName: s.supplier_name || 'Lieferant',
+            price,
+            qty,
+            changedQty: Math.abs(qty - origQty) > 0.0001,
+            total: price * (Number.isFinite(qty) ? qty : origQty),
+          });
+        }
+      }
+      lines.sort((a, b) => a.price - b.price);
+      return lines;
+    });
+    const allPrices = perPf.flat().map((l) => l.price);
+    const minPrice = allPrices.length >= 1 ? Math.min(...allPrices) : null;
+    const maxPrice = allPrices.length >= 2 ? Math.max(...allPrices) : null;
+    return { perPf, minPrice, maxPrice, maxLines: Math.max(0, ...perPf.map((l) => l.length)) };
+  });
+
+  const pfTotals = pfs.map((pf) => compareSupplierTotals(pf));
+
+  const drawPageHeader = () => {
+    doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(18).text('PREISSPIEGEL – VERGLEICH', LEFT, 34);
+    doc.fillColor(INK).font('Helvetica').fontSize(9);
+    doc.text(`Datum: ${today}`, RIGHT - 180, 38, { width: 180, align: 'right' });
+    doc.fillColor(MUTED).fontSize(8.3);
+    const project = kalkulation.project_name || kalkulation.title || '';
+    const tender = kalkulation.tender_number || '';
+    const sub = [kalkulation.kalkulation_number, project, tender, `${pfs.length} Preisanfrage(n)`]
+      .filter(Boolean)
+      .join('  ·  ');
+    doc.text(sub, LEFT, 58, { width: WIDTH });
+    doc.moveTo(LEFT, 72).lineTo(RIGHT, 72).lineWidth(1.2).strokeColor(GREEN).stroke();
+  };
+
+  // Spaltenbreiten: Pos, Bezeichnung, Menge/ME, dann je Preisanfrage eine Spalte
+  const posW = 42;
+  const qtyW = 56;
+  const minNameW = pfs.length <= 3 ? 180 : 120;
+  const supW = Math.max(58, Math.min(150, (WIDTH - posW - qtyW - minNameW) / Math.max(1, pfs.length)));
+  const nameW = Math.max(80, WIDTH - posW - qtyW - supW * pfs.length);
+  const xPos = LEFT;
+  const xName = xPos + posW;
+  const xQty = xName + nameW;
+  const xPf0 = xQty + qtyW;
+
+  let y = 82;
+  drawPageHeader();
+  y = 82;
+  const drawTableHead = () => {
+    const h = 46;
+    doc.rect(LEFT, y, WIDTH, h).fill(HEAD_BG);
+    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7);
+    doc.text('POS.', xPos + 4, y + 8, { width: posW - 6, lineBreak: false });
+    doc.text('BEZEICHNUNG', xName + 4, y + 8, { width: nameW - 8, lineBreak: false });
+    doc.text('MENGE / ME', xQty + 2, y + 8, { width: qtyW - 4, lineBreak: false });
+    pfs.forEach((pf, i) => {
+      const x = xPf0 + i * supW;
+      if (x + supW > RIGHT + 0.5) return;
+      doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.4);
+      doc.text(pf.title || `Preisanfrage ${pf.id}`, x + 3, y + 6, {
+        width: supW - 6,
+        height: 22,
+        ellipsis: true,
+      });
+      doc.fillColor(MUTED).font('Helvetica').fontSize(6.2);
+      const names = (pf.suppliers || []).map((s) => s.supplier_name).filter(Boolean).join(', ');
+      doc.text(names || '–', x + 3, y + 28, {
+        width: supW - 6,
+        height: 16,
+        ellipsis: true,
+      });
+    });
+    doc.moveTo(LEFT, y + h).lineTo(RIGHT, y + h).lineWidth(0.8).strokeColor(MUTED).stroke();
+    y += h;
+  };
+  drawTableHead();
+
+  rows.forEach((row, rowIndex) => {
+    const data = rowOffers[rowIndex];
+    const name = (row.short_text || row.description || '-').split('\n')[0];
+    const linesCount = Math.max(1, data.maxLines);
+    const rowH = Math.max(22, 9 + linesCount * 10.5);
+    if (y + rowH > PAGE_BOTTOM) {
+      doc.addPage({ layout: 'landscape', margin: 40 });
+      drawPageHeader();
+      y = 82;
+      drawTableHead();
+    }
+    if (rowIndex % 2 === 1) doc.rect(LEFT, y, WIDTH, rowH).fill(LIGHT_BG);
+    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.4).strokeColor(LINE).stroke();
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.4);
+    doc.text(row.position_no || '-', xPos + 4, y + 5, { width: posW - 6, lineBreak: false });
+    doc.font('Helvetica').fontSize(7.6);
+    doc.text(name, xName + 4, y + 5, { width: nameW - 8, height: rowH - 6, ellipsis: true });
+    doc.font('Helvetica').fontSize(7.4);
+    doc.text(`${fmtQty(row.quantity)} ${row.unit || ''}`.trim(), xQty + 2, y + 5, {
+      width: qtyW - 4,
+      align: 'right',
+      lineBreak: false,
+    });
+
+    pfs.forEach((pf, pi) => {
+      const x = xPf0 + pi * supW;
+      if (x + supW > RIGHT + 0.5) return;
+      const lines = data.perPf[pi] || [];
+      if (lines.length === 0) {
+        doc.fillColor(MUTED).font('Helvetica').fontSize(7.2).text('–', x + 3, y + 5, {
+          width: supW - 6,
+          align: 'right',
+          lineBreak: false,
+        });
+        return;
+      }
+      lines.forEach((line, li) => {
+        const ly = y + 4 + li * 10.5;
+        const isMin =
+          data.minPrice !== null && line.price === data.minPrice && data.maxPrice !== null && data.minPrice !== data.maxPrice;
+        const isMax =
+          data.maxPrice !== null && line.price === data.maxPrice && data.maxPrice !== data.minPrice;
+        // Lieferantenname klein links, Preis rechts (günstigster fett, teuerster kursiv)
+        doc.fillColor(MUTED).font('Helvetica').fontSize(5.9);
+        const label = line.supplierName.length > 22 ? `${line.supplierName.slice(0, 21)}…` : line.supplierName;
+        doc.text(label, x + 3, ly + 1, {
+          width: Math.max(10, supW - 42),
+          height: 9,
+          ellipsis: true,
+        });
+        doc.fillColor(isMin ? GREEN : isMax ? RED : INK)
+          .font(isMin ? 'Helvetica-Bold' : isMax ? 'Helvetica-Oblique' : 'Helvetica')
+          .fontSize(7.3);
+        doc.text(fmtEuro(line.price), x + supW - 44, ly, {
+          width: 41,
+          align: 'right',
+          lineBreak: false,
+        });
+      });
+    });
+    y += rowH;
+  });
+
+  // Summen je Preisanfrage (eine Zeile je Lieferant mit Angebot)
+  const totalLines = Math.max(1, ...pfTotals.map((t) => t.length));
+  const totalRowH = Math.max(28, 11 + totalLines * 10.5);
+  if (y + totalRowH > PAGE_BOTTOM) {
+    doc.addPage({ layout: 'landscape', margin: 40 });
+    drawPageHeader();
+    y = 82;
+    drawTableHead();
+  }
+  doc.rect(LEFT, y, WIDTH, totalRowH).fill(HEAD_BG);
+  doc.moveTo(LEFT, y + totalRowH).lineTo(RIGHT, y + totalRowH).lineWidth(0.8).strokeColor(MUTED).stroke();
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.6).text('SUMME (netto)', xPos + 4, y + 7, {
+    width: posW + nameW + qtyW - 8,
+  });
+  pfs.forEach((pf, pi) => {
+    const x = xPf0 + pi * supW;
+    if (x + supW > RIGHT + 0.5) return;
+    const totals = pfTotals[pi];
+    if (totals.length === 0) {
+      doc.fillColor(MUTED).font('Helvetica').fontSize(7.2).text('–', x + 3, y + 7, {
+        width: supW - 6,
+        align: 'right',
+        lineBreak: false,
+      });
+      return;
+    }
+    totals.forEach((t, li) => {
+      const ly = y + 6 + li * 10.5;
+      doc.fillColor(MUTED).font('Helvetica').fontSize(5.9);
+      const label = t.name.length > 22 ? `${t.name.slice(0, 21)}…` : t.name;
+      doc.text(label, x + 3, ly + 1, {
+        width: Math.max(10, supW - 46),
+        height: 9,
+        ellipsis: true,
+      });
+      doc.fillColor(li === 0 && totals.length > 1 ? GREEN : INK)
+        .font(li === 0 && totals.length > 1 ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(7.4);
+      doc.text(fmtEuro(t.total), x + supW - 48, ly, {
+        width: 45,
+        align: 'right',
+        lineBreak: false,
+      });
+    });
+  });
+  y += totalRowH + 10;
+
+  doc.fillColor(MUTED).font('Helvetica').fontSize(7.3);
+  doc.text(
+    'Legende: Preise der ausgewählten Preisanfragen nebeneinander; günstigster Preis je Position fett, teuerster kursiv. Alle Preise netto ohne Umsatzsteuer. Summe je Lieferant = Angebots-EP × Menge (bzw. abweichende Angebotsmenge).',
+    LEFT,
+    y,
+    { width: WIDTH }
+  );
+}
+
+export function generatePreisspiegelVergleichPdfBuffer(input) {
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 40, autoFirstPage: true });
+  drawPreisspiegelVergleich(doc, input);
+  return toBuffer(doc);
+}
+
+export function preisspiegelVergleichFilename(kalkulation) {
+  const num = String(kalkulation?.kalkulation_number || 'LV').replace(/[^A-Za-z0-9_-]/g, '_');
+  return `Preisspiegel_Vergleich_${num}.pdf`;
+}
+
 export function generatePreisspiegelPdfBuffer(input) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 40, autoFirstPage: true });
   drawPreisspiegel(doc, input);

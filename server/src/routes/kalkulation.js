@@ -26,12 +26,16 @@ import { isMailConfigured, sendMail } from '../mailer.js';
 import {
   generatePreisanfragePdfBuffer,
   generatePreisspiegelPdfBuffer,
+  generatePreisspiegelVergleichPdfBuffer,
   preisanfragePdfFilename,
   preisspiegelPdfFilename,
+  preisspiegelVergleichFilename,
 } from '../preisanfragePdf.js';
 import {
   buildPreisanfrageEml,
+  buildPreisanfrageGaebXml,
   buildPreisanfrageMailBundle,
+  preisanfrageGaebFilename,
 } from '../preisanfrageMail.js';
 
 const router = Router();
@@ -2504,6 +2508,17 @@ router.get('/preisanfragen/:pfId/preisanfrage-pdf', async (req, res) => {
   res.send(pdf);
 });
 
+router.get('/preisanfragen/:pfId/gaeb', async (req, res) => {
+  const pf = await requirePreisanfrage(req.params.pfId);
+  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const xml = buildPreisanfrageGaebXml(kalkDetail.kalkulation, pf);
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${preisanfrageGaebFilename(kalkDetail.kalkulation, pf)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(xml);
+});
+
 router.get('/preisanfragen/:pfId/eml', async (req, res) => {
   const pf = await requirePreisanfrage(req.params.pfId);
   const supplierId = Number(req.query.supplier_id);
@@ -2546,6 +2561,41 @@ router.get('/preisanfragen/:pfId/preisspiegel-pdf', async (req, res) => {
   const pdf = await generatePreisspiegelPdfBuffer({ kalkulation: kalkDetail.kalkulation, preisanfrage: pf });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${preisspiegelPdfFilename(pf)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
+});
+
+// Vergleich mehrerer Preisanfragen einer Vorkalkulation als ein Preisspiegel-PDF
+router.get('/:id/preisspiegel-pdf', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  if (!Number.isInteger(kalkulationId) || kalkulationId <= 0) {
+    throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  }
+  const kalkDetail = await fetchKalkulationDetail(kalkulationId);
+  if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const ids = [
+    ...new Set(
+      String(req.query.ids || '')
+        .split(',')
+        .map((v) => Number(String(v).trim()))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    ),
+  ];
+  if (ids.length === 0) throw new HttpError(400, 'Bitte mindestens eine Preisanfrage auswählen.');
+  const preisanfragen = [];
+  for (const pfId of ids) {
+    const pf = await fetchPreisanfrageDetail(pfId);
+    if (!pf || pf.kalkulation_id !== kalkulationId) {
+      throw new HttpError(404, 'Preisanfrage nicht gefunden.');
+    }
+    preisanfragen.push(pf);
+  }
+  const pdf = await generatePreisspiegelVergleichPdfBuffer({
+    kalkulation: kalkDetail.kalkulation,
+    preisanfragen,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${preisspiegelVergleichFilename(kalkDetail.kalkulation)}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(pdf);
 });

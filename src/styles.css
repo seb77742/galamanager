@@ -5441,7 +5441,7 @@ button.plan-item:hover {
 
 .kalk-ansatz-toggle {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   flex: 1 1 420px;
   min-width: 0;

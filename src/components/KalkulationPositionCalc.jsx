@@ -39,6 +39,15 @@ const POSITION_TYPES_MAP = {
   zulage: 'Zulageposition',
 };
 
+function positionFormFrom(p) {
+  return {
+    quantity: p?.quantity !== undefined && p?.quantity !== null ? String(p.quantity) : '0',
+    unit: p?.unit || '',
+    short_text: p?.short_text || '',
+    description: p?.description || '',
+  };
+}
+
 // LV-Position nach DATAflor kalkulieren: Teilleistungen (Bestandteile) aus Stammdaten/manuel,
 // Zuschlagskalkulation 1/2 aus dem Kalkulationsansatz (LV bzw. abweichend je Position)
 export default function KalkulationPositionCalc({
@@ -55,9 +64,13 @@ export default function KalkulationPositionCalc({
   const ansatz = normalizeAnsatz(kalkulation.ansatz);
   const override = position.ansatz_override || null;
   const method = ansatz.method;
+  const [posBusy, setPosBusy] = useState(false);
+  const [posError, setPosError] = useState('');
+  const [posForm, setPosForm] = useState(() => positionFormFrom(position));
   const [statsOpen, setStatsOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_COMPONENT_FORM);
   const [editingId, setEditingId] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [deletingComp, setDeletingComp] = useState(null);
@@ -69,12 +82,19 @@ export default function KalkulationPositionCalc({
 
   const pickedSp = stammdatenPositionen.find((s) => String(s.id) === spId) || null;
 
+  const posQtyValue = posForm.quantity.trim() === '' ? 0 : Number(String(posForm.quantity).replace(',', '.'));
+  const posDirty =
+    posQtyValue !== (Number(position.quantity) || 0) ||
+    posForm.unit.trim() !== (position.unit || '') ||
+    posForm.short_text.trim() !== (position.short_text || '') ||
+    posForm.description.trim() !== (position.description || '');
+
   // Navigation zwischen den LV-Positionen (Buttons + Pfeiltasten, außer in Eingabefeldern)
   const navPositions = positions.length > 0 ? positions : [position];
   const posIndex = navPositions.findIndex((p) => p.id === position.id);
   const hasPrev = posIndex > 0;
   const hasNext = posIndex >= 0 && posIndex < navPositions.length - 1;
-  const navBusy = busy || spBusy || deleteBusy || Boolean(deletingComp);
+  const navBusy = busy || spBusy || deleteBusy || posBusy || posDirty || Boolean(deletingComp);
 
   useEffect(() => {
     const list = positions.length > 0 ? positions : [position];
@@ -102,11 +122,55 @@ export default function KalkulationPositionCalc({
   }, [positions, position, navBusy, onSelectPosition]);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const setPos = (key) => (e) => {
+    setPosError('');
+    setPosForm((f) => ({ ...f, [key]: e.target.value }));
+  };
+
+  function resetPositionForm() {
+    setPosForm(positionFormFrom(position));
+    setPosError('');
+  }
+
+  async function submitPosition(e) {
+    e.preventDefault();
+    setPosError('');
+    const qty = posForm.quantity.trim() === '' ? 0 : Number(String(posForm.quantity).replace(',', '.'));
+    if (!Number.isFinite(qty) || qty < 0) {
+      setPosError('Bitte eine gültige Menge angeben (0 oder größer).');
+      return;
+    }
+    if (!posForm.short_text.trim() && !posForm.description.trim()) {
+      setPosError('Bitte Kurz- oder Langtext angeben.');
+      return;
+    }
+    setPosBusy(true);
+    try {
+      const res = await api(`/kalkulation/${kalkulation.id}/positions/${position.id}`, {
+        method: 'PUT',
+        body: {
+          quantity: qty,
+          unit: posForm.unit,
+          short_text: posForm.short_text,
+          description: posForm.description,
+          position_type: position.position_type || 'normal',
+        },
+      });
+      if (res?.position) setPosForm(positionFormFrom(res.position));
+      toast('Positionsdaten wurden aktualisiert.');
+      onChanged();
+    } catch (err) {
+      setPosError(err.message || 'Positionsdaten konnten nicht gespeichert werden.');
+    } finally {
+      setPosBusy(false);
+    }
+  }
 
   function resetForm() {
     setEditingId(null);
     setForm(EMPTY_COMPONENT_FORM);
     setError('');
+    setFormOpen(false);
   }
 
   function onChangeCategory(e) {
@@ -138,6 +202,7 @@ export default function KalkulationPositionCalc({
   function startEdit(comp) {
     setEditingId(comp.id);
     setError('');
+    setFormOpen(true);
     setForm({
       category: comp.category,
       stammdaten_id: comp.stammdaten_id ? String(comp.stammdaten_id) : '',
@@ -241,7 +306,7 @@ export default function KalkulationPositionCalc({
       <Modal
         title={`Position kalkulieren${position.position_no ? ` · ${position.position_no}` : ''}`}
         subtitle={position.short_text || (position.description || '').split('\n')[0] || 'LV-Position'}
-        onClose={busy || deleteBusy || spBusy ? undefined : onClose}
+        onClose={busy || deleteBusy || spBusy || posBusy ? undefined : onClose}
         size="xl"
         footer={
           <>
@@ -251,7 +316,11 @@ export default function KalkulationPositionCalc({
                 className="btn btn-sm btn-ghost"
                 onClick={() => hasPrev && onSelectPosition?.(navPositions[posIndex - 1].id)}
                 disabled={!hasPrev || navBusy}
-                title="Vorherige Position (Pfeiltaste links)"
+                title={
+                  posDirty
+                    ? 'Erst Positionsdaten speichern oder zurücksetzen'
+                    : 'Vorherige Position (Pfeiltaste links)'
+                }
                 aria-label="Vorherige Position"
               >
                 <ChevronLeft size={16} /> Vorherige
@@ -265,26 +334,30 @@ export default function KalkulationPositionCalc({
                 className="btn btn-sm btn-ghost"
                 onClick={() => hasNext && onSelectPosition?.(navPositions[posIndex + 1].id)}
                 disabled={!hasNext || navBusy}
-                title="Nächste Position (Pfeiltaste rechts)"
+                title={
+                  posDirty
+                    ? 'Erst Positionsdaten speichern oder zurücksetzen'
+                    : 'Nächste Position (Pfeiltaste rechts)'
+                }
                 aria-label="Nächste Position"
               >
                 Nächste <ChevronRight size={16} />
               </button>
             </div>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy || deleteBusy || spBusy}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onClose}
+              disabled={busy || deleteBusy || spBusy || posBusy}
+            >
               Schließen
             </button>
           </>
         }
       >
         <div className="kalk-pos-head">
-          {position.description && position.description !== position.short_text && (
-            <p className="kalk-pos-desc">{position.description}</p>
-          )}
           <div className="kalk-pos-facts">
-            <span>
-              Menge <strong>{fmtNum(position.quantity, 2)}</strong> {position.unit || ''}
-            </span>
+            <span className="kalk-pos-edit-heading">Positionsdaten anpassen</span>
             <span className="badge badge-gray">
               <span className="badge-dot" /> {POSITION_TYPES_MAP[position.position_type] || position.position_type}
             </span>
@@ -301,6 +374,70 @@ export default function KalkulationPositionCalc({
               </span>
             )}
           </div>
+          <form className="kalk-pos-edit-form" onSubmit={submitPosition}>
+            <div className="form-grid kalk-pos-edit-grid">
+              <Field label="Menge">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={posForm.quantity}
+                  onChange={setPos('quantity')}
+                  disabled={posBusy || busy}
+                />
+              </Field>
+              <Field label="Einheit">
+                <input
+                  value={posForm.unit}
+                  onChange={setPos('unit')}
+                  list="kalk-calc-pos-units"
+                  placeholder="z. B. m²"
+                  disabled={posBusy || busy}
+                />
+                <datalist id="kalk-calc-pos-units">
+                  {KALK_UNITS.map((u) => (
+                    <option key={u} value={u} />
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Kurztext" className="kalk-pos-edit-short">
+                <input
+                  value={posForm.short_text}
+                  onChange={setPos('short_text')}
+                  placeholder="Kurzbezeichnung der Leistung"
+                  disabled={posBusy || busy}
+                />
+              </Field>
+              <Field label="Langtext / Beschreibung" className="span-all">
+                <textarea
+                  rows={3}
+                  value={posForm.description}
+                  onChange={setPos('description')}
+                  placeholder="Ausführliche Leistungsbeschreibung der LV-Position"
+                  disabled={posBusy || busy}
+                />
+              </Field>
+            </div>
+            {posError && <div className="alert alert-error kalk-pos-edit-alert">{posError}</div>}
+            <div className="kalk-pos-edit-actions">
+              <span className="kalk-pos-edit-state">
+                {posDirty
+                  ? 'Ungespeicherte Änderungen – bitte speichern oder zurücksetzen, bevor du die Position wechselst.'
+                  : 'Menge, Einheit sowie Kurz- und Langtext der LV-Position bearbeiten'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={resetPositionForm}
+                disabled={!posDirty || posBusy || busy}
+              >
+                Zurücksetzen
+              </button>
+              <button type="submit" className="btn btn-sm btn-primary" disabled={!posDirty || posBusy || busy}>
+                {posBusy ? 'Speichern …' : 'Positionsdaten speichern'}
+              </button>
+            </div>
+          </form>
           <div className="kalk-pos-stats-wrap">
             <button
               type="button"
@@ -508,15 +645,39 @@ export default function KalkulationPositionCalc({
           )}
         </div>
 
-        <form className="kalk-comp-form" onSubmit={submitComponent}>
-          <h4>{editingId ? 'Bestandteil bearbeiten' : 'Bestandteil hinzufügen'}</h4>
-          <p className="field-hint">
-            Alle Angaben je <strong>1 Einheit der LV-Position</strong> (Mengen-/Zeitansatz je LE, z. B. 0,10 h/m² oder
-            1,05 m²/m² – nicht die Gesamtmenge der Position). Der Gesamtpreis der Position = LV-Menge × EP. Die Zuschläge
-            BGK/AGK/WuG kommen aus dem Kalkulationsansatz ({methodLabel}
-            {position.ansatz_override ? ', für diese Position abweichend' : ''}).
-            {form.category === 'pflanze' ? ` Pflanzen: ${plantModeLabel(ansatz.plant_mode)}.` : ''}
-          </p>
+        <form className={`kalk-comp-form ${formOpen ? 'is-open' : 'is-collapsed'}`} onSubmit={submitComponent}>
+          <button
+            type="button"
+            className="kalk-comp-form-toggle"
+            aria-expanded={formOpen}
+            aria-controls="kalk-comp-form-body"
+            onClick={() => setFormOpen((v) => !v)}
+          >
+            <span className="kalk-comp-form-toggle-label">
+              <span className="kalk-comp-form-toggle-title">
+                {editingId ? 'Bestandteil bearbeiten' : 'Bestandteil hinzufügen'}
+              </span>
+              <span className="kalk-comp-form-toggle-sub">
+                {formOpen
+                  ? 'Klicken zum Einklappen'
+                  : editingId
+                    ? 'Klicken zum Bearbeiten'
+                    : 'Klicken zum Ausfüllen – Kostenart, Bezeichnung, Menge je LE, Einheit und EKT-Preis'}
+              </span>
+            </span>
+            <span className={`kalk-comp-form-chevron ${formOpen ? '' : 'is-collapsed'}`}>
+              <ChevronDown size={16} />
+            </span>
+          </button>
+          {formOpen && (
+            <div className="kalk-comp-form-body" id="kalk-comp-form-body">
+              <p className="field-hint">
+                Alle Angaben je <strong>1 Einheit der LV-Position</strong> (Mengen-/Zeitansatz je LE, z. B. 0,10 h/m² oder
+                1,05 m²/m² – nicht die Gesamtmenge der Position). Der Gesamtpreis der Position = LV-Menge × EP. Die Zuschläge
+                BGK/AGK/WuG kommen aus dem Kalkulationsansatz ({methodLabel}
+                {position.ansatz_override ? ', für diese Position abweichend' : ''}).
+                {form.category === 'pflanze' ? ` Pflanzen: ${plantModeLabel(ansatz.plant_mode)}.` : ''}
+              </p>
           <div className="form-grid form-grid-2">
             <Field label="Kostenart (Teilleistung)" required>
               <select value={form.category} onChange={onChangeCategory} disabled={busy}>
@@ -636,6 +797,8 @@ export default function KalkulationPositionCalc({
               {busy ? 'Speichern …' : editingId ? 'Bestandteil speichern' : 'Bestandteil hinzufügen'}
             </button>
           </div>
+            </div>
+          )}
         </form>
       </Modal>
 

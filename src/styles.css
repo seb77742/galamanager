@@ -5716,3 +5716,139 @@ button.plan-item:hover {
     transition: none;
   }
 }
+
+/* Kalkulieren-Fenster: „Bestandteil hinzufügen“ kompakt einklappbar */
+
+.kalk-comp-form.is-collapsed {
+  padding: 10px 14px;
+}
+
+.kalk-comp-form-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kalk-comp-form-toggle-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kalk-comp-form-toggle-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kalk-comp-form-toggle-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.kalk-comp-form-toggle:hover .kalk-comp-form-toggle-title {
+  color: var(--brand-700);
+}
+
+.kalk-comp-form-chevron {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--muted);
+}
+
+.kalk-comp-form-chevron svg {
+  transition: transform 0.18s ease;
+}
+
+.kalk-comp-form-chevron.is-collapsed svg {
+  transform: rotate(-90deg);
+}
+
+.kalk-comp-form-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kalk-comp-form-chevron svg {
+    transition: none;
+  }
+}
+
+/* Kalkulieren-Fenster: Positionsdaten (Menge, Einheit, Kurz-/Langtext) direkt bearbeiten */
+
+.kalk-pos-edit-heading {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.kalk-pos-edit-form {
+  margin: 0 0 10px;
+}
+
+.kalk-pos-edit-grid {
+  display: grid;
+  grid-template-columns: 110px 120px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: start;
+}
+
+.kalk-pos-edit-grid .field {
+  margin-bottom: 0;
+}
+
+.kalk-pos-edit-grid .span-all {
+  grid-column: 1 / -1;
+}
+
+.kalk-pos-edit-grid textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.kalk-pos-edit-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.kalk-pos-edit-state {
+  flex: 1 1 240px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.kalk-pos-edit-alert {
+  margin: 8px 0 0;
+}
+
+@media (max-width: 700px) {
+  .kalk-pos-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kalk-pos-edit-grid .kalk-pos-edit-short {
+    grid-column: 1 / -1;
+  }
+}

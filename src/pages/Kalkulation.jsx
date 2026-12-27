@@ -13,6 +13,7 @@ import {
   Building2,
   MapPin,
   FolderOpen,
+  GripVertical,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -460,6 +461,9 @@ export default function Kalkulation() {
   const [stammSearch, setStammSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [expandedStammPos, setExpandedStammPos] = useState(null);
+  const [posDragId, setPosDragId] = useState(null);
+  const [posDropTarget, setPosDropTarget] = useState(null);
+  const [posOrderBusy, setPosOrderBusy] = useState(false);
 
   const [kalkModalOpen, setKalkModalOpen] = useState(false);
   const [stammModal, setStammModal] = useState(null);
@@ -612,6 +616,71 @@ export default function Kalkulation() {
   function resetStammFilters() {
     setStammSearch('');
     setCategoryFilter('');
+  }
+
+  // --- Stammdatenpositionen per Drag & Drop sortieren ---
+  function clearPosDrag() {
+    setPosDragId(null);
+    setPosDropTarget(null);
+  }
+
+  function handlePosDragStart(e, sp) {
+    if (posOrderBusy) {
+      e.preventDefault();
+      return;
+    }
+    setPosDragId(sp.id);
+    setPosDropTarget(null);
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(sp.id));
+    } catch {
+      // ältere Browser ohne dataTransfer
+    }
+  }
+
+  function handlePosDragOver(e, sp) {
+    if (posOrderBusy || !posDragId || posDragId === sp.id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    setPosDropTarget((t) => (t && t.id === sp.id && t.before === before ? t : { id: sp.id, before }));
+  }
+
+  async function handlePosDrop(e, sp) {
+    if (posOrderBusy || !posDragId) return;
+    e.preventDefault();
+    const dragged = stammPositionen.find((x) => x.id === posDragId);
+    const target = stammPositionen.find((x) => x.id === sp.id);
+    if (!dragged || !target || dragged.id === target.id) {
+      clearPosDrag();
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    const next = stammPositionen.filter((x) => x.id !== dragged.id);
+    let insertAt = next.findIndex((x) => x.id === target.id);
+    if (insertAt < 0) {
+      clearPosDrag();
+      return;
+    }
+    if (!before) insertAt += 1;
+    next.splice(insertAt, 0, dragged);
+    setPosOrderBusy(true);
+    try {
+      await api('/kalkulation/stammdaten-positionen/order', {
+        method: 'PUT',
+        body: { ids: next.map((x) => x.id) },
+      });
+      toast('Reihenfolge der Stammdatenpositionen wurde gespeichert.');
+      reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setPosOrderBusy(false);
+      clearPosDrag();
+    }
   }
 
   async function confirmDeleteKalk() {
@@ -958,6 +1027,7 @@ export default function Kalkulation() {
                 <table className="table table-stammdaten table-stammpositionen">
                   <thead>
                     <tr>
+                      <th className="drag-col" aria-label="Sortieren" />
                       <th aria-label="Bestandteile anzeigen" />
                       <th>Kurztext</th>
                       <th>Einheit</th>
@@ -972,9 +1042,27 @@ export default function Kalkulation() {
                   <tbody>
                     {stammPositionen.map((sp) => {
                       const open = expandedStammPos === sp.id;
+                      const posRowClass = `${posDragId === sp.id ? 'is-dragging' : ''} ${
+                        posDropTarget?.id === sp.id ? (posDropTarget.before ? 'is-drop-before' : 'is-drop-after') : ''
+                      }`.trim();
                       return (
                         <Fragment key={sp.id}>
-                          <tr>
+                          <tr
+                            className={posRowClass}
+                            onDragOver={(e) => handlePosDragOver(e, sp)}
+                            onDrop={(e) => handlePosDrop(e, sp)}
+                          >
+                            <td className="drag-col">
+                              <span
+                                className={`kalk-stamm-drag-handle ${posOrderBusy ? 'is-disabled' : ''}`}
+                                draggable={!posOrderBusy}
+                                title="Zum Sortieren ziehen"
+                                onDragStart={(e) => handlePosDragStart(e, sp)}
+                                onDragEnd={clearPosDrag}
+                              >
+                                <GripVertical size={15} />
+                              </span>
+                            </td>
                             <td className="nowrap">
                               <button
                                 type="button"
@@ -1041,7 +1129,7 @@ export default function Kalkulation() {
                           </tr>
                           {open && (
                             <tr className="kalk-stammpos-detail-row">
-                              <td colSpan={9}>
+                              <td colSpan={10}>
                                 <div className="kalk-stammpos-detail">
                                   {sp.long_text && (
                                     <p className="kalk-stammpos-longtext-full">

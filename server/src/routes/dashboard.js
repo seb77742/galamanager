@@ -6,6 +6,7 @@ const router = Router();
 router.use(requireAuth);
 
 const DAY_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const KALK_STATUSES = ['angebot_in_bearbeitung', 'angebot_abgegeben', 'auftrag_erhalten', 'auftrag_nicht_erhalten'];
 
 router.get('/', async (req, res) => {
   const now = new Date();
@@ -16,7 +17,8 @@ router.get('/', async (req, res) => {
   const monthStart = isoDate(new Date(now.getFullYear(), now.getMonth(), 1));
   const monthEnd = isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
 
-  const isApprover = req.user.role !== 'mitarbeiter';
+  const role = req.user.role;
+  const isEmployee = role === 'mitarbeiter';
   const me = req.user.id;
 
   // Wochenstunden pro Tag (gesamt für Admin/Bauleiter, eigene für Mitarbeiter)
@@ -24,11 +26,11 @@ router.get('/', async (req, res) => {
     `SELECT to_char(date, 'YYYY-MM-DD') AS date, COALESCE(SUM(hours), 0) AS hours
        FROM time_entries
       WHERE status <> 'abgelehnt' AND date BETWEEN $1 AND $2
-            ${isApprover ? '' : 'AND user_id = $3'}
+            ${isEmployee ? 'AND user_id = $3' : ''}
       GROUP BY date`,
-    isApprover ? [from, to] : [from, to, me]
+    isEmployee ? [from, to, me] : [from, to]
   );
-  const dailyMap = new Map(dailyRes.rows.map((r) => [r.date, r.hours]));
+  const dailyMap = new Map(dailyRes.rows.map((r) => [r.date, Number(r.hours) || 0]));
   const week = [];
   for (let i = 0; i < 7; i++) {
     const d = addDays(monday, i);
@@ -37,13 +39,31 @@ router.get('/', async (req, res) => {
   }
   const weekHours = week.reduce((s, d) => s + d.hours, 0);
 
-  if (isApprover) {
-    const [projectCounts, empStats, pendingStats, monthRes, projectRes, recentRes, todayPlanRes] = await Promise.all([
+  // ---------- Administrator & Bauleiter ----------
+  if (!isEmployee) {
+    const isAdmin = role === 'admin';
+    const [
+      projectCounts,
+      empStats,
+      pendingStats,
+      monthRes,
+      projectRes,
+      recentRes,
+      todayPlanRes,
+      pendingEntriesRes,
+      pipelineRes,
+      myPlanRes,
+    ] = await Promise.all([
       pool.query(
-        `SELECT COUNT(*) FILTER (WHERE status IN ('geplant','laufend','pausiert')) AS active, COUNT(*) AS total FROM projects`
+        `SELECT COUNT(*) FILTER (WHERE status IN ('geplant','laufend','pausiert'))::int AS active,
+                COUNT(*)::int AS total
+           FROM projects`
       ),
-      pool.query(`SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE active) AS active FROM users`),
-      pool.query(`SELECT COUNT(*) AS pending_count, COALESCE(SUM(hours), 0) AS pending_hours FROM time_entries WHERE status = 'eingereicht'`),
+      pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE active)::int AS active FROM users`),
+      pool.query(
+        `SELECT COUNT(*)::int AS pending_count, COALESCE(SUM(hours), 0) AS pending_hours
+           FROM time_entries WHERE status = 'eingereicht'`
+      ),
       pool.query(
         `SELECT COALESCE(SUM(hours), 0) AS hours FROM time_entries WHERE status <> 'abgelehnt' AND date BETWEEN $1 AND $2`,
         [monthStart, monthEnd]
@@ -60,18 +80,19 @@ router.get('/', async (req, res) => {
       ),
       pool.query(
         `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS date, u.name AS user_name, u.color AS user_color,
-                p.name AS project_name, p.color AS project_color, t.hours, t.status
+                p.name AS project_name, p.color AS project_color, t.hours, t.status, t.activity
            FROM time_entries t
            JOIN users u ON u.id = t.user_id
            JOIN projects p ON p.id = t.project_id
           ORDER BY t.date DESC, t.start_time DESC NULLS LAST, t.id DESC
-          LIMIT 6`
+          LIMIT 7`
       ),
       pool.query(
         `SELECT pl.id, pl.user_id, u.name AS user_name, u.color AS user_color,
                 p.name AS project_name, p.color AS project_color,
                 to_char(pl.start_time, 'HH24:MI') AS start_time,
-                to_char(pl.end_time, 'HH24:MI') AS end_time
+                to_char(pl.end_time, 'HH24:MI') AS end_time,
+                pl.note
            FROM planning pl
            JOIN users u ON u.id = pl.user_id
            JOIN projects p ON p.id = pl.project_id
@@ -79,15 +100,53 @@ router.get('/', async (req, res) => {
           ORDER BY pl.start_time NULLS LAST, u.name`,
         [today]
       ),
+      pool.query(
+        `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS date, u.name AS user_name, u.color AS user_color,
+                p.name AS project_name, p.color AS project_color, t.hours, t.activity, t.status
+           FROM time_entries t
+           JOIN users u ON u.id = t.user_id
+           JOIN projects p ON p.id = t.project_id
+          WHERE t.status = 'eingereicht'
+          ORDER BY t.date DESC, t.id DESC
+          LIMIT 6`
+      ),
+      isAdmin
+        ? pool.query(`SELECT status, COUNT(*)::int AS count FROM kalkulationen GROUP BY status`)
+        : Promise.resolve({ rows: [] }),
+      role === 'bauleiter'
+        ? pool.query(
+            `SELECT pl.id, pl.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
+                    p.status AS project_status, to_char(pl.date, 'YYYY-MM-DD') AS date,
+                    to_char(pl.start_time, 'HH24:MI') AS start_time,
+                    to_char(pl.end_time, 'HH24:MI') AS end_time,
+                    pl.note
+               FROM planning pl
+               JOIN projects p ON p.id = pl.project_id
+              WHERE pl.user_id = $1 AND pl.date BETWEEN $2 AND $3
+              ORDER BY pl.date, pl.start_time NULLS LAST`,
+            [me, from, to]
+          )
+        : Promise.resolve({ rows: [] }),
     ]);
 
     const projects = projectRes.rows.map((p) => ({
       ...p,
-      progress: p.planned_hours > 0 ? Math.min(100, Math.round((p.logged_hours / p.planned_hours) * 100)) : null,
+      logged_hours: Number(p.logged_hours) || 0,
+      progress:
+        Number(p.planned_hours) > 0 ? Math.min(100, Math.round((Number(p.logged_hours) / Number(p.planned_hours)) * 100)) : null,
     }));
 
+    const todayPlanning = todayPlanRes.rows;
+    const todayEmployees = new Set(todayPlanning.map((p) => p.user_id)).size;
+
+    const pipeline = {};
+    for (const st of KALK_STATUSES) pipeline[st] = 0;
+    for (const row of pipelineRes.rows) {
+      if (KALK_STATUSES.includes(row.status)) pipeline[row.status] = Number(row.count) || 0;
+    }
+
     return res.json({
-      role: req.user.role,
+      role,
       today,
       week_range: { from, to },
       stats: {
@@ -96,25 +155,30 @@ router.get('/', async (req, res) => {
         active_employees: empStats.rows[0].active,
         total_employees: empStats.rows[0].total,
         week_hours: weekHours,
-        month_hours: monthRes.rows[0].hours,
+        month_hours: Number(monthRes.rows[0].hours) || 0,
         pending_count: pendingStats.rows[0].pending_count,
-        pending_hours: pendingStats.rows[0].pending_hours,
+        pending_hours: Number(pendingStats.rows[0].pending_hours) || 0,
+        today_plan_count: todayPlanning.length,
+        today_planned_employees: todayEmployees,
       },
       week,
       projects,
       recent: recentRes.rows,
-      today_planning: todayPlanRes.rows,
+      today_planning: todayPlanning,
+      pending_entries: pendingEntriesRes.rows,
+      ...(isAdmin ? { pipeline } : {}),
+      ...(role === 'bauleiter' ? { my_planning: myPlanRes.rows } : {}),
     });
   }
 
-  // --- Mitarbeiter-Sicht ---
-  const [monthRes, pendingRes, planRes, recentRes] = await Promise.all([
+  // ---------- Mitarbeiter-Sicht ----------
+  const [monthRes, pendingRes, planRes, recentRes, upcomingRes] = await Promise.all([
     pool.query(
       `SELECT COALESCE(SUM(hours), 0) AS hours FROM time_entries
         WHERE user_id = $1 AND status <> 'abgelehnt' AND date BETWEEN $2 AND $3`,
       [me, monthStart, monthEnd]
     ),
-    pool.query(`SELECT COUNT(*) AS c FROM time_entries WHERE user_id = $1 AND status = 'eingereicht'`, [me]),
+    pool.query(`SELECT COUNT(*)::int AS c FROM time_entries WHERE user_id = $1 AND status = 'eingereicht'`, [me]),
     pool.query(
       `SELECT pl.id, pl.project_id, p.name AS project_name, p.project_number, p.color AS project_color, p.status AS project_status,
               to_char(pl.date, 'YYYY-MM-DD') AS date,
@@ -129,14 +193,27 @@ router.get('/', async (req, res) => {
     ),
     pool.query(
       `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS date, u.name AS user_name, u.color AS user_color,
-              p.name AS project_name, p.color AS project_color, t.hours, t.status
+              p.name AS project_name, p.color AS project_color, t.hours, t.status, t.activity
          FROM time_entries t
          JOIN users u ON u.id = t.user_id
          JOIN projects p ON p.id = t.project_id
         WHERE t.user_id = $1
         ORDER BY t.date DESC, t.start_time DESC NULLS LAST, t.id DESC
-        LIMIT 5`,
+        LIMIT 6`,
       [me]
+    ),
+    pool.query(
+      `SELECT pl.id, pl.project_id, p.name AS project_name, p.project_number, p.color AS project_color, p.status AS project_status,
+              to_char(pl.date, 'YYYY-MM-DD') AS date,
+              to_char(pl.start_time, 'HH24:MI') AS start_time,
+              to_char(pl.end_time, 'HH24:MI') AS end_time,
+              pl.note
+         FROM planning pl
+         JOIN projects p ON p.id = pl.project_id
+        WHERE pl.user_id = $1 AND pl.date >= $2
+        ORDER BY pl.date, pl.start_time NULLS LAST
+        LIMIT 5`,
+      [me, today]
     ),
   ]);
 
@@ -152,15 +229,16 @@ router.get('/', async (req, res) => {
       project_color: p.project_color,
       start_time: p.start_time,
       end_time: p.end_time,
+      note: p.note,
     }));
 
   res.json({
-    role: req.user.role,
+    role,
     today,
     week_range: { from, to },
     stats: {
       week_hours: weekHours,
-      month_hours: monthRes.rows[0].hours,
+      month_hours: Number(monthRes.rows[0].hours) || 0,
       pending_count: pendingRes.rows[0].c,
       planned_days: myPlanning.length,
     },
@@ -168,6 +246,7 @@ router.get('/', async (req, res) => {
     my_planning: myPlanning,
     recent: recentRes.rows,
     today_planning: todayPlanning,
+    upcoming_planning: upcomingRes.rows,
   });
 });
 

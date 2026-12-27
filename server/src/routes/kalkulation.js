@@ -54,7 +54,7 @@ const KALK_SELECT = `
 `;
 
 const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, sort_order, created_at, updated_at';
-const STAMM_POSITION_COLUMNS = 'id, description, long_text, unit, note, arbeitsbereich_id, created_at, updated_at';
+const STAMM_POSITION_COLUMNS = 'id, description, long_text, unit, note, sort_order, arbeitsbereich_id, created_at, updated_at';
 const STAMM_POSITION_COMPONENT_COLUMNS =
   'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
 const ARBEITSBEREICH_COLUMNS = 'id, number, name, method, distribution, settings, created_at, updated_at';
@@ -444,6 +444,42 @@ router.put('/stammdaten/order', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Stammdaten-Eintrag in einen Katalog-Ordner verschieben (wird dort zum Katalogeintrag)
+router.post('/stammdaten/:id/in-katalog', async (req, res) => {
+  const id = Number(req.params.id);
+  const katalogId = Number(req.body?.katalog_id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Stammdaten-ID ist ungültig.');
+  if (!Number.isInteger(katalogId) || katalogId <= 0) throw new HttpError(400, 'Bitte einen Katalog auswählen.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const st = (await client.query('SELECT * FROM kalkulation_stammdaten WHERE id = $1 FOR UPDATE', [id])).rows[0];
+    if (!st) throw new HttpError(404, 'Stammdaten-Eintrag nicht gefunden.');
+    const kat = (await client.query('SELECT id, name FROM kalkulation_kataloge WHERE id = $1 FOR UPDATE', [katalogId])).rows[0];
+    if (!kat) throw new HttpError(404, 'Katalog nicht gefunden.');
+    const { rows } = await client.query(
+      `INSERT INTO kalkulation_katalog_artikel (katalog_id, category, article_no, name, unit, unit_price, note, sort_order)
+       VALUES ($1,$2,NULL,$3,$4,$5,$6,
+               COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
+       RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+      [katalogId, st.category, st.name, st.unit, st.unit_price, st.note]
+    );
+    await client.query('DELETE FROM kalkulation_stammdaten WHERE id = $1', [id]);
+    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [katalogId]);
+    await client.query('COMMIT');
+    res.status(201).json({
+      artikel: normalizeKatalogArtikel(rows[0]),
+      katalog_id: katalogId,
+      katalog_name: kat.name,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
 router.put('/stammdaten/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Stammdaten-ID ist ungültig.');
@@ -519,7 +555,7 @@ async function fetchStammdatenPositionen(db = pool, id = null) {
   }
   const positions = (
     await db.query(
-      `SELECT ${STAMM_POSITION_COLUMNS} FROM kalkulation_stammdaten_positionen ${where} ORDER BY description, id`,
+      `SELECT ${STAMM_POSITION_COLUMNS} FROM kalkulation_stammdaten_positionen ${where} ORDER BY sort_order, id`,
       params
     )
   ).rows;
@@ -580,6 +616,35 @@ router.get('/stammdaten-positionen', async (req, res) => {
   res.json({ items: await fetchStammdatenPositionen() });
 });
 
+// Reihenfolge der Stammdatenpositionen speichern
+router.put('/stammdaten-positionen/order', async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000) {
+    throw new HttpError(400, 'Ungültige Reihenfolge.');
+  }
+  const seen = new Set();
+  const parsed = ids.map((raw) => {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) throw new HttpError(400, 'Ungültige Reihenfolge.');
+    seen.add(id);
+    return id;
+  });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (let i = 0; i < parsed.length; i++) {
+      await client.query('UPDATE kalkulation_stammdaten_positionen SET sort_order = $1 WHERE id = $2', [i + 1, parsed[i]]);
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json({ ok: true });
+});
+
 router.post('/stammdaten-positionen', async (req, res) => {
   const data = parseStammPositionFields(req.body || {});
   const client = await pool.connect();
@@ -588,8 +653,10 @@ router.post('/stammdaten-positionen', async (req, res) => {
     await requireArbeitsbereich(client, data.arbeitsbereich_id);
     const components = await parseStammPositionComponents(client, (req.body || {}).components);
     const posRes = await client.query(
-      `INSERT INTO kalkulation_stammdaten_positionen (description, long_text, unit, note, arbeitsbereich_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      `INSERT INTO kalkulation_stammdaten_positionen (description, long_text, unit, note, arbeitsbereich_id, created_by, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,
+               COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_stammdaten_positionen), 1))
+       RETURNING id`,
       [data.description, data.long_text, data.unit, data.note, data.arbeitsbereich_id, req.user.id]
     );
     const posId = posRes.rows[0].id;
@@ -817,6 +884,42 @@ router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
   );
   await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
   res.json({ artikel: normalizeKatalogArtikel(rows[0]) });
+});
+
+// Katalogeintrag zurück in die Kostenarten-Stammdaten verschieben
+router.post('/kataloge/:id/artikel/:artikelId/in-stammdaten', async (req, res) => {
+  const id = Number(req.params.id);
+  const artikelId = Number(req.params.artikelId);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(artikelId) || artikelId <= 0) {
+    throw new HttpError(400, 'Katalog- oder Artikel-ID ist ungültig.');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const art = (
+      await client.query(
+        'SELECT * FROM kalkulation_katalog_artikel WHERE id = $1 AND katalog_id = $2 FOR UPDATE',
+        [artikelId, id]
+      )
+    ).rows[0];
+    if (!art) throw new HttpError(404, 'Katalogeintrag nicht gefunden.');
+    const sortOrder = await nextStammSortOrder(client);
+    const note = [art.article_no ? `Art.-Nr. ${art.article_no}` : null, art.note].filter(Boolean).join(' · ') || null;
+    const { rows } = await client.query(
+      `INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, sort_order, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${STAMMDATEN_COLUMNS}`,
+      [art.category, art.name, art.unit, art.unit_price, note, sortOrder, req.user.id]
+    );
+    await client.query('DELETE FROM kalkulation_katalog_artikel WHERE id = $1', [artikelId]);
+    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+    await client.query('COMMIT');
+    res.status(201).json({ item: normalizeStammdaten(rows[0]) });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 router.delete('/kataloge/:id/artikel/:artikelId', async (req, res) => {

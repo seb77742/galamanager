@@ -7138,3 +7138,195 @@ h4.lv-title-edit {
     align-items: flex-start;
   }
 }
+
+/* Stammdaten: Drop in Katalog-Ordner */
+.table-stammdaten tr.is-drop-inside > td {
+  background: #ecfdf3;
+  box-shadow: inset 0 1px 0 #16a34a, inset 0 -1px 0 #16a34a;
+}
+.kalk-drop-inside-hint {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* ---------- Dashboard: rollenspezifische Ansichten ---------- */
+.hero.hero-role-admin {
+  background:
+    radial-gradient(700px 300px at 100% 0%, rgba(251, 191, 36, 0.2), transparent 65%),
+    linear-gradient(135deg, #123726 0%, #0e2a1c 55%, #143d29 100%);
+}
+.hero.hero-role-admin .hero-art {
+  color: #fcd34d;
+  opacity: 0.15;
+}
+.hero.hero-role-admin .hero-eyebrow {
+  color: #fde68a;
+}
+.hero.hero-role-bauleiter {
+  background:
+    radial-gradient(700px 300px at 100% 0%, rgba(103, 232, 249, 0.22), transparent 65%),
+    linear-gradient(135deg, #0e3440 0%, #0c2a34 55%, #11414e 100%);
+  box-shadow: 0 14px 34px -18px rgba(9, 40, 52, 0.6);
+}
+.hero.hero-role-bauleiter .hero-art {
+  color: #a5f3fc;
+  opacity: 0.14;
+}
+.hero.hero-role-bauleiter .hero-eyebrow {
+  color: #a5f3fc;
+}
+.hero.hero-role-bauleiter p {
+  color: #bfe5ee;
+}
+.hero.hero-role-mitarbeiter {
+  background:
+    radial-gradient(700px 300px at 100% 0%, rgba(187, 247, 208, 0.24), transparent 65%),
+    linear-gradient(135deg, #14532d 0%, #166534 55%, #1b6b3f 100%);
+}
+.hero.hero-role-mitarbeiter .hero-art {
+  color: #bbf7d0;
+  opacity: 0.16;
+}
+.hero.hero-role-mitarbeiter .hero-eyebrow {
+  color: #bbf7d0;
+}
+.hero.hero-role-mitarbeiter p {
+  color: #cdebd7;
+}
+.dash-grid.dash-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dash-pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dash-pipeline-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dash-pipeline-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+.dash-pipeline-item .badge {
+  white-space: normal;
+  text-align: left;
+}
+.dash-pipeline-item strong {
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.dash-pipeline-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dash-pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dash-pending-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+.dash-pending-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.dash-pending-info strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+.dash-pending-info span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-pending-info span i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+.dash-pending-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+.dash-pending-meta strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.dash-pending-meta span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.dash-project-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+.dash-subhead {
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+@media (max-width: 1140px) {
+  .dash-grid.dash-even {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .dash-pipeline-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -597,12 +597,27 @@ CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_positionen (
   long_text TEXT,
   unit TEXT NOT NULL DEFAULT '',
   note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   arbeitsbereich_id INTEGER REFERENCES kalkulation_arbeitsbereiche(id) ON DELETE SET NULL,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE kalkulation_stammdaten_positionen ADD COLUMN IF NOT EXISTS long_text TEXT;
+-- Nachrüstung: Sortierreihenfolge der Stammdatenpositionen (verschiebbare Zeilen)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'kalkulation_stammdaten_positionen' AND column_name = 'sort_order'
+  ) THEN
+    ALTER TABLE kalkulation_stammdaten_positionen ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+    WITH ordered AS (
+      SELECT id, row_number() OVER (ORDER BY description, id) AS rn FROM kalkulation_stammdaten_positionen
+    )
+    UPDATE kalkulation_stammdaten_positionen p SET sort_order = o.rn FROM ordered o WHERE o.id = p.id;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_kalk_stamm_pos_ab ON kalkulation_stammdaten_positionen(arbeitsbereich_id);
 CREATE TABLE IF NOT EXISTS kalkulation_stammdaten_position_components (
   id SERIAL PRIMARY KEY,

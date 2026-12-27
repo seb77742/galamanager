@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FilterX,
   FolderOpen,
+  FolderOutput,
   GripVertical,
   Handshake,
   HardHat,
@@ -260,6 +261,7 @@ export default function KalkulationKataloge({
   const [dragKey, setDragKey] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
   const [orderBusy, setOrderBusy] = useState(false);
+  const [movingId, setMovingId] = useState(null);
 
   const defaultCategory = KALK_CATEGORY_MAP[categoryFilter] ? categoryFilter : 'material';
 
@@ -306,7 +308,7 @@ export default function KalkulationKataloge({
   }
 
   function handleDragStart(e, entry) {
-    if (!canReorder || orderBusy) {
+    if (!canReorder || orderBusy || movingId) {
       e.preventDefault();
       return;
     }
@@ -320,13 +322,26 @@ export default function KalkulationKataloge({
     }
   }
 
+  // Drop-Zone: bei Stammdaten-Zeile über Katalog-Ordner ist der mittlere Bereich „In Katalog verschieben“,
+  // oben/unten bleibt Sortieren (davor/danach); sonst immer davor/danach.
+  function computeDropMode(e, entry, dragged) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
+    if (dragged?.type === 'stamm' && entry.type === 'katalog') {
+      if (rel < 0.28) return 'before';
+      if (rel > 0.72) return 'after';
+      return 'inside';
+    }
+    return rel < 0.5 ? 'before' : 'after';
+  }
+
   function handleDragOver(e, entry) {
     if (!canReorder || !dragKey || dragKey === entry.key) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    const rect = e.currentTarget.getBoundingClientRect();
-    const before = e.clientY < rect.top + rect.height / 2;
-    setDropTarget((t) => (t && t.key === entry.key && t.before === before ? t : { key: entry.key, before }));
+    const dragged = orderedEntries.find((x) => x.key === dragKey);
+    const mode = computeDropMode(e, entry, dragged);
+    setDropTarget((t) => (t && t.key === entry.key && t.mode === mode ? t : { key: entry.key, mode }));
   }
 
   function clearDrag() {
@@ -343,15 +358,31 @@ export default function KalkulationKataloge({
       clearDrag();
       return;
     }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const before = e.clientY < rect.top + rect.height / 2;
+    const mode = computeDropMode(e, entry, dragged);
+    if (mode === 'inside' && dragged.type === 'stamm' && target.type === 'katalog') {
+      setOrderBusy(true);
+      try {
+        await api(`/kalkulation/stammdaten/${dragged.item.id}/in-katalog`, {
+          method: 'POST',
+          body: { katalog_id: target.item.id },
+        });
+        toast(`„${dragged.item.name}“ wurde in den Katalog „${target.item.name}“ verschoben.`);
+        onChanged?.();
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        setOrderBusy(false);
+        clearDrag();
+      }
+      return;
+    }
     const next = orderedEntries.filter((x) => x.key !== dragged.key);
     let insertAt = next.findIndex((x) => x.key === target.key);
     if (insertAt < 0) {
       clearDrag();
       return;
     }
-    if (!before) insertAt += 1;
+    if (mode === 'after') insertAt += 1;
     next.splice(insertAt, 0, dragged);
     setOrderBusy(true);
     try {
@@ -366,6 +397,19 @@ export default function KalkulationKataloge({
     } finally {
       setOrderBusy(false);
       clearDrag();
+    }
+  }
+
+  async function moveArtikelOut(katalog, artikel) {
+    setMovingId(artikel.id);
+    try {
+      await api(`/kalkulation/kataloge/${katalog.id}/artikel/${artikel.id}/in-stammdaten`, { method: 'POST' });
+      toast(`„${artikel.name}“ wurde in die Stammdaten verschoben.`);
+      onChanged?.();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setMovingId(null);
     }
   }
 
@@ -396,7 +440,7 @@ export default function KalkulationKataloge({
 
   function dropClass(entry) {
     if (dropTarget?.key !== entry.key) return '';
-    return dropTarget.before ? 'is-drop-before' : 'is-drop-after';
+    return `is-drop-${dropTarget.mode}`;
   }
 
   const query = search.trim().toLowerCase();
@@ -501,6 +545,9 @@ export default function KalkulationKataloge({
                             </span>
                           </button>
                           {k.note && <div className="cell-sub kalk-folder-note">{k.note}</div>}
+                          {dropTarget?.key === entry.key && dropTarget.mode === 'inside' && (
+                            <div className="kalk-drop-inside-hint">In Katalog „{k.name}“ verschieben</div>
+                          )}
                         </td>
                         <td className="muted">–</td>
                         <td className="num muted">–</td>
@@ -597,6 +644,15 @@ export default function KalkulationKataloge({
                                 <td>{a.note || <span className="muted">–</span>}</td>
                                 <td className="actions-col">
                                   <div className="row-actions">
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      title="In die Stammdaten verschieben"
+                                      disabled={movingId === a.id || orderBusy}
+                                      onClick={() => moveArtikelOut(k, a)}
+                                    >
+                                      <FolderOutput size={16} />
+                                    </button>
                                     <button
                                       type="button"
                                       className="icon-btn"

@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   Download,
-  ExternalLink,
   FileText,
   Mail,
   Plus,
@@ -84,7 +83,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [preisanfragen, setPreisanfragen] = useState([]);
-  const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [lieferanten, setLieferanten] = useState([]);
 
   const [mode, setMode] = useState('list');
@@ -111,7 +109,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
       .then(([pfRes, addrRes]) => {
         if (!alive) return;
         setPreisanfragen(pfRes.preisanfragen || []);
-        setSmtpConfigured(Boolean(pfRes.smtp_configured));
         setLieferanten((addrRes.addresses || []).filter((a) => a.type === 'lieferant'));
         setError('');
       })
@@ -241,32 +238,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
       toast('Preisanfrage wurde gespeichert.');
       setPreisanfragen((list) => list.map((x) => (x.id === res.preisanfrage.id ? res.preisanfrage : x)));
       openDetail(res.preisanfrage);
-    } catch (err) {
-      setFormError(err.message);
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function sendByServer() {
-    if (!pf) return;
-    setFormError('');
-    setNotice('');
-    setBusy('send');
-    try {
-      const res = await api(`/kalkulation/preisanfragen/${pf.id}/send`, { method: 'POST', body: {} });
-      const failed = (res.results || []).filter((r) => !r.ok);
-      if (failed.length > 0) {
-        const first = failed[0];
-        const sup = pf.suppliers.find((s) => s.id === first.supplier_id);
-        setNotice(
-          `Versand teilweise fehlgeschlagen (${failed.length}): ${sup?.supplier_name || 'Lieferant'} – ${first.error || 'Fehler'}`
-        );
-        toast('Mindestens eine E-Mail konnte nicht versendet werden.');
-      } else {
-        toast('Preisanfragen wurden per E-Mail versendet.');
-      }
-      applyServerPf(res.preisanfrage);
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -764,30 +735,16 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
           <div className="pf-send-box">
             <div className="pf-send-info">
               <strong>Versand an Lieferanten</strong>
-              <span className="cell-sub">
-                {smtpConfigured
-                  ? 'Serverversand ist konfiguriert. Jeder Lieferant erhält eine eigene E-Mail mit Preisanfrage-PDF und GAEB-Datei (.x83) im Anhang.'
-                  : 'Serverversand ist nicht konfiguriert – „E-Mail-Programm öffnen“ lädt je Lieferant einen E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei (.x83) herunter; im E-Mail-Programm öffnen und senden.'}
-              </span>
             </div>
             <div className="row-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={sendByServer}
-                disabled={Boolean(busy) || !smtpConfigured}
-                title={!smtpConfigured ? 'SMTP_HOST in der Installation hinterlegen' : 'Preisanfrage per E-Mail senden'}
-              >
-                <Send size={14} /> {busy === 'send' ? 'Wird gesendet …' : 'Per E-Mail senden'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
                 onClick={openMailClient}
                 disabled={Boolean(busy)}
                 title="E-Mail-Entwurf (.eml) mit Preisanfrage-PDF und GAEB-Datei herunterladen und im E-Mail-Programm öffnen"
               >
-                <ExternalLink size={14} /> {busy === 'mail' ? 'Wird vorbereitet …' : 'E-Mail-Programm öffnen'}
+                <Send size={14} /> {busy === 'mail' ? 'Wird vorbereitet …' : 'Per E-Mail senden'}
               </button>
             </div>
           </div>

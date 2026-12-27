@@ -3905,7 +3905,8 @@ export default function ProjectDetail() {
     let alive = true;
     Promise.all([
       api(`/projects/${id}`),
-      api(`/time-entries${qs({ project_id: id })}`),
+      // Zeitenliste nur für Admin/Bauleiter (Mitarbeiter sehen sie in den Projektdetails nicht)
+      canPlan ? api(`/time-entries${qs({ project_id: id })}`) : Promise.resolve({ entries: [] }),
       api(`/materials${qs({ project_id: id })}`),
       api(`/lv${qs({ project_id: id })}`),
       api(`/delivery-notes${qs({ project_id: id })}`),
@@ -3939,7 +3940,7 @@ export default function ProjectDetail() {
     return () => {
       alive = false;
     };
-  }, [id, reloadKey]);
+  }, [id, canPlan, reloadKey]);
 
   function reload() {
     setReloadKey((k) => k + 1);
@@ -4452,6 +4453,8 @@ export default function ProjectDetail() {
         </CollapsibleCard>
       )}
 
+      {/* Zeitenliste des Projekts: nur für Admin/Bauleiter sichtbar */}
+      {canPlan && (
       <CollapsibleCard
         section="zeiten"
         icon={<Clock size={18} />}
@@ -4524,6 +4527,7 @@ export default function ProjectDetail() {
           </div>
         )}
       </CollapsibleCard>
+      )}
 
       <CollapsibleCard
         section="bautagebuch"

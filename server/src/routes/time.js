@@ -116,9 +116,12 @@ router.get('/', async (req, res) => {
   };
 
   if (req.user.role === 'mitarbeiter') {
-    // In der Projekt-Zeitenliste (Projektseite/Bautagebuch) sehen Mitarbeiter die Zeiten aller Kollegen;
-    // in der eigenen Zeiterfassung (ohne Projektfilter) weiterhin nur die eigenen Einträge.
-    if (!req.query.project_id) add('t.user_id = ?', req.user.id);
+    // Die Zeitenliste in den Projektdetails (Filter project_id) ist nur für Admin/Bauleiter sichtbar;
+    // in der eigenen Zeiterfassung (ohne Projektfilter) sehen Mitarbeiter weiterhin nur die eigenen Einträge.
+    if (req.query.project_id) {
+      throw new HttpError(403, 'Die Zeitenliste eines Projekts ist nur für Admin und Bauleiter sichtbar.');
+    }
+    add('t.user_id = ?', req.user.id);
   } else if (req.query.user_id) {
     add('t.user_id = ?', Number(req.query.user_id));
   }

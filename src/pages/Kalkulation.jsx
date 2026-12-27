@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+﻿import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -6,7 +6,6 @@ import {
   Pencil,
   Trash2,
   RefreshCw,
-  FilterX,
   Calculator,
   Layers,
   FileText,
@@ -14,11 +13,6 @@ import {
   Building2,
   MapPin,
   FolderOpen,
-  HardHat,
-  Package,
-  Wrench,
-  Sprout,
-  Handshake,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -42,16 +36,6 @@ import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx
 import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationKataloge from '../components/KalkulationKataloge.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
-
-const CATEGORY_ICONS = {
-  lohn: HardHat,
-  material: Package,
-  geraet: Wrench,
-  pflanze: Sprout,
-  entsorgung: Trash2,
-  fremdunternehmer: Handshake,
-  sonstiges: Layers,
-};
 
 function ansatzSummary(ab) {
   const a = normalizeAnsatz({ ...ab.settings, method: ab.method, distribution: ab.distribution });
@@ -555,6 +539,19 @@ export default function Kalkulation() {
 
   const hasStammFilter = Boolean(stammSearch.trim() || categoryFilter);
 
+  // Kataloge werden in den Kostenarten-Stammdaten wie Ordner angezeigt (nur bei „Alle“ oder „Material“)
+  const filteredKataloge = useMemo(() => {
+    if (categoryFilter && categoryFilter !== 'material') return [];
+    const q = stammSearch.trim().toLowerCase();
+    return kataloge.filter((k) => {
+      if (!q) return true;
+      if ([k.name, k.note].some((v) => (v || '').toLowerCase().includes(q))) return true;
+      return (k.artikel || []).some((a) =>
+        [a.article_no, a.name, a.unit, a.note].some((v) => (v || '').toLowerCase().includes(q))
+      );
+    });
+  }, [kataloge, stammSearch, categoryFilter]);
+
   // Quellen für die Stammdaten-Übernahme: nur Materialien/Geräte mit hinterlegtem Preis
   const materialSourceItems = useMemo(() => {
     const out = [];
@@ -853,7 +850,7 @@ export default function Kalkulation() {
               <input
                 value={stammSearch}
                 onChange={(e) => setStammSearch(e.target.value)}
-                placeholder="Bezeichnung oder Notiz suchen …"
+                placeholder="Bezeichnung, Artikelnummer oder Notiz suchen …"
                 aria-label="Stammdaten durchsuchen"
               />
             </div>
@@ -872,6 +869,12 @@ export default function Kalkulation() {
             </select>
             <span className="toolbar-count">
               {filteredStamm.length} {filteredStamm.length === 1 ? 'Position' : 'Positionen'}
+              {filteredKataloge.length > 0 && (
+                <>
+                  {' '}
+                  · {filteredKataloge.length} {filteredKataloge.length === 1 ? 'Katalog' : 'Kataloge'}
+                </>
+              )}
             </span>
             <div className="spacer" />
             <button
@@ -892,101 +895,28 @@ export default function Kalkulation() {
                 <h3>Kostenarten-Stammdaten (Teilleistungen)</h3>
                 <p>
                   Grundlage für die Vorkalkulation (Teilleistungen): Lohn, Gerät, Material, Sonstiges, Pflanze,
-                  Entsorgung und Fremdleistung – mit Einheit und Preis (netto je Einheit).
+                  Entsorgung und Fremdleistung - mit Einheit und Preis (netto je Einheit). Kataloge (z. B. je
+                  Baustoffhändler) werden als Ordner mit ihren Materialien innerhalb dieser Übersicht angezeigt.
                 </p>
               </div>
             </div>
-            {filteredStamm.length === 0 ? (
-              <EmptyState
-                icon={Layers}
-                title={stammdaten.length === 0 ? 'Noch keine Teilleistungen' : 'Keine Stammdaten gefunden'}
-                text={
-                  stammdaten.length === 0
-                    ? 'Lege Teilleistungen für die Kostenarten an – daraus werden die Bestandteile der Vorkalkulation und der Stammdatenpositionen gebildet.'
-                    : 'Passe Suche oder Kostenart-Filter an, um andere Stammdaten-Positionen zu sehen.'
-                }
-                action={
-                  stammdaten.length === 0 ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setStammModal({ item: null, category: 'lohn' })}
-                    >
-                      <Plus size={17} /> Teilleistung (Kostenart)
-                    </button>
-                  ) : hasStammFilter ? (
-                    <button type="button" className="btn btn-ghost" onClick={resetStammFilters}>
-                      <FilterX size={16} /> Filter zurücksetzen
-                    </button>
-                  ) : null
-                }
-              />
-            ) : (
-              <div className="table-wrap">
-                <table className="table table-stammdaten">
-                  <thead>
-                    <tr>
-                      <th>Kostenart</th>
-                      <th>Bezeichnung</th>
-                      <th>Einheit</th>
-                      <th className="num">Preis (netto)</th>
-                      <th>Notiz</th>
-                      <th className="actions-col">Aktionen</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStamm.map((s) => {
-                      const Icon = CATEGORY_ICONS[s.category] || Layers;
-                      return (
-                        <tr key={s.id}>
-                          <td>
-                            <span className={`badge badge-${KALK_CATEGORY_MAP[s.category]?.tone || 'gray'}`}>
-                              <span className="badge-dot" />
-                              {KALK_CATEGORY_MAP[s.category]?.label || s.category}
-                            </span>
-                          </td>
-                          <td>
-                            <span className="cell-activity kalk-stamm-name">
-                              <Icon size={15} /> {s.name}
-                            </span>
-                          </td>
-                          <td>{s.unit}</td>
-                          <td className="num nowrap">
-                            <strong>{fmtEuroUnit(s.unit_price)}</strong>
-                          </td>
-                          <td>{s.note ? s.note : <span className="muted">–</span>}</td>
-                          <td className="actions-col">
-                            <div className="row-actions">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                title="Teilleistung bearbeiten"
-                                onClick={() => setStammModal({ item: s, category: s.category })}
-                              >
-                                <Pencil size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn icon-btn-danger"
-                                title="Teilleistung löschen"
-                                onClick={() => {
-                                  setDeleteError('');
-                                  setDeletingStamm(s);
-                                }}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <KalkulationKataloge
+              kataloge={kataloge}
+              filteredKataloge={filteredKataloge}
+              stammdaten={stammdaten}
+              filteredStamm={filteredStamm}
+              search={stammSearch}
+              hasFilter={hasStammFilter}
+              onNewStamm={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
+              onEditStamm={(s) => setStammModal({ item: s, category: s.category })}
+              onDeleteStamm={(s) => {
+                setDeleteError('');
+                setDeletingStamm(s);
+              }}
+              onResetFilters={resetStammFilters}
+              onChanged={reload}
+            />
           </div>
-
           <div className="card kalk-stammpos-card">
             <div className="card-head card-head-wrap">
               <div>
@@ -1176,7 +1106,6 @@ export default function Kalkulation() {
             )}
           </div>
 
-          <KalkulationKataloge kataloge={kataloge} onChanged={reload} />
         </>
       ) : tab === 'jahresplanung' && isAdmin ? (
         <KalkulationJahresplanung arbeitsbereiche={arbeitsbereiche} />

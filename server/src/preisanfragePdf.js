@@ -218,14 +218,6 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
     doc.addPage();
     y = 60;
   }
-  doc.fillColor(INK).font('Helvetica').fontSize(9);
-  doc.text(
-    'Bitte tragen Sie Ihre Preise (netto, zzgl. gesetzlicher Umsatzsteuer) in die Spalten EP NETTO und GP NETTO ein und senden Sie uns die Preisanfrage ausgefüllt zurück.',
-    LEFT,
-    y,
-    { width: WIDTH, lineGap: 2 }
-  );
-  y = doc.y + 14;
   doc.fillColor(INK).font('Helvetica').fontSize(9.5);
   doc.text('Mit freundlichen Grüßen', LEFT, y);
   doc.y += 3;

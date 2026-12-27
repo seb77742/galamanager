@@ -325,7 +325,7 @@ function KalkTitleModal({ kalkulationId, title, defaultParentId = '', titles, on
 
 // --- LV-Position anlegen / bearbeiten ---
 
-function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved }) {
+function KalkPositionModal({ kalkulationId, title, position, stammdatenPositionen = [], onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(position);
   const [form, setForm] = useState(() => ({
@@ -335,10 +335,29 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
     unit: position?.unit || '',
     position_type: position?.position_type || 'normal',
   }));
+  const [stammdatenPositionId, setStammdatenPositionId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const selectedStammPosition =
+    stammdatenPositionen.find((sp) => String(sp.id) === stammdatenPositionId) || null;
+
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function onPickStammdatenPosition(e) {
+    const value = e.target.value;
+    setStammdatenPositionId(value);
+    setError('');
+    const sp = stammdatenPositionen.find((x) => String(x.id) === value);
+    if (!sp) return;
+    // Beschreibung und Einheit aus der Stammdatenposition übernehmen – bleiben frei änderbar
+    setForm((f) => ({
+      ...f,
+      short_text: (sp.description || '').slice(0, 500),
+      description: sp.description || '',
+      unit: sp.unit || '',
+    }));
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -361,8 +380,22 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
         await api(`/kalkulation/${kalkulationId}/positions/${position.id}`, { method: 'PUT', body });
         toast('Position wurde aktualisiert.');
       } else {
-        await api(`/kalkulation/${kalkulationId}/positions`, { method: 'POST', body: { ...body, title_id: title.id } });
-        toast('Position wurde angelegt.');
+        const sp = selectedStammPosition;
+        await api(`/kalkulation/${kalkulationId}/positions`, {
+          method: 'POST',
+          body: {
+            ...body,
+            title_id: title.id,
+            ...(sp ? { stammdaten_position_id: sp.id } : {}),
+          },
+        });
+        toast(
+          sp
+            ? `Position aus Stammdatenposition angelegt (${sp.component_count} ${
+                sp.component_count === 1 ? 'Bestandteil' : 'Bestandteile'
+              } übernommen).`
+            : 'Position wurde angelegt.'
+        );
       }
       onSaved();
       onClose();
@@ -381,6 +414,64 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
       size="lg"
     >
       <form onSubmit={submit} className="form">
+        {!isEdit && (
+          <>
+            <Field
+              label="Aus Stammdatenposition (vorkalkuliert)"
+              hint="optional – übernimmt Beschreibung, Einheit und alle Bestandteile (Menge je LE) in die neue Position"
+            >
+              <select
+                value={stammdatenPositionId}
+                onChange={onPickStammdatenPosition}
+                disabled={busy || stammdatenPositionen.length === 0}
+                autoFocus
+              >
+                <option value="">
+                  {stammdatenPositionen.length === 0
+                    ? 'Keine Stammdatenpositionen vorhanden'
+                    : '– ohne Stammdatenposition (leer anlegen) –'}
+                </option>
+                {stammdatenPositionen.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.description} · {sp.unit} · {sp.component_count}{' '}
+                    {sp.component_count === 1 ? 'Bestandteil' : 'Bestandteile'} · EP {fmtEuroUnit(sp.calc?.net)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {stammdatenPositionen.length === 0 ? (
+              <p className="field-hint">
+                Noch keine Stammdatenpositionen angelegt –{' '}
+                <a href="/kalkulation?tab=stammdaten" className="inline-link">
+                  Stammdatenpositionen pflegen
+                </a>
+                .
+              </p>
+            ) : selectedStammPosition ? (
+              <p className="field-hint kalk-pos-sp-info">
+                <strong>
+                  {selectedStammPosition.component_count}{' '}
+                  {selectedStammPosition.component_count === 1 ? 'Bestandteil' : 'Bestandteile'} je 1{' '}
+                  {selectedStammPosition.unit} · vorkalkuliert {fmtEuroUnit(selectedStammPosition.calc?.net)} (
+                  {selectedStammPosition.arbeitsbereich
+                    ? `${selectedStammPosition.arbeitsbereich.number} · ${selectedStammPosition.arbeitsbereich.name}`
+                    : 'Standardansatz'}
+                  ):
+                </strong>{' '}
+                {selectedStammPosition.components
+                  .map(
+                    (c) =>
+                      `${KALK_CATEGORY_MAP[c.category]?.label || c.category} ${c.description} (${fmtNum(
+                        c.quantity,
+                        2
+                      )} ${c.unit || ''} × ${fmtEuroUnit(c.unit_cost)})`
+                  )
+                  .join(' · ')}
+                . Die Bestandteile werden mit dem Kalkulationsansatz dieser Vorkalkulation berechnet.
+              </p>
+            ) : null}
+          </>
+        )}
         <div className="form-grid form-grid-3">
           <Field label="Pos. / OZ" hint="wird automatisch vergeben (z. B. 01.02.0010)">
             <input
@@ -417,7 +508,7 @@ function KalkPositionModal({ kalkulationId, title, position, onClose, onSaved })
             value={form.short_text}
             onChange={set('short_text')}
             placeholder="z. B. Oberboden abtragen"
-            autoFocus
+            autoFocus={isEdit}
           />
         </Field>
         <Field label="Langtext / Beschreibung" hint="Kurz- und/oder Langtext – mindestens eines angeben">
@@ -1514,6 +1605,7 @@ export default function KalkulationDetail() {
           kalkulationId={kalk.id}
           title={positionModal.title}
           position={positionModal.position}
+          stammdatenPositionen={stammdatenPositionen}
           onClose={() => setPositionModal(null)}
           onSaved={reload}
         />

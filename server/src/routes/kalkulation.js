@@ -968,38 +968,100 @@ router.post('/:id/positions', async (req, res) => {
   const body = req.body || {};
   const titleId = Number(body.title_id);
   if (!Number.isInteger(titleId) || titleId <= 0) throw new HttpError(400, 'Bitte einen Titel auswählen.');
-  const title = (
-    await pool.query('SELECT id, title_no, parent_id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
-      titleId,
-      kalkulationId,
-    ])
-  ).rows[0];
-  if (!title) throw new HttpError(400, 'Titel nicht gefunden.');
-  const data = parsePositionBody(body);
-  if (!data.position_no) data.position_no = await nextPositionNo(pool, kalkulationId, title);
-  const maxRes = await pool.query(
-    'SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_positions WHERE title_id = $1',
-    [titleId]
-  );
-  const sortOrder = Number(maxRes.rows[0].m) + 1;
-  const { rows } = await pool.query(
-    `INSERT INTO kalkulation_positions (
-       kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${POSITION_COLUMNS}`,
-    [
-      kalkulationId,
-      titleId,
-      data.position_no,
-      data.short_text,
-      data.description,
-      data.quantity,
-      data.unit,
-      data.position_type,
-      sortOrder,
-    ]
-  );
-  await touchKalkulation(pool, kalkulationId);
-  res.status(201).json({ position: normalizePositionRow(rows[0]) });
+  // Optional: neue Position aus einer vorkalkulierten Stammdatenposition anlegen (Beschreibung/Einheit + Bestandteile)
+  let stammPositionId = null;
+  if (body.stammdaten_position_id !== undefined && body.stammdaten_position_id !== null && body.stammdaten_position_id !== '') {
+    stammPositionId = Number(body.stammdaten_position_id);
+    if (!Number.isInteger(stammPositionId) || stammPositionId <= 0) {
+      throw new HttpError(400, 'Stammdatenposition ist ungültig.');
+    }
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const title = (
+      await client.query('SELECT id, title_no, parent_id FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
+        titleId,
+        kalkulationId,
+      ])
+    ).rows[0];
+    if (!title) throw new HttpError(400, 'Titel nicht gefunden.');
+    let stammPosition = null;
+    let stammComponents = [];
+    if (stammPositionId) {
+      stammPosition = (
+        await client.query('SELECT id, description, unit FROM kalkulation_stammdaten_positionen WHERE id = $1', [
+          stammPositionId,
+        ])
+      ).rows[0];
+      if (!stammPosition) throw new HttpError(404, 'Stammdatenposition nicht gefunden.');
+      stammComponents = (
+        await client.query(
+          `SELECT category, stammdaten_id, description, quantity, unit, unit_cost
+             FROM kalkulation_stammdaten_position_components
+            WHERE stammdaten_position_id = $1 ORDER BY sort_order, id`,
+          [stammPositionId]
+        )
+      ).rows;
+      if (stammComponents.length === 0) {
+        throw new HttpError(400, 'Die Stammdatenposition enthält keine Bestandteile.');
+      }
+    }
+    // Ohne eigene Texte/Einheit werden Beschreibung und Einheit aus der Stammdatenposition übernommen
+    const bodyForParse = { ...body };
+    if (stammPosition) {
+      const hasShort = clean(bodyForParse.short_text);
+      const hasDesc = clean(bodyForParse.description);
+      if (!hasShort && !hasDesc) {
+        bodyForParse.short_text = stammPosition.description.slice(0, 500);
+        bodyForParse.description = stammPosition.description;
+      }
+      if (clean(bodyForParse.unit) === null) bodyForParse.unit = stammPosition.unit;
+    }
+    const data = parsePositionBody(bodyForParse);
+    if (!data.position_no) data.position_no = await nextPositionNo(client, kalkulationId, title);
+    const maxRes = await client.query(
+      'SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_positions WHERE title_id = $1',
+      [titleId]
+    );
+    const sortOrder = Number(maxRes.rows[0].m) + 1;
+    const { rows } = await client.query(
+      `INSERT INTO kalkulation_positions (
+         kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${POSITION_COLUMNS}`,
+      [
+        kalkulationId,
+        titleId,
+        data.position_no,
+        data.short_text,
+        data.description,
+        data.quantity,
+        data.unit,
+        data.position_type,
+        sortOrder,
+      ]
+    );
+    const positionRow = rows[0];
+    const components = [];
+    for (let i = 0; i < stammComponents.length; i++) {
+      const c = stammComponents[i];
+      const compRes = await client.query(
+        `INSERT INTO kalkulation_components (
+           position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${COMPONENT_COLUMNS}`,
+        [positionRow.id, c.category, c.stammdaten_id, c.description, c.quantity, c.unit, c.unit_cost, i + 1]
+      );
+      components.push(normalizeComponentRow(compRes.rows[0]));
+    }
+    await touchKalkulation(client, kalkulationId);
+    await client.query('COMMIT');
+    res.status(201).json({ position: { ...normalizePositionRow(positionRow), components } });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 router.put('/:id/positions/:positionId', async (req, res) => {

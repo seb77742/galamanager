@@ -5852,3 +5852,18 @@ button.plan-item:hover {
     grid-column: 1 / -1;
   }
 }
+
+/* Neue LV-Position: Auswahl einer vorkalkulierten Stammdatenposition */
+
+.kalk-pos-sp-info {
+  margin: -4px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  line-height: 1.45;
+}
+
+.kalk-pos-sp-info strong {
+  color: var(--ink-2);
+}

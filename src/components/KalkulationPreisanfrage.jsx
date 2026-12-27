@@ -911,7 +911,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
 
           <div className="pf-matrix-head">
             <div>
-              <strong>Preisspiegel</strong>
+              <strong>Preisanfrage</strong>
               <span className="cell-sub">
                 Einheitspreise (EP netto) je Lieferant und Position erfassen – günstigster Preis wird fett, teuerster kursiv
                 dargestellt. „Menge“ ist optional für abweichende Angebotsmengen.

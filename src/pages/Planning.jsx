@@ -74,6 +74,36 @@ function conflictTitle(types) {
   return `Konflikt: ${types.map((t) => CONFLICT_LABELS[t] || t).join(' · ')}`;
 }
 
+// Inhalt eines Einsatzes – gemeinsam für die Wochenraster-Ansicht (Desktop) und die Tagesliste (Smartphone)
+function PlanItemBody({ item, conflicts = [] }) {
+  return (
+    <>
+      {item.crew_id && (
+        <span className="plan-item-crew">
+          <UsersRound size={11} /> {item.crew_name}
+        </span>
+      )}
+      <span className="plan-item-title">{item.project_name}</span>
+      {item.start_time && (
+        <span className="plan-item-time">
+          {item.start_time}–{item.end_time}
+        </span>
+      )}
+      {item.devices?.length > 0 && (
+        <span className="plan-item-devices" title={item.devices.map((dev) => dev.name).join(', ')}>
+          <Wrench size={11} /> {item.devices.map((dev) => dev.name).join(', ')}
+        </span>
+      )}
+      {item.note && <span className="plan-item-note">{item.note}</span>}
+      {conflicts.length > 0 && (
+        <span className="plan-item-conflict" title={conflictTitle(conflicts)}>
+          <AlertTriangle size={11} /> {conflicts.map((t) => CONFLICT_LABELS[t] || t).join(' · ')}
+        </span>
+      )}
+    </>
+  );
+}
+
 function DevicePicker({ devices, selected, onToggle }) {
   return (
     <div className="pick-grid">
@@ -516,6 +546,11 @@ export default function Planning() {
   const { user, canPlan } = useAuth();
   const toast = useToast();
   const [anchor, setAnchor] = useState(() => startOfWeek());
+  // Smartphone-Ansicht: ausgewählter Tag innerhalb der angezeigten Woche
+  const [mobileDay, setMobileDay] = useState(() => {
+    const initialDays = weekDays(startOfWeek());
+    return initialDays.find((d) => d.isToday)?.iso || initialDays[0]?.iso || '';
+  });
   const [planning, setPlanning] = useState([]);
   const [absences, setAbsences] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -537,6 +572,7 @@ export default function Planning() {
   const to = isoDate(addDays(anchor, 6));
   const currentWeek = isoDate(startOfWeek());
   const days = useMemo(() => weekDays(anchor), [anchor]);
+  const selectedDay = days.find((d) => d.iso === mobileDay) || days.find((d) => d.isToday) || days[0];
 
   useEffect(() => {
     let alive = true;
@@ -766,13 +802,23 @@ export default function Planning() {
     setModal({ plan: null, preselected: { user_id: userId, date, hasExisting } });
   }
 
+  function openPlanFor(userId, dateIso) {
+    const hasExisting = (planMap.get(`${userId}|${dateIso}`) || []).length > 0;
+    setModal({ plan: null, preselected: { user_id: userId, date: dateIso, hasExisting } });
+  }
+
+  function openSlotEdit(item) {
+    if (item.crew_id) setCrewModal({ crewPlan: item, preselected: null });
+    else setModal({ plan: item, preselected: null });
+  }
+
   function openCrewCreate() {
     const date = days.find((d) => d.isToday)?.iso || from;
     setCrewModal({ crewPlan: null, preselected: { date } });
   }
 
   return (
-    <div className="page">
+    <div className="page planning-page">
       <div className="page-toolbar">
         <div className="week-nav">
           <button type="button" className="icon-btn icon-btn-border" onClick={() => changeWeek(addDays(anchor, -7))} aria-label="Vorherige Woche">
@@ -841,7 +887,8 @@ export default function Planning() {
       {loading ? (
         <Loading label="Einsatzplanung wird geladen …" />
       ) : (
-        <div className="card plan-card-wrap">
+        <>
+        <div className="card plan-card-wrap plan-desktop-view">
           <div className="plan-scroll">
             <div className="plan-grid">
               <div className="plan-corner">Mitarbeiter</div>
@@ -898,36 +945,7 @@ export default function Planning() {
                         )}
                         {items.map((item) => {
                           const itemConflicts = conflictByPlanId.get(item.id) || [];
-                          const content = (
-                            <>
-                              {item.crew_id && (
-                                <span className="plan-item-crew">
-                                  <UsersRound size={11} /> {item.crew_name}
-                                </span>
-                              )}
-                              <span className="plan-item-title">{item.project_name}</span>
-                              {item.start_time && (
-                                <span className="plan-item-time">
-                                  {item.start_time}–{item.end_time}
-                                </span>
-                              )}
-                              {item.devices?.length > 0 && (
-                                <span
-                                  className="plan-item-devices"
-                                  title={item.devices.map((dev) => dev.name).join(', ')}
-                                >
-                                  <Wrench size={11} /> {item.devices.map((dev) => dev.name).join(', ')}
-                                </span>
-                              )}
-                              {item.note && <span className="plan-item-note">{item.note}</span>}
-                              {itemConflicts.length > 0 && (
-                                <span className="plan-item-conflict" title={conflictTitle(itemConflicts)}>
-                                  <AlertTriangle size={11} />{' '}
-                                  {itemConflicts.map((t) => CONFLICT_LABELS[t] || t).join(' · ')}
-                                </span>
-                              )}
-                            </>
-                          );
+                          const content = <PlanItemBody item={item} conflicts={itemConflicts} />;
                           const conflictClass = itemConflicts.length > 0 ? 'has-conflict' : '';
                           if (!canPlan) {
                             return (
@@ -1010,6 +1028,143 @@ export default function Planning() {
               : 'Deine Einsätze werden von der Bauleitung geplant. Urlaub und Krankheit werden angezeigt; bei Fragen wende dich an deinen Bauleiter.'}
           </div>
         </div>
+
+        {/* Smartphone-Ansicht: Tagesauswahl + Mitarbeiterkarten statt breitem Wochenraster */}
+        <div className="card plan-card-wrap plan-mobile-view">
+          <div className="plan-mobile-card">
+            <div className="plan-mobile-daybar" role="tablist" aria-label="Tag auswählen">
+              {days.map((d) => {
+                const count = planning.filter((p) => p.date === d.iso).length;
+                const isActive = selectedDay?.iso === d.iso;
+                return (
+                  <button
+                    key={d.iso}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`plan-mobile-day ${isActive ? 'is-active' : ''} ${d.isToday ? 'is-today' : ''} ${d.isWeekend ? 'is-weekend' : ''}`}
+                    onClick={() => setMobileDay(d.iso)}
+                  >
+                    <span className="plan-mobile-day-name">{d.label}</span>
+                    <strong>{d.day}</strong>
+                    <span className="plan-mobile-day-month">{d.month}</span>
+                    {count > 0 && <span className="plan-mobile-day-count">{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedDay && (
+              <>
+                <div className="plan-mobile-dayhead">
+                  <div>
+                    <strong>{fmtDateShort(selectedDay.iso)}</strong>
+                    <span>
+                      {planning.filter((p) => p.date === selectedDay.iso).length}{' '}
+                      {planning.filter((p) => p.date === selectedDay.iso).length === 1 ? 'Einsatz' : 'Einsätze'}
+                      {selectedDay.isWeekend ? ' · Wochenende' : ''}
+                    </span>
+                  </div>
+                  {selectedDay.isToday && <span className="pill pill-green">Heute</span>}
+                </div>
+
+                <div className="plan-mobile-list">
+                  {rows.map((u) => {
+                    const dayItems = planMap.get(`${u.id}|${selectedDay.iso}`) || [];
+                    const dayAbsence = absenceForDay(absences, u.id, selectedDay.iso);
+                    const wk = weeklyByUser.get(u.id);
+                    const roleLabel = u.role === 'admin' ? 'Admin' : u.role === 'bauleiter' ? 'Bauleitung' : 'Mitarbeiter';
+                    return (
+                      <section key={u.id} className={`plan-mobile-emp ${dayItems.length === 0 ? 'is-empty' : ''}`}>
+                        <div className="plan-mobile-emp-head">
+                          <Avatar name={u.name} color={u.color} size={32} />
+                          <div className="plan-mobile-emp-info">
+                            <strong>{u.name}</strong>
+                            <span>
+                              {roleLabel}
+                              {wk && (wk.minutes > 0 || wk.over)
+                                ? ` · ${wk.limit > 0 ? `${fmtNum(wk.hours, 1)} / ${fmtNum(wk.limit, 0)} h` : `${fmtNum(wk.hours, 1)} h`} diese Woche`
+                                : ''}
+                            </span>
+                          </div>
+                          {dayAbsence && (
+                            <span className={`plan-absence ${dayAbsence.type === 'urlaub' ? 'is-urlaub' : 'is-krank'}`}>
+                              <CalendarDays size={11} /> {absenceLabel(dayAbsence)}
+                            </span>
+                          )}
+                        </div>
+
+                        {dayItems.length === 0 ? (
+                          <div className="plan-mobile-empty-row">
+                            <span>{dayAbsence ? 'Abwesend – kein Einsatz' : 'Kein Einsatz geplant'}</span>
+                            {canPlan && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => openPlanFor(u.id, selectedDay.iso)}
+                              >
+                                <Plus size={14} /> Einsatz
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="plan-mobile-items">
+                            {dayItems.map((item) => {
+                              const conflicts = conflictByPlanId.get(item.id) || [];
+                              const cls = `plan-mobile-item ${conflicts.length ? 'has-conflict' : ''}`;
+                              const body = <PlanItemBody item={item} conflicts={conflicts} />;
+                              if (!canPlan) {
+                                return (
+                                  <div key={item.id} className={`${cls} is-static`} style={{ '--c': item.project_color }}>
+                                    {body}
+                                  </div>
+                                );
+                              }
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={cls}
+                                  style={{ '--c': item.project_color }}
+                                  onClick={() => openSlotEdit(item)}
+                                  title={item.crew_id ? 'Kolonne bearbeiten' : 'Einsatz bearbeiten'}
+                                >
+                                  {body}
+                                </button>
+                              );
+                            })}
+                            {canPlan && (
+                              <button
+                                type="button"
+                                className="plan-mobile-add-more"
+                                onClick={() => openPlanFor(u.id, selectedDay.iso)}
+                              >
+                                <Plus size={14} /> Weiterer Einsatz
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {wk?.over && (
+                          <span className="plan-mobile-over">
+                            Wochenstunden überschritten: {fmtNum(wk.hours, 2)} h geplant, {fmtNum(wk.limit, 2)} h erlaubt
+                          </span>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="plan-footnote">
+            <Info size={15} />
+            {canPlan
+              ? 'Tippe auf einen Einsatz, um ihn zu bearbeiten, oder auf „Einsatz“ / „Weiterer Einsatz“, um eine Person für den ausgewählten Tag einzuplanen. „Kolonne planen“ oben plant mehrere Mitarbeiter und Geräte gemeinsam.'
+              : 'Deine Einsätze werden von der Bauleitung geplant. Urlaub und Krankheit werden angezeigt.'}
+          </div>
+        </div>
+        </>
       )}
 
       {modal && (

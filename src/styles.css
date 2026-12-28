@@ -4312,6 +4312,26 @@ button.plan-item:hover {
   margin: 0;
 }
 
+/* Material-Lieferschein-Dialog: Mehrfachauswahl der Materialien */
+
+.note-material-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.note-material-row {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.note-material-row.is-disabled {
+  opacity: 0.65;
+}
+
 /* Rapport-Schalter in Material- und Geräteliste */
 
 .rapport-switch {

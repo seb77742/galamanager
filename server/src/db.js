@@ -263,6 +263,9 @@ CREATE TABLE IF NOT EXISTS delivery_note_items (
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_note_items_note ON delivery_note_items(delivery_note_id);
+-- Nachrüstung: Lieferschein-Positionen mit Materialbuchungen verknüpfen (mehrere Materialien je Lieferschein)
+ALTER TABLE delivery_note_items ADD COLUMN IF NOT EXISTS material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_delivery_note_items_material ON delivery_note_items(material_id);
 
 -- Adressen: Kunden und Lieferanten
 CREATE TABLE IF NOT EXISTS addresses (

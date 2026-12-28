@@ -234,10 +234,6 @@ function fileCategoryLabel(kind) {
   return BAUAKTE_CATEGORIES.find((c) => c.key === kind)?.label || 'Datei';
 }
 
-function isPdfFile(name, type) {
-  return type === 'application/pdf' || /\.pdf$/i.test(String(name || ''));
-}
-
 function isPdfNote(note) {
   if (note?.mime_type) return note.mime_type === 'application/pdf';
   return /\.pdf$/i.test(String(note?.filename || ''));
@@ -261,25 +257,10 @@ function fileFitsCategory(file) {
   return PLAN_FILE_TYPES.includes(type) || PLAN_FILE_EXT_RE.test(name);
 }
 
-// Prüft, ob eine Datei in der gewählten Kategorie hochgeladen werden darf:
-// Lieferscheine: nur Bilder (JPG/PNG/WebP) oder PDF; alle anderen Kategorien: alle Dateitypen.
-function fileFitsUploadCategory(file, category) {
-  return category === 'lieferscheine' ? deliveryNoteFits(file) : fileFitsCategory(file);
-}
-
-function unsupportedFilesMessage(count, firstName = '', category = '') {
-  const allowed = category === 'lieferscheine' ? 'Bilder JPG, PNG, WebP oder PDF' : BAUAKTE_TYPES_LABEL;
+function unsupportedFilesMessage(count, firstName = '') {
   return count === 1
-    ? `„${firstName}“ wird nicht unterstützt (erlaubt: ${allowed}) und wurde nicht übernommen.`
-    : `${count} Dateien werden nicht unterstützt (erlaubt: ${allowed}) und wurden nicht übernommen.`;
-}
-
-// Passt eine Datei zum Hochladen als Lieferschein (Bild oder PDF)?
-function deliveryNoteFits(file) {
-  const name = String(file?.name || '');
-  const type = String(file?.type || '');
-  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return true;
-  return PHOTO_TYPES.includes(type) || (PHOTO_EXT_RE.test(name) && (!type || type.startsWith('image/')));
+    ? `„${firstName}“ wird nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurde nicht übernommen.`
+    : `${count} Dateien werden nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurden nicht übernommen.`;
 }
 
 // Datei als Data-URL einlesen (für Upload und Vorschau)
@@ -306,12 +287,6 @@ function prepareProjectFileItem(file) {
   const pdf = type === 'application/pdf' || /\.pdf$/i.test(name);
   const image = !pdf && (PHOTO_TYPES.includes(type) || PHOTO_EXT_RE.test(name));
   return readUploadFile(file, { isPdf: pdf, isImage: image });
-}
-
-function prepareDeliveryNoteItem(file) {
-  const name = String(file?.name || '');
-  const pdf = isPdfFile(name, file?.type);
-  return readUploadFile(file, { isPdf: pdf, isImage: !pdf });
 }
 
 // Automatische Kategorie-Vorauswahl beim Ablegen in „Alle“: nur Bilder → Bilder, sonst Dokumentation
@@ -1864,6 +1839,8 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
 
 function DeliveryNoteViewer({ note, projectId, canDelete, canPlan = false, onCheck, onClose, onDelete }) {
   const pdf = isPdfNote(note);
+  const image = !pdf && PHOTO_TYPES.includes(String(note.mime_type || ''));
+  const ext = fileExtLabel(note.filename);
   const fileUrl = `/api/delivery-notes/${note.id}/file`;
   const isStock = note.kind === 'stock';
   const check = CHECK_META[note.check_status] || CHECK_META.offen;
@@ -1873,24 +1850,41 @@ function DeliveryNoteViewer({ note, projectId, canDelete, canPlan = false, onChe
       title={note.title || 'Lieferschein'}
       subtitle={`${note.filename} · ${fmtSize(note.size_bytes)} · ${note.created_by_name || '–'} · ${fmtDateTime(note.created_at)}`}
       onClose={onClose}
-      size={pdf ? 'xl' : 'lg'}
+      size={pdf ? 'xl' : image ? 'lg' : 'md'}
     >
       {pdf ? (
         <div className="dn-viewer dn-viewer-pdf-wrap">
           <iframe className="dn-viewer-pdf" src={fileUrl} title={note.title || note.filename || 'Lieferschein (PDF)'} />
         </div>
-      ) : (
+      ) : image ? (
         <div className="dn-viewer">
           <img src={fileUrl} alt={note.title || note.filename} />
         </div>
+      ) : (
+        <div className="dn-viewer dn-viewer-file">
+          <span className="dn-viewer-file-icon" aria-hidden="true">
+            <FileText size={48} />
+          </span>
+          <strong>{note.filename}</strong>
+          <span className="cell-sub">
+            {ext ? `${ext}-Datei` : 'Dokument'} · {fmtSize(note.size_bytes)} · Vorschau im Browser nicht möglich – bitte
+            herunterladen.
+          </span>
+        </div>
       )}
-      {pdf && (
+      {pdf ? (
         <div className="dn-viewer-pdf-actions">
           <a className="btn btn-sm btn-ghost" href={fileUrl} target="_blank" rel="noreferrer">
             <FileText size={14} /> PDF in neuem Tab öffnen
           </a>
         </div>
-      )}
+      ) : !image ? (
+        <div className="dn-viewer-pdf-actions">
+          <a className="btn btn-sm btn-ghost" href={fileUrl} download={note.filename}>
+            <Download size={14} /> Datei herunterladen
+          </a>
+        </div>
+      ) : null}
       {note.note && <p className="dn-viewer-note">{note.note}</p>}
 
       {!isStock && (
@@ -2383,25 +2377,22 @@ function BauakteUploadModal({ projectId, kind, canPlan = false, bestellungen = [
   // Bereits eingelesene Dateien (per Dateiauswahl, Kamera oder Drag & Drop in der Bauakte)
   const [files, setFiles] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return [];
-    return initialFiles.filter((f) => fileFitsUploadCategory(f, category));
+    return initialFiles.filter((f) => fileFitsCategory(f));
   });
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return '';
-    const rejected = initialFiles.filter((f) => !fileFitsUploadCategory(f, category));
+    const rejected = initialFiles.filter((f) => !fileFitsCategory(f));
     if (rejected.length === 0) return '';
-    return unsupportedFilesMessage(rejected.length, rejected[0].name, category);
+    return unsupportedFilesMessage(rejected.length, rejected[0].name);
   });
   const [busy, setBusy] = useState(false);
 
-  // Kategorie wechseln: Dateien, die in der neuen Kategorie nicht erlaubt sind, werden mit Hinweis entfernt
+  // Kategorie wechseln: alle Dateitypen sind in jeder Kategorie erlaubt, gewählte Dateien bleiben erhalten
   function changeCategory(next) {
     if (next === category || busy) return;
-    const kept = files.filter((f) => fileFitsUploadCategory(f, next));
-    const removed = files.filter((f) => !fileFitsUploadCategory(f, next));
     setCategory(next);
-    setFiles(kept);
-    setError(removed.length > 0 ? unsupportedFilesMessage(removed.length, removed[0].name, next) : '');
+    setError('');
     if (next !== 'bild') setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
   }
 
@@ -2457,11 +2448,11 @@ function BauakteUploadModal({ projectId, kind, canPlan = false, bestellungen = [
       setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
       return;
     }
-    const fits = list.filter((f) => fileFitsUploadCategory(f, category));
-    const rejectedList = list.filter((f) => !fileFitsUploadCategory(f, category));
+    const fits = list.filter((f) => fileFitsCategory(f));
+    const rejectedList = list.filter((f) => !fileFitsCategory(f));
     const rejected = rejectedList.length;
     if (fits.length === 0) {
-      setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name, category));
+      setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
       return;
     }
     const room = MAX_BAUAKTE_FILES - files.length;
@@ -2471,13 +2462,11 @@ function BauakteUploadModal({ projectId, kind, canPlan = false, bestellungen = [
     }
     const accepted = fits.slice(0, room);
     try {
-      const items = await Promise.all(
-        accepted.map((f) => (isLieferschein ? prepareDeliveryNoteItem(f) : prepareProjectFileItem(f)))
-      );
+      const items = await Promise.all(accepted.map((f) => prepareProjectFileItem(f)));
       setFiles((prev) => [...prev, ...items]);
       // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
       if (isBild && source === 'camera') requestLocation();
-      if (rejected > 0) setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name, category));
+      if (rejected > 0) setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
       else if (fits.length > room) {
         setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
       }
@@ -2643,22 +2632,17 @@ function BauakteUploadModal({ projectId, kind, canPlan = false, bestellungen = [
           />
         </div>
         <p className="field-hint">
-          {isLieferschein ? (
-            'JPG, PNG, WebP oder PDF, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.'
-          ) : (
-            <>
-              PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien
-              können gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
-              {isBild
-                ? ' GPS-Daten aus Bilddateien werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
-                : ''}
-              {isDoc
-                ? canPlan
-                  ? ' Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
-                  : ' Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'
-                : ''}
-            </>
-          )}
+          PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien können
+          gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+          {isBild
+            ? ' GPS-Daten aus Bilddateien werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
+            : ''}
+          {isLieferschein && multiple ? ' Jede Datei wird als eigener Lieferschein angelegt.' : ''}
+          {isDoc
+            ? canPlan
+              ? ' Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
+              : ' Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'
+            : ''}
         </p>
         {files.length > 0 && (
           <div className="dn-picked-list">
@@ -2942,57 +2926,54 @@ function StockNoteViewer({ note, canDelete, onClose, onDelete }) {
   );
 }
 
-function StockDeliveryModal({ project, stockItems, onClose, onSaved }) {
+// Lieferschein (PDF, aus Lager) aus einer oder mehreren Materialbuchungen desselben Tages erstellen
+function MaterialDeliveryNoteModal({ project, materials, material, onClose, onSaved }) {
   const toast = useToast();
-  const defaultRecipient = [project.client, project.address].filter(Boolean).join('\n');
-  const [form, setForm] = useState({ title: '', recipient: defaultRecipient, note: '' });
-  const [lines, setLines] = useState(() => [{ stock_item_id: '', quantity: '' }]);
+  const day = berlinISODate(material.created_at);
+  const candidates = useMemo(
+    () =>
+      materials
+        .filter(
+          (m) => (m.origin === 'vom_lager' || m.origin === 'zum_lager') && berlinISODate(m.created_at) === day
+        )
+        .sort((a, b) => a.id - b.id),
+    [materials, day]
+  );
+  const [selectedIds, setSelectedIds] = useState(() => [material.id]);
+  const [form, setForm] = useState({
+    title: '',
+    recipient: [project.client, project.address].filter(Boolean).join('\n'),
+    note: '',
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function setLine(index, key, value) {
-    setLines((ls) => ls.map((l, i) => (i === index ? { ...l, [key]: value } : l)));
-  }
-
-  function addLine() {
-    setLines((ls) => [...ls, { stock_item_id: '', quantity: '' }]);
-  }
-
-  function removeLine(index) {
-    setLines((ls) => (ls.length === 1 ? [{ stock_item_id: '', quantity: '' }] : ls.filter((_, i) => i !== index)));
+  function toggle(id) {
+    if (busy) return;
+    setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    if (stockItems.length === 0) return;
-    const merged = new Map();
-    for (const l of lines) {
-      if (!l.stock_item_id && !String(l.quantity).trim()) continue; // leere Zeile ignorieren
-      if (!l.stock_item_id) return setError('Bitte für jede Zeile ein Lagermaterial auswählen.');
-      const qty = Number(l.quantity);
-      if (!Number.isFinite(qty) || qty <= 0) return setError('Bitte für jede Zeile eine Menge größer als 0 angeben.');
-      const id = Number(l.stock_item_id);
-      merged.set(id, Math.round(((merged.get(id) || 0) + qty) * 100) / 100);
-    }
-    if (merged.size === 0) return setError('Bitte mindestens eine Position aus dem Lager auswählen.');
-    const items = [];
-    for (const [id, qty] of merged) {
-      const s = stockItems.find((x) => x.id === id);
-      if (s && qty > s.stock) {
-        return setError(
-          `Nicht genügend Bestand für „${s.name}“: verfügbar ${fmtNum(s.stock, 2)} ${s.unit}, angefordert ${fmtNum(qty, 2)} ${s.unit}.`
-        );
-      }
-      items.push({ stock_item_id: id, quantity: qty });
-    }
+    if (selectedIds.length === 0) return setError('Bitte mindestens ein Material auswählen.');
     setBusy(true);
     try {
-      await api('/delivery-notes/stock', {
+      await api('/materials/delivery-note', {
         method: 'POST',
-        body: { project_id: project.id, title: form.title, recipient: form.recipient, note: form.note, items },
+        body: {
+          project_id: project.id,
+          material_ids: selectedIds,
+          title: form.title,
+          recipient: form.recipient,
+          note: form.note,
+        },
       });
-      toast('Lieferschein wurde erstellt.');
+      toast(
+        selectedIds.length === 1
+          ? 'Lieferschein wurde erstellt und in der Bauakte gespeichert.'
+          : `Lieferschein für ${selectedIds.length} Materialien wurde erstellt und in der Bauakte gespeichert.`
+      );
       onSaved();
       onClose();
     } catch (err) {
@@ -3002,114 +2983,83 @@ function StockDeliveryModal({ project, stockItems, onClose, onSaved }) {
     }
   }
 
+  const dateLabel = day ? day.split('-').reverse().join('.') : '';
   return (
     <Modal
-      title="Lieferschein aus Lager erstellen"
-      subtitle={`${project.project_number} · ${project.name}`}
+      title="Lieferschein erstellen"
+      subtitle={`Materialien vom ${dateLabel} – mehrere Materialien werden zu einem Lieferschein (PDF) zusammengefasst`}
       onClose={busy ? undefined : onClose}
-      size="lg"
+      size="md"
     >
-      {stockItems.length === 0 ? (
-        <div className="form">
-          <div className="alert alert-info">
-            Es ist noch kein Lagermaterial erfasst. Lege zuerst auf der Seite „Material“ → „Lagermaterial“ Artikel mit
-            Bestand und Einheit an.
+      <form onSubmit={submit} className="form">
+        <div className="field">
+          <span className="field-label">Materialien (Verbucht am {dateLabel})</span>
+          <div className="note-material-list">
+            {candidates.map((m) => {
+              const linked = Boolean(m.delivery_note_id);
+              const checked = selectedIds.includes(m.id);
+              const om = ORIGIN_META[m.origin] || { label: m.origin || '–', tone: 'gray' };
+              return (
+                <label key={m.id} className={`dn-check note-material-row ${linked ? 'is-disabled' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={busy || linked}
+                    onChange={() => toggle(m.id)}
+                  />
+                  <span className="dn-check-text">
+                    <strong>{m.name}</strong>
+                    <span className="cell-sub">
+                      {fmtNum(m.quantity, 2)} {m.unit} · {om.label}
+                      {linked ? ' · hat bereits einen Lieferschein' : ''}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Schließen
-            </button>
-            <Link to="/material" className="btn btn-primary">
-              Zur Seite Material
-            </Link>
-          </div>
+          <span className="field-hint">
+            „Vom Lager“: die Menge wird beim Erstellen vom passenden Lagerartikel abgebucht. „Zum Lager“: die Menge wurde
+            dem Lager bereits gutgeschrieben (keine weitere Bestandsänderung). Der Lieferschein erscheint zusätzlich in
+            der Bauakte unter „Lieferscheine“.
+          </span>
         </div>
-      ) : (
-        <form onSubmit={submit} className="form">
-          <div className="form">
-            <span className="field-label">Material aus dem Lager</span>
-            <div className="stock-lines">
-              {lines.map((l, i) => {
-                const selected = stockItems.find((s) => String(s.id) === String(l.stock_item_id));
-                return (
-                  <div className="stock-line" key={i}>
-                    <select
-                      value={l.stock_item_id}
-                      onChange={(e) => setLine(i, 'stock_item_id', e.target.value)}
-                      aria-label={`Lagermaterial Zeile ${i + 1}`}
-                      autoFocus={i === 0}
-                    >
-                      <option value="">Material wählen …</option>
-                      {stockItems.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} (Bestand: {fmtNum(s.stock, 2)} {s.unit})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      value={l.quantity}
-                      onChange={(e) => setLine(i, 'quantity', e.target.value)}
-                      placeholder="Menge"
-                      aria-label={`Menge Zeile ${i + 1}`}
-                    />
-                    <span className="stock-unit">{selected ? selected.unit : ''}</span>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn-danger"
-                      title="Zeile entfernen"
-                      aria-label={`Zeile ${i + 1} entfernen`}
-                      onClick={() => removeLine(i)}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-            <div>
-              <button type="button" className="link-btn" onClick={addLine}>
-                + Weitere Position
-              </button>
-            </div>
-          </div>
-          <div className="form-grid form-grid-2">
-            <Field label="Bezeichnung" hint="optional, z. B. Lieferschein Baustoffe">
-              <input
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="Lieferschein"
-              />
-            </Field>
-            <Field label="Notiz" hint="optional">
-              <input
-                value={form.note}
-                onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
-                placeholder="z. B. Lieferung an Baustelle"
-              />
-            </Field>
-          </div>
-          <Field label="Empfänger" hint="wird im PDF als Empfänger angezeigt">
-            <textarea
-              rows={2}
-              value={form.recipient}
-              onChange={(e) => setForm((f) => ({ ...f, recipient: e.target.value }))}
-              placeholder="Name, Straße, Ort"
-            />
-          </Field>
-          {error && <div className="alert alert-error">{error}</div>}
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-              Abbrechen
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Wird erstellt …' : 'Lieferschein erstellen'}
-            </button>
-          </div>
-        </form>
-      )}
+        <Field label="Bezeichnung" hint="optional – ohne Angabe automatisch">
+          <input
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+            placeholder={selectedIds.length > 1 ? `z. B. Lieferschein ${dateLabel}` : 'z. B. Lieferschein Baustoffe'}
+          />
+        </Field>
+        <Field label="Empfänger" hint="wird im PDF als Empfänger angezeigt">
+          <textarea
+            rows={2}
+            value={form.recipient}
+            onChange={(e) => setForm((f) => ({ ...f, recipient: e.target.value }))}
+            placeholder="Name, Straße, Ort"
+          />
+        </Field>
+        <Field label="Notiz" hint="optional">
+          <input
+            value={form.note}
+            onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
+            placeholder="z. B. Lieferung an Baustelle"
+          />
+        </Field>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || selectedIds.length === 0}>
+            {busy
+              ? 'Wird erstellt …'
+              : selectedIds.length > 1
+                ? `Lieferschein für ${selectedIds.length} Materialien erstellen`
+                : 'Lieferschein erstellen'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -3318,22 +3268,18 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     }
     setDropBusy(true);
     try {
-      if (category === 'lieferscheine') {
-        const fitting = dropped.filter((f) => deliveryNoteFits(f));
-        const rejected = dropped.length - fitting.length;
-        if (rejected > 0) {
-          toast(
-            `${rejected === 1 ? '1 Datei passt' : `${rejected} Dateien passen`} nicht zu Lieferscheinen (nur Bilder JPG, PNG, WebP oder PDF) und ${rejected === 1 ? 'wurde' : 'wurden'} ignoriert.`,
-            'error'
-          );
-        }
-        if (fitting.length === 0) return;
-        const items = await Promise.all(fitting.map((f) => prepareDeliveryNoteItem(f)));
-        onAddFile('lieferscheine', items);
-        return;
+      // In allen Kategorien (auch Lieferscheine) gelten dieselben erlaubten Dateitypen
+      const fitting = dropped.filter((f) => fileFitsCategory(f));
+      const rejected = dropped.length - fitting.length;
+      if (rejected > 0) {
+        toast(
+          `${rejected === 1 ? '1 Datei wird' : `${rejected} Dateien werden`} nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und ${rejected === 1 ? 'wurde' : 'wurden'} ignoriert.`,
+          'error'
+        );
       }
-      const target = category !== 'alle' ? category : guessBauakteCategory(dropped);
-      const items = await Promise.all(dropped.map((f) => prepareProjectFileItem(f)));
+      if (fitting.length === 0) return;
+      const target = category !== 'alle' ? category : guessBauakteCategory(fitting);
+      const items = await Promise.all(fitting.map((f) => prepareProjectFileItem(f)));
       onAddFile(target, items);
     } catch (err) {
       toast(err.message || 'Die Dateien konnten nicht gelesen werden.', 'error');
@@ -3354,8 +3300,8 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     if (notes.length === 0) {
       return (
         <p className="bauakte-empty">
-          Noch keine Lieferscheine in dieser Kategorie. Wähle „+ Datei hinzufügen“ und lade ein Bild oder PDF eines
-          Lieferscheins hoch.
+          Noch keine Lieferscheine in dieser Kategorie. Wähle „+ Datei hinzufügen“ und lade eine Datei (PDF, Bild,
+          Word, Excel, PowerPoint oder DWG) hoch.
         </p>
       );
     }
@@ -3363,22 +3309,24 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
       <div className="dn-grid">
         {notes.map((n) => {
           const pdf = n.kind !== 'stock' && isPdfNote(n);
+          const image = n.kind !== 'stock' && !pdf && PHOTO_TYPES.includes(String(n.mime_type || ''));
+          const ext = n.kind !== 'stock' ? fileExtLabel(n.filename) : '';
           return (
             <button
               key={n.id}
               type="button"
               className="dn-tile"
               onClick={() => onOpenNote(n)}
-              title={pdf ? 'PDF-Lieferschein ansehen' : 'Lieferschein ansehen'}
+              title={pdf ? 'PDF-Lieferschein ansehen' : image ? 'Lieferschein ansehen' : 'Lieferschein öffnen'}
             >
               {n.kind === 'stock' ? (
                 <span className="dn-thumb dn-thumb-doc">
                   <FileText size={42} />
                 </span>
-              ) : pdf ? (
+              ) : pdf || !image ? (
                 <span className="dn-thumb dn-thumb-doc dn-thumb-pdf">
                   <FileText size={42} />
-                  <span className="dn-thumb-tag">PDF</span>
+                  <span className="dn-thumb-tag">{pdf ? 'PDF' : ext || 'DATEI'}</span>
                 </span>
               ) : (
                 <span className="dn-thumb">
@@ -3393,6 +3341,11 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
                   </span>
                 )}
                 {pdf && <span className="cell-sub">PDF · {fmtSize(n.size_bytes)}</span>}
+                {!pdf && !image && n.kind !== 'stock' && (
+                  <span className="cell-sub">
+                    {ext ? `${ext}-Datei` : 'Dokument'} · {fmtSize(n.size_bytes)}
+                  </span>
+                )}
                 {n.bestellung_nummer && <span className="cell-sub">Bestellung {n.bestellung_nummer}</span>}
                 {n.kind !== 'stock' && n.check_status && n.check_status !== 'offen' && (
                   <span className={`badge badge-${CHECK_META[n.check_status]?.tone || 'gray'} dn-tile-check`}>
@@ -3586,7 +3539,6 @@ export default function ProjectDetail() {
   const [projectDevices, setProjectDevices] = useState([]);
   const [notes, setNotes] = useState([]);
   const [projectFiles, setProjectFiles] = useState([]);
-  const [stockItems, setStockItems] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
   const [lvHeader, setLvHeader] = useState(() => emptyLvHeader());
   const [loading, setLoading] = useState(true);
@@ -3606,7 +3558,8 @@ export default function ProjectDetail() {
   const [btDeleting, setBtDeleting] = useState(null);
   const [btDeleteBusy, setBtDeleteBusy] = useState(false);
   const [btDeleteError, setBtDeleteError] = useState('');
-  const [stockModalOpen, setStockModalOpen] = useState(false);
+  // Material, für das über die Spalte „Lieferschein“ ein Lieferschein erstellt wird
+  const [noteCreateFor, setNoteCreateFor] = useState(null);
   const [fileUpload, setFileUpload] = useState(null);
   const [fileViewer, setFileViewer] = useState(null);
   const [deletingFile, setDeletingFile] = useState(null);
@@ -3689,13 +3642,12 @@ export default function ProjectDetail() {
       api(`/materials${qs({ project_id: id })}`),
       api(`/lv${qs({ project_id: id })}`),
       api(`/delivery-notes${qs({ project_id: id })}`),
-      api('/stock-items'),
       api('/devices'),
       api(`/project-devices${qs({ project_id: id })}`),
       api(`/bautagebuch${qs({ project_id: id })}`),
       api(`/project-files${qs({ project_id: id })}`),
     ])
-      .then(([p, t, m, l, dn, s, dev, pd, bt, pf]) => {
+      .then(([p, t, m, l, dn, dev, pd, bt, pf]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
@@ -3704,7 +3656,6 @@ export default function ProjectDetail() {
         setLvTitles(l.titles || []);
         setLvHeader(l.header || emptyLvHeader());
         setNotes(dn.notes);
-        setStockItems(s.items);
         setDevices(dev.devices);
         setProjectDevices(pd.items);
         setProjectFiles(pf.files || []);
@@ -4387,30 +4338,20 @@ export default function ProjectDetail() {
           </>
         }
         actions={
-          <>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModalOpen(true)}>
-              <FileText size={15} /> Aus Lager erstellen
-            </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterialModal({ material: null })}>
-              <Plus size={15} /> Material hinzufügen
-            </button>
-          </>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterialModal({ material: null })}>
+            <Plus size={15} /> Material hinzufügen
+          </button>
         }
       >
         {materials.length === 0 ? (
           <EmptyState
             icon={Package}
             title="Noch kein Material erfasst"
-            text="Füge Material für dieses Projekt hinzu – z. B. vom Lager, zum Lager oder von einem Lieferanten. Dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden. Über „Aus Lager erstellen“ kannst du außerdem einen Lieferschein aus dem Lagermaterial erstellen."
+            text="Füge Material für dieses Projekt hinzu – z. B. vom Lager, zum Lager oder von einem Lieferanten. Dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden. Für Materialien „Vom Lager“ oder „Zum Lager“ kannst du anschließend in der Spalte „Lieferschein“ einen Lieferschein erstellen."
             action={
-              <div className="empty-actions">
-                <button type="button" className="btn btn-primary" onClick={() => setMaterialModal({ material: null })}>
-                  <Plus size={16} /> Material hinzufügen
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setStockModalOpen(true)}>
-                  <FileText size={16} /> Aus Lager erstellen
-                </button>
-              </div>
+              <button type="button" className="btn btn-primary" onClick={() => setMaterialModal({ material: null })}>
+                <Plus size={16} /> Material hinzufügen
+              </button>
             }
           />
         ) : (
@@ -4485,6 +4426,15 @@ export default function ProjectDetail() {
                           >
                             <FileText size={14} /> {m.delivery_note_kind === 'stock' ? 'PDF' : 'Ansehen'}
                           </a>
+                        ) : m.origin === 'vom_lager' || m.origin === 'zum_lager' ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            title="Lieferschein für dieses Material (und weitere Materialien desselben Tages) erstellen"
+                            onClick={() => setNoteCreateFor(m)}
+                          >
+                            <Plus size={14} /> Lieferschein erstellen
+                          </button>
                         ) : (
                           <span className="muted">–</span>
                         )}
@@ -5058,11 +5008,12 @@ export default function ProjectDetail() {
         </ConfirmDialog>
       )}
 
-      {stockModalOpen && (
-        <StockDeliveryModal
+      {noteCreateFor && (
+        <MaterialDeliveryNoteModal
           project={project}
-          stockItems={stockItems}
-          onClose={() => setStockModalOpen(false)}
+          materials={materials}
+          material={noteCreateFor}
+          onClose={() => setNoteCreateFor(null)}
           onSaved={reload}
         />
       )}

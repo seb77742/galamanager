@@ -23,6 +23,10 @@ const MATERIAL_SELECT = `
     LEFT JOIN LATERAL (
       SELECT d.id, d.filename, d.created_at, (d.data IS NULL) AS is_stock FROM delivery_notes d
        WHERE d.material_id = m.id
+          OR EXISTS (
+            SELECT 1 FROM delivery_note_items i
+             WHERE i.delivery_note_id = d.id AND i.material_id = m.id
+          )
        ORDER BY d.id DESC LIMIT 1
     ) dn ON true
 `;
@@ -114,6 +118,85 @@ async function removeFromStock(client, stockItemId, quantity) {
   await client.query('UPDATE stock_items SET stock = GREATEST(0, stock - $1) WHERE id = $2', [quantity, stockItemId]);
 }
 
+/**
+ * Bestandsseite einer Materialposition für einen Lieferschein (PDF, aus Lager):
+ * - „vom_lager“: passenden Lagerartikel suchen und Menge abbuchen (fehlt er → 400, zu wenig → 409);
+ *   der Lagerartikel wird am Material vermerkt.
+ * - „zum_lager“: Bestand wurde bei der Materialbuchung bereits erhöht – keine weitere Bestandsänderung.
+ * Gibt die Position für delivery_note_items zurück.
+ */
+async function prepareMaterialNoteItem(client, material) {
+  let noteStockItemId = null;
+  if (material.origin === 'vom_lager') {
+    // Passenden Lagerartikel suchen und Menge abbuchen
+    const stockItemId = await findStockItem(client, { name: material.name, unit: material.unit }, material.stock_item_id || null);
+    if (!stockItemId) {
+      throw new HttpError(
+        400,
+        `Kein passender Lagerartikel für „${material.name}“ (${material.unit}) gefunden. Bitte den Artikel im Lagermaterial anlegen oder die Lieferschein-Erstellung abwählen.`
+      );
+    }
+    const upd = await client.query(
+      'UPDATE stock_items SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING id',
+      [material.quantity, stockItemId]
+    );
+    if (!upd.rows[0]) {
+      const cur = await client.query('SELECT name, unit, stock FROM stock_items WHERE id = $1', [stockItemId]);
+      const s = cur.rows[0];
+      throw new HttpError(
+        409,
+        `Nicht genügend Bestand für „${s.name}“: verfügbar ${s.stock} ${s.unit}, angefordert ${material.quantity} ${material.unit}.`
+      );
+    }
+    await client.query('UPDATE materials SET stock_item_id = $1 WHERE id = $2', [stockItemId, material.id]);
+    noteStockItemId = stockItemId;
+  }
+  // „Zum Lager“: kein stock_item_id an der Lieferscheinposition – der Bestand wurde bereits bei der
+  // Materialbuchung erhöht; ein späteres Löschen des Lieferscheins darf den Bestand nicht erneut verändern.
+  return {
+    material_id: material.id,
+    stock_item_id: noteStockItemId,
+    name: material.name,
+    quantity: material.quantity,
+    unit: material.unit,
+  };
+}
+
+/**
+ * Legt einen Lieferschein (PDF, aus Lager) mit den Positionen der übergebenen Materialien an
+ * und verknüpft ihn mit dem Projekt sowie über delivery_note_items.material_id mit den Materialien.
+ */
+async function createMaterialDeliveryNote(client, { project, materials, title, recipient, note, userId, bookedOn }) {
+  const items = [];
+  for (const material of materials) {
+    items.push(await prepareMaterialNoteItem(client, material));
+  }
+  let defaultTitle = `Lieferschein – ${materials[0].name}`;
+  if (materials.length > 1) {
+    const dateLabel = bookedOn ? bookedOn.split('-').reverse().join('.') : '';
+    defaultTitle = dateLabel ? `Lieferschein – ${dateLabel}` : `Lieferschein – ${materials.length} Materialien`;
+  }
+  const finalTitle = (title || defaultTitle).slice(0, 200);
+  const finalRecipient =
+    recipient || [project.client, project.address].filter(Boolean).join('\n');
+  const noteIns = await client.query(
+    `INSERT INTO delivery_notes (project_id, material_id, title, recipient, note, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [project.id, materials.length === 1 ? materials[0].id : null, finalTitle, finalRecipient || null, note || null, userId]
+  );
+  const noteId = noteIns.rows[0].id;
+  let order = 0;
+  for (const it of items) {
+    order += 1;
+    await client.query(
+      `INSERT INTO delivery_note_items (delivery_note_id, material_id, stock_item_id, name, quantity, unit, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [noteId, it.material_id, it.stock_item_id, it.name, it.quantity, it.unit, order]
+    );
+  }
+  return noteId;
+}
+
 // Materialliste (alle Projekte oder gefiltert nach project_id)
 router.get('/', async (req, res) => {
   const params = [];
@@ -164,49 +247,21 @@ router.post('/', async (req, res) => {
     }
 
     if (withNote) {
-      if (data.origin === 'vom_lager') {
-        // Lieferschein aus dem Lager: passenden Lagerartikel suchen und Menge abbuchen
-        stockId = await findStockItem(client, data, null);
-        if (!stockId) {
-          throw new HttpError(
-            400,
-            `Kein passender Lagerartikel für „${data.name}“ (${data.unit}) gefunden. Bitte den Artikel im Lagermaterial anlegen oder die Lieferschein-Erstellung abwählen.`
-          );
-        }
-        const upd = await client.query(
-          'UPDATE stock_items SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING id',
-          [data.quantity, stockId]
-        );
-        if (!upd.rows[0]) {
-          const cur = await client.query('SELECT name, unit, stock FROM stock_items WHERE id = $1', [stockId]);
-          const s = cur.rows[0];
-          throw new HttpError(
-            409,
-            `Nicht genügend Bestand für „${s.name}“: verfügbar ${s.stock} ${s.unit}, angefordert ${data.quantity} ${data.unit}.`
-          );
-        }
-        await client.query('UPDATE materials SET stock_item_id = $1 WHERE id = $2', [stockId, materialId]);
-      }
-      // Lieferschein (PDF) mit genau dieser Materialposition anlegen und mit dem Material verknüpfen;
-      // bei „Zum Lager“ wurde der Bestand bereits durch die Materialbuchung erhöht (kein weiterer Bestandseffekt).
-      const recipient = [proj.rows[0].client, proj.rows[0].address].filter(Boolean).join('\n');
-      const noteIns = await client.query(
-        `INSERT INTO delivery_notes (project_id, material_id, title, recipient, note, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-        [
-          data.project_id,
-          materialId,
-          `Lieferschein – ${data.name}`.slice(0, 200),
-          recipient || null,
-          data.note || null,
-          req.user.id,
-        ]
-      );
-      await client.query(
-        `INSERT INTO delivery_note_items (delivery_note_id, stock_item_id, name, quantity, unit, sort_order)
-         VALUES ($1,$2,$3,$4,$5,1)`,
-        [noteIns.rows[0].id, stockId, data.name, data.quantity, data.unit]
-      );
+      await createMaterialDeliveryNote(client, {
+        project: proj.rows[0],
+        materials: [
+          {
+            id: materialId,
+            name: data.name,
+            quantity: data.quantity,
+            unit: data.unit,
+            origin: data.origin,
+            stock_item_id: stockId,
+          },
+        ],
+        note: data.note,
+        userId: req.user.id,
+      });
     }
     if (image) {
       await insertDeliveryNote(client, {
@@ -227,6 +282,79 @@ router.post('/', async (req, res) => {
 
   const created = await pool.query(`${materialSelectFor(req.user)} WHERE m.id = $1`, [materialId]);
   res.status(201).json({ material: created.rows[0] });
+});
+
+// Lieferschein (PDF, aus Lager) für mehrere Materialien desselben Tages erstellen – alle Rollen.
+// Die Materialien müssen zum Projekt gehören, vom Typ „vom_lager“ oder „zum_lager“ sein, am selben Tag
+// verbucht sein und dürfen noch keinen Lieferschein haben. Der Lieferschein erscheint zusätzlich in der Bauakte.
+router.post('/delivery-note', async (req, res) => {
+  const body = req.body || {};
+  const projectId = Number(body.project_id);
+  const rawIds = Array.isArray(body.material_ids) ? body.material_ids : [];
+  const materialIds = [
+    ...new Set(rawIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)),
+  ];
+  if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (materialIds.length === 0) throw new HttpError(400, 'Bitte mindestens ein Material auswählen.');
+  const proj = await pool.query('SELECT id, client, address FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  const project = proj.rows[0];
+
+  const client = await pool.connect();
+  let noteId = null;
+  try {
+    await client.query('BEGIN');
+    const matsRes = await client.query(
+      `SELECT id, name, quantity, unit, origin, stock_item_id,
+              to_char((created_at AT TIME ZONE 'Europe/Berlin')::date, 'YYYY-MM-DD') AS booked_on
+         FROM materials
+        WHERE id = ANY($1::int[]) AND project_id = $2
+        ORDER BY id`,
+      [materialIds, projectId]
+    );
+    const mats = matsRes.rows;
+    if (mats.length !== materialIds.length) {
+      throw new HttpError(400, 'Mindestens ein ausgewähltes Material wurde nicht gefunden.');
+    }
+    const ineligible = mats.find((m) => m.origin !== 'vom_lager' && m.origin !== 'zum_lager');
+    if (ineligible) {
+      throw new HttpError(
+        400,
+        `Für „${ineligible.name}“ kann kein Lieferschein aus dem Lager erstellt werden (nur „Vom Lager“ oder „Zum Lager“).`
+      );
+    }
+    const days = [...new Set(mats.map((m) => m.booked_on))];
+    if (days.length > 1) {
+      throw new HttpError(400, 'Es können nur Materialien vom selben Tag zu einem Lieferschein zusammengefasst werden.');
+    }
+    const linked = await client.query(
+      `SELECT m.name FROM materials m
+        WHERE m.id = ANY($1::int[])
+          AND (EXISTS (SELECT 1 FROM delivery_notes d WHERE d.material_id = m.id)
+               OR EXISTS (SELECT 1 FROM delivery_note_items i WHERE i.material_id = m.id))
+        ORDER BY m.id LIMIT 1`,
+      [materialIds]
+    );
+    if (linked.rows[0]) {
+      throw new HttpError(409, `Für „${linked.rows[0].name}“ existiert bereits ein Lieferschein.`);
+    }
+    noteId = await createMaterialDeliveryNote(client, {
+      project,
+      materials: mats,
+      title: clean(body.title),
+      recipient: clean(body.recipient),
+      note: clean(body.note),
+      userId: req.user.id,
+      bookedOn: days[0],
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ note_id: noteId });
 });
 
 // Rapport-Kennzeichnung setzen/aufheben – alle angemeldeten Rollen (wie im Bautagebuch)

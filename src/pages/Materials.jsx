@@ -812,8 +812,7 @@ export default function Materials() {
           <div>
             <h3>Lagermaterial</h3>
             <p>
-              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand – daraus lassen sich in den
-              Projektdetails (Materialliste) Lieferscheine erstellen.
+              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand
             </p>
           </div>
         </div>

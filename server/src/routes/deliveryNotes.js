@@ -3,8 +3,23 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import { sendDeliveryNotePdf } from '../deliveryNotePdf.js';
-import { decodeDeliveryNoteFileBase64 } from '../imageUtils.js';
+import { decodeProjectDocumentBase64 } from '../imageUtils.js';
 import { fetchBestellungDetail } from '../bestellungen.js';
+
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const NOTE_MIME_EXT = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'image/vnd.dwg': 'dwg',
+};
 
 const router = Router();
 
@@ -53,20 +68,23 @@ router.get('/', async (req, res) => {
   res.json({ notes: rows });
 });
 
-// Datei eines hochgeladenen Lieferscheins: Bild (JPG/PNG/WebP) oder PDF
+// Datei eines hochgeladenen Lieferscheins: PDF/Bilder inline, Office/DWG als Download
 async function sendUploadedNoteFile(req, res) {
   const id = Number(req.params.id);
   const { rows } = await pool.query('SELECT filename, mime_type, data FROM delivery_notes WHERE id = $1', [id]);
   const note = rows[0];
   if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
   if (!note.data) throw new HttpError(404, 'Dieser Lieferschein hat keine Datei (aus Lagermaterial erstellt).');
+  const name = note.filename || 'lieferschein';
+  const ascii = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
   res.setHeader('Content-Type', note.mime_type);
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (note.mime_type === 'application/pdf') {
-    const name = note.filename || 'lieferschein.pdf';
-    const ascii = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Disposition', `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  } else if (!IMAGE_MIMES.includes(note.mime_type)) {
+    // Word, Excel, PowerPoint, DWG: zum Herunterladen ausliefern
+    res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`);
   }
   res.send(note.data);
 }
@@ -97,7 +115,9 @@ router.get('/:id/pdf', async (req, res) => {
   sendDeliveryNotePdf(res, note, proj.rows[0] || {});
 });
 
-// Lieferschein-Datei hochladen (Bild oder PDF als Base64) – alle angemeldeten Rollen
+// Lieferschein-Datei hochladen (Base64) – alle angemeldeten Rollen; in der Kategorie „Lieferscheine“
+// sind dieselben Dateitypen erlaubt wie in den übrigen Bauakte-Kategorien (PDF, JPG/PNG/WebP,
+// Word/Excel/PowerPoint, DWG; Signaturprüfung).
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
@@ -105,11 +125,12 @@ router.post('/', async (req, res) => {
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
-  const { buf, mime } = decodeDeliveryNoteFileBase64(body.data_base64);
+  const filenameInput = clean(body.filename);
+  const { buf, mime } = decodeProjectDocumentBase64(body.data_base64, filenameInput);
 
   const title = clean(body.title);
   const note = clean(body.note);
-  const filename = (clean(body.filename) || (mime === 'application/pdf' ? 'lieferschein.pdf' : 'lieferschein')).slice(0, 200);
+  const filename = (filenameInput || `lieferschein.${NOTE_MIME_EXT[mime] || 'bin'}`).slice(0, 200);
 
   // Optionale Verknüpfung mit einer Bestellung / Preisvereinbarung des Projekts (nur Admin/Bauleiter)
   let bestellungId = null;
@@ -324,10 +345,17 @@ router.delete('/:id', async (req, res) => {
   try {
     await client.query('BEGIN');
     if (rows[0].is_stock) {
+      // Pro Lagerartikel die Summe aller Positionen zurückbuchen (mehrere Positionen können denselben Artikel betreffen)
       await client.query(
-        `UPDATE stock_items s SET stock = s.stock + i.quantity
-           FROM delivery_note_items i
-          WHERE i.delivery_note_id = $1 AND i.stock_item_id = s.id`,
+        `UPDATE stock_items s
+            SET stock = s.stock + t.qty
+           FROM (
+             SELECT i.stock_item_id, SUM(i.quantity) AS qty
+               FROM delivery_note_items i
+              WHERE i.delivery_note_id = $1 AND i.stock_item_id IS NOT NULL
+              GROUP BY i.stock_item_id
+           ) t
+          WHERE s.id = t.stock_item_id`,
         [id]
       );
     }

@@ -808,14 +808,6 @@ export default function Materials() {
       </div>
 
       <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3>Lagermaterial</h3>
-            <p>
-              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand
-            </p>
-          </div>
-        </div>
         {stockWarnings.length > 0 && (
           <div className="alert alert-warn stock-warn-banner">
             <AlertTriangle size={17} />

@@ -154,7 +154,7 @@ function RecentEntriesCard({
         <div className="mini-empty">Noch keine Zeiteinträge vorhanden.</div>
       ) : (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table dash-recent-table">
             <thead>
               <tr>
                 <th>Datum</th>
@@ -167,23 +167,23 @@ function RecentEntriesCard({
             <tbody>
               {entries.map((e) => (
                 <tr key={e.id}>
-                  <td className="nowrap">{fmtDateShort(e.date)}</td>
+                  <td className="nowrap dash-recent-date">{fmtDateShort(e.date)}</td>
                   {showEmployee && (
-                    <td>
+                    <td className="dash-recent-employee">
                       <span className="cell-user">
                         <Avatar name={e.user_name} color={e.user_color} size={26} />
                         {e.user_name}
                       </span>
                     </td>
                   )}
-                  <td>
+                  <td className="dash-recent-project">
                     <span className="cell-project">
                       <i style={{ background: e.project_color }} />
                       {e.project_name}
                     </span>
                   </td>
-                  <td className="num nowrap">{fmtNum(e.hours, 2)} h</td>
-                  <td>
+                  <td className="num nowrap dash-recent-hours">{fmtNum(e.hours, 2)} h</td>
+                  <td className="dash-recent-status">
                     <StatusBadge status={e.status} />
                   </td>
                 </tr>

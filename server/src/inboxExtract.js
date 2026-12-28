@@ -1,5 +1,9 @@
 import { XMLParser } from 'fast-xml-parser';
-import { PDFParse } from 'pdf-parse';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+// Legacy-Build von pdf.js: reine Text-Extraktion ohne native Canvas-Abhängigkeit (Docker/Alpine-tauglich)
+const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
 
 const xmlParser = new XMLParser({
   removeNSPrefix: true,
@@ -408,12 +412,29 @@ export function extractFromText(text, { addresses = [] } = {}) {
 }
 
 export async function extractPdfText(buffer) {
-  const parser = new PDFParse({ data: buffer });
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    disableFontFace: true,
+    verbosity: 0,
+  });
+  const pdf = await loadingTask.promise;
   try {
-    const result = await parser.getText();
-    return String(result?.text || '');
+    const parts = [];
+    for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
+      const page = await pdf.getPage(pageNo);
+      const content = await page.getTextContent();
+      for (const item of content.items || []) {
+        if (typeof item?.str === 'string') parts.push(item.str);
+        if (item?.hasEOL) parts.push('\n');
+        else parts.push(' ');
+      }
+      parts.push('\n');
+    }
+    return parts.join('');
   } finally {
-    await parser.destroy().catch(() => {});
+    await pdf.destroy().catch(() => {});
   }
 }
 

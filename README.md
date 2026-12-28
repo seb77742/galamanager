@@ -448,7 +448,7 @@ Die Oberfläche ist durchgängig deutsch.
     (`BYTEA`, Tabelle `inbox_documents`), Dateiname, Typ, Größe, Ersteller:in und Zeitpunkt.
   - **Automatische Erkennung:** **E-Rechnungen** (XRechnung/ZUGFeRD, UBL und CII) werden aus dem XML gelesen
     (Lieferant, Rechnungsnummer, Rechnungs-/Fällig-/Leistungsdatum, Netto/Steuer/Brutto, Steuersatz, Währung,
-    Gutschrift/Rechnung). **PDFs** werden über `pdf-parse` textlich ausgelesen und regelbasiert ausgewertet
+    Gutschrift/Rechnung). **PDFs** werden über `pdfjs-dist` (reine Text-Extraktion, ohne native Abhängigkeiten) textlich ausgelesen und regelbasiert ausgewertet
     (Rechnungsnummer, Daten, Beträge, Steuersatz, Lieferant, Projekt). **Bilder** werden bei konfiguriertem
     KI-/OCR-Dienst (`AI_OCR_API_KEY`, OpenAI-kompatible Chat-Completions-API mit Vision, optional
     `AI_OCR_BASE_URL`/`AI_OCR_MODEL` bzw. `OPENAI_API_KEY` als Fallback) ausgelesen; ohne Schlüssel bleiben sie

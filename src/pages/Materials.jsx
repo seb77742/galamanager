@@ -31,6 +31,50 @@ const ORIGIN_MAP = Object.fromEntries(ORIGINS.map(([value, label, tone]) => [val
 
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+// Lieferschein beim Material (Art „Lieferant“): dieselben Dateitypen wie in der Bauakte
+const NOTE_DOCUMENT_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'image/vnd.dwg',
+];
+const NOTE_FILE_TYPES = [...PHOTO_TYPES, ...NOTE_DOCUMENT_TYPES];
+const NOTE_FILE_ACCEPT =
+  'image/jpeg,image/png,image/webp,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.dwg';
+const NOTE_FILE_EXT_RE = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|dwg)$/i;
+const NOTE_FILE_TYPES_LABEL = 'PDF, JPG, PNG, WebP, Word, Excel, PowerPoint oder DWG';
+const NOTE_IMAGE_EXT_RE = /\.(jpe?g|png|webp)$/i;
+
+function noteFileInfo(file) {
+  const name = String(file?.name || '');
+  const type = String(file?.type || '');
+  const isPdf = type === 'application/pdf' || /\.pdf$/i.test(name);
+  const isImage = !isPdf && (PHOTO_TYPES.includes(type) || NOTE_IMAGE_EXT_RE.test(name));
+  const ext = (name.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  return {
+    isPdf,
+    isImage,
+    ext,
+    supported: NOTE_FILE_TYPES.includes(type) || NOTE_FILE_EXT_RE.test(name),
+  };
+}
+
+function deliveryNoteHref(item) {
+  const base = `/api/delivery-notes/${item.delivery_note_id}`;
+  if (item.delivery_note_kind === 'stock') return `${base}/pdf`;
+  if (item.delivery_note_kind === 'image') return `${base}/image`;
+  return `${base}/file`;
+}
+
+function deliveryNoteLinkLabel(kind) {
+  if (kind === 'stock' || kind === 'pdf') return 'PDF';
+  if (kind === 'image') return 'Ansehen';
+  return 'Datei';
+}
 
 function fmtSize(bytes) {
   const n = Number(bytes) || 0;
@@ -77,17 +121,27 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (f.type && !PHOTO_TYPES.includes(f.type)) {
-      setError('Bitte ein Bild im Format JPG, PNG oder WebP wählen.');
+    const info = noteFileInfo(f);
+    if (!info.supported) {
+      setError(`Bitte eine Datei im Format ${NOTE_FILE_TYPES_LABEL} wählen.`);
       return;
     }
     if (f.size > MAX_PHOTO_BYTES) {
-      setError('Das Bild ist zu groß (max. 15 MB). Bitte ein kleineres Foto wählen.');
+      setError('Die Datei ist zu groß (max. 15 MB). Bitte eine kleinere Datei wählen.');
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => setNoteFile({ name: f.name || 'lieferschein.jpg', size: f.size, dataUrl: String(reader.result) });
-    reader.onerror = () => setError('Das Bild konnte nicht gelesen werden.');
+    reader.onload = () =>
+      setNoteFile({
+        name: f.name || `lieferschein.${info.ext || (info.isPdf ? 'pdf' : 'jpg')}`,
+        size: f.size,
+        type: f.type || '',
+        isPdf: info.isPdf,
+        isImage: info.isImage,
+        ext: info.ext,
+        dataUrl: String(reader.result),
+      });
+    reader.onerror = () => setError('Die Datei konnte nicht gelesen werden.');
     reader.readAsDataURL(f);
   }
 
@@ -250,12 +304,12 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
               <span className="field-label">Lieferschein</span>
               <div className="dn-pick">
                 <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
-                  <Upload size={16} /> Bild auswählen
+                  <Upload size={16} /> Datei hinzufügen
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
                   <Camera size={16} /> Foto aufnehmen
                 </button>
-                <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={onNoteFile} />
+                <input ref={fileRef} hidden type="file" accept={NOTE_FILE_ACCEPT} onChange={onNoteFile} />
                 <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onNoteFile} />
               </div>
               {material?.delivery_note_id && material.delivery_note_kind !== 'stock' && !noteFile && (
@@ -263,21 +317,36 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
                   <FileText size={15} />
                   <span>Hinterlegt: {material.delivery_note_filename}</span>
                   <a
-                    href={`/api/delivery-notes/${material.delivery_note_id}/image`}
+                    href={deliveryNoteHref(material)}
                     target="_blank"
                     rel="noreferrer"
                     className="link-btn"
                   >
-                    Ansehen
+                    {material.delivery_note_kind === 'file' ? 'Herunterladen' : 'Ansehen'}
                   </a>
                 </div>
               )}
               {noteFile && (
                 <div className="dn-picked">
-                  <img src={noteFile.dataUrl} alt="Vorschau Lieferschein" />
+                  {noteFile.isImage ? (
+                    <img src={noteFile.dataUrl} alt="Vorschau Lieferschein" />
+                  ) : (
+                    <span className="dn-picked-doc" aria-hidden="true">
+                      <FileText size={36} />
+                    </span>
+                  )}
                   <div className="dn-picked-info">
                     <strong>{noteFile.name}</strong>
-                    <span className="cell-sub">{fmtSize(noteFile.size)}</span>
+                    <span className="cell-sub">
+                      {noteFile.isPdf
+                        ? 'PDF'
+                        : noteFile.isImage
+                          ? 'Bild'
+                          : noteFile.ext
+                            ? `${noteFile.ext.toUpperCase()}-Datei`
+                            : 'Dokument'}{' '}
+                      · {fmtSize(noteFile.size)}
+                    </span>
                     <button type="button" className="link-btn" onClick={() => setNoteFile(null)} disabled={busy}>
                       Entfernen
                     </button>
@@ -285,9 +354,9 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
                 </div>
               )}
               <span className="field-hint">
-                JPG, PNG oder WebP, max. 15 MB. Optional – kann später ergänzt werden.{' '}
+                {NOTE_FILE_TYPES_LABEL}, max. 15 MB. Optional – kann später ergänzt werden.{' '}
                 {material?.delivery_note_id && material.delivery_note_kind !== 'stock'
-                  ? 'Ein neues Bild ersetzt den hinterlegten Lieferschein (der bisherige bleibt in der Projekt-Lieferscheinliste).'
+                  ? 'Eine neue Datei ersetzt den hinterlegten Lieferschein (der bisherige bleibt in der Projekt-Lieferscheinliste).'
                   : 'Der Lieferschein erscheint auch in der Lieferscheinliste des Projekts.'}
               </span>
             </div>
@@ -741,13 +810,11 @@ export default function Materials() {
                       {m.delivery_note_id ? (
                         <a
                           className="btn btn-sm btn-ghost"
-                          href={`/api/delivery-notes/${m.delivery_note_id}/${
-                            m.delivery_note_kind === 'stock' ? 'pdf' : 'image'
-                          }`}
+                          href={deliveryNoteHref(m)}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          <FileText size={14} /> {m.delivery_note_kind === 'stock' ? 'PDF' : 'Ansehen'}
+                          <FileText size={14} /> {deliveryNoteLinkLabel(m.delivery_note_kind)}
                         </a>
                       ) : (
                         <span className="muted">–</span>

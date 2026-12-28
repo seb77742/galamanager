@@ -226,6 +226,7 @@ CREATE TABLE IF NOT EXISTS delivery_notes (
   mime_type TEXT,
   size_bytes INTEGER,
   data BYTEA,
+  is_stock BOOLEAN NOT NULL DEFAULT false,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -237,6 +238,9 @@ ALTER TABLE delivery_notes ALTER COLUMN filename DROP NOT NULL;
 ALTER TABLE delivery_notes ALTER COLUMN mime_type DROP NOT NULL;
 ALTER TABLE delivery_notes ALTER COLUMN size_bytes DROP NOT NULL;
 ALTER TABLE delivery_notes ALTER COLUMN data DROP NOT NULL;
+-- Nachrüstung: aus Lagermaterial erstellte Lieferscheine werden als PDF gespeichert und sicher erkannt
+ALTER TABLE delivery_notes ADD COLUMN IF NOT EXISTS is_stock BOOLEAN NOT NULL DEFAULT false;
+UPDATE delivery_notes SET is_stock = true WHERE is_stock = false AND data IS NULL;
 
 CREATE TABLE IF NOT EXISTS stock_items (
   id SERIAL PRIMARY KEY,

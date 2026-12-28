@@ -239,6 +239,20 @@ function isPdfNote(note) {
   return /\.pdf$/i.test(String(note?.filename || ''));
 }
 
+// Link auf die Datei eines Material-Lieferscheins (aus Lager → PDF, Bilder → Anzeige, sonst Datei)
+function deliveryNoteHref(item) {
+  const base = `/api/delivery-notes/${item.delivery_note_id}`;
+  if (item.delivery_note_kind === 'stock') return `${base}/pdf`;
+  if (item.delivery_note_kind === 'image') return `${base}/image`;
+  return `${base}/file`;
+}
+
+function deliveryNoteLinkLabel(kind) {
+  if (kind === 'stock' || kind === 'pdf') return 'PDF';
+  if (kind === 'image') return 'Ansehen';
+  return 'Datei';
+}
+
 function fileKindNoun(kind) {
   return kind === 'bild' ? 'Bild' : kind === 'aufmass' ? 'Aufmaß' : kind === 'plan' ? 'Datei' : 'Dokument';
 }
@@ -2918,7 +2932,7 @@ function StockNoteViewer({ note, canDelete, onClose, onDelete }) {
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Schließen
         </button>
-        <a className="btn btn-primary" href={`/api/delivery-notes/${note.id}/pdf`}>
+        <a className="btn btn-primary" href={`/api/delivery-notes/${note.id}/pdf?download=1`}>
           <Download size={16} /> PDF herunterladen
         </a>
       </div>
@@ -3201,7 +3215,16 @@ function bauakteCategoryIcon(key, size = 15) {
 
 // Bauakte (Projektseite): fasst Lieferscheine, Bilder, Aufmaße, Pläne und Dateien sowie Schriftverkehr und
 // Dokumentation als Kategorien für die hochgeladenen Dateien in einem Bereich zusammen.
-function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onAddFile }) {
+function BauakteCard({
+  notes,
+  projectFiles,
+  canPlan,
+  canDeleteNote,
+  onOpenNote,
+  onOpenFile,
+  onAddFile,
+  onDeleteNote,
+}) {
   const toast = useToast();
   const [category, setCategory] = useState('alle');
   // Drag & Drop: Dateien aus dem Datei-Explorer in die Bauakte ziehen und ablegen
@@ -3308,22 +3331,14 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     return (
       <div className="dn-grid">
         {notes.map((n) => {
-          const pdf = n.kind !== 'stock' && isPdfNote(n);
-          const image = n.kind !== 'stock' && !pdf && PHOTO_TYPES.includes(String(n.mime_type || ''));
-          const ext = n.kind !== 'stock' ? fileExtLabel(n.filename) : '';
-          return (
-            <button
-              key={n.id}
-              type="button"
-              className="dn-tile"
-              onClick={() => onOpenNote(n)}
-              title={pdf ? 'PDF-Lieferschein ansehen' : image ? 'Lieferschein ansehen' : 'Lieferschein öffnen'}
-            >
-              {n.kind === 'stock' ? (
-                <span className="dn-thumb dn-thumb-doc">
-                  <FileText size={42} />
-                </span>
-              ) : pdf || !image ? (
+          const isStock = n.kind === 'stock';
+          // Selbst erstellte Lieferscheine sind als PDF hinterlegt; ältere werden ebenfalls als PDF ausgeliefert
+          const pdf = isStock || isPdfNote(n);
+          const image = !pdf && PHOTO_TYPES.includes(String(n.mime_type || ''));
+          const ext = isStock ? '' : fileExtLabel(n.filename);
+          const tile = (
+            <>
+              {pdf || !image ? (
                 <span className="dn-thumb dn-thumb-doc dn-thumb-pdf">
                   <FileText size={42} />
                   <span className="dn-thumb-tag">{pdf ? 'PDF' : ext || 'DATEI'}</span>
@@ -3334,20 +3349,24 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
                 </span>
               )}
               <span className="dn-tile-body">
-                <strong>{n.title || (n.kind === 'stock' ? `Lieferschein ${noteNumber(n.id)}` : n.filename)}</strong>
-                {n.kind === 'stock' && (
+                <strong>{n.title || (isStock ? `Lieferschein ${noteNumber(n.id)}` : n.filename)}</strong>
+                {isStock && (
                   <span className="cell-sub">
                     Nr. {noteNumber(n.id)} · {n.items.length} {n.items.length === 1 ? 'Position' : 'Positionen'} · aus Lager
                   </span>
                 )}
-                {pdf && <span className="cell-sub">PDF · {fmtSize(n.size_bytes)}</span>}
-                {!pdf && !image && n.kind !== 'stock' && (
+                {pdf && (
+                  <span className="cell-sub">
+                    PDF{n.size_bytes != null ? ` · ${fmtSize(n.size_bytes)}` : ''}
+                  </span>
+                )}
+                {!pdf && !image && !isStock && (
                   <span className="cell-sub">
                     {ext ? `${ext}-Datei` : 'Dokument'} · {fmtSize(n.size_bytes)}
                   </span>
                 )}
                 {n.bestellung_nummer && <span className="cell-sub">Bestellung {n.bestellung_nummer}</span>}
-                {n.kind !== 'stock' && n.check_status && n.check_status !== 'offen' && (
+                {!isStock && n.check_status && n.check_status !== 'offen' && (
                   <span className={`badge badge-${CHECK_META[n.check_status]?.tone || 'gray'} dn-tile-check`}>
                     <span className="badge-dot" />
                     {CHECK_META[n.check_status]?.label || n.check_status}
@@ -3358,6 +3377,43 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
                   {n.created_by_name ? ` · ${n.created_by_name}` : ''}
                 </span>
               </span>
+            </>
+          );
+          if (isStock) {
+            return (
+              <div key={n.id} className="dn-tile-wrap">
+                <a
+                  className="dn-tile"
+                  href={`/api/delivery-notes/${n.id}/pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="PDF-Lieferschein direkt öffnen"
+                >
+                  {tile}
+                </a>
+                {canDeleteNote?.(n) && (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-danger dn-tile-delete"
+                    title="Lieferschein löschen"
+                    aria-label="Lieferschein löschen"
+                    onClick={() => onDeleteNote?.(n)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            );
+          }
+          return (
+            <button
+              key={n.id}
+              type="button"
+              className="dn-tile"
+              onClick={() => onOpenNote(n)}
+              title={pdf ? 'PDF-Lieferschein ansehen' : image ? 'Lieferschein ansehen' : 'Lieferschein öffnen'}
+            >
+              {tile}
             </button>
           );
         })}
@@ -4418,13 +4474,11 @@ export default function ProjectDetail() {
                         {m.delivery_note_id ? (
                           <a
                             className="btn btn-sm btn-ghost"
-                            href={`/api/delivery-notes/${m.delivery_note_id}/${
-                              m.delivery_note_kind === 'stock' ? 'pdf' : 'image'
-                            }`}
+                            href={deliveryNoteHref(m)}
                             target="_blank"
                             rel="noreferrer"
                           >
-                            <FileText size={14} /> {m.delivery_note_kind === 'stock' ? 'PDF' : 'Ansehen'}
+                            <FileText size={14} /> {deliveryNoteLinkLabel(m.delivery_note_kind)}
                           </a>
                         ) : m.origin === 'vom_lager' || m.origin === 'zum_lager' ? (
                           <button
@@ -4724,7 +4778,12 @@ export default function ProjectDetail() {
         notes={notes}
         projectFiles={projectFiles}
         canPlan={canPlan}
+        canDeleteNote={canDeleteNote}
         onOpenNote={(n) => setViewer(n)}
+        onDeleteNote={(n) => {
+          setDeleteError('');
+          setDeleteTarget({ kind: 'note', note: n });
+        }}
         onOpenFile={(f) => {
           setFileVisError('');
           setFileViewer(f);

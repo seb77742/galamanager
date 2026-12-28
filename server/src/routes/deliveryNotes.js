@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
-import { sendDeliveryNotePdf } from '../deliveryNotePdf.js';
+import { sendDeliveryNotePdf, sendDeliveryNotePdfBuffer, saveDeliveryNotePdf } from '../deliveryNotePdf.js';
 import { decodeProjectDocumentBase64 } from '../imageUtils.js';
 import { fetchBestellungDetail } from '../bestellungen.js';
 
@@ -28,7 +28,8 @@ router.use(requireAuth);
 const NOTE_SELECT = `
   SELECT n.id, n.project_id, n.title, n.recipient, n.note, n.filename, n.mime_type, n.size_bytes, n.created_by,
          u.name AS created_by_name, n.created_at,
-         CASE WHEN n.data IS NULL THEN 'stock' ELSE 'image' END AS kind,
+         CASE WHEN n.is_stock THEN 'stock' ELSE 'image' END AS kind,
+         n.is_stock,
          n.bestellung_id, b.bestellnummer AS bestellung_nummer,
          n.check_status, n.check_note, n.checked_by, n.checked_at, n.check_result, cu.name AS checked_by_name,
          COALESCE((
@@ -71,7 +72,7 @@ router.get('/', async (req, res) => {
 // Datei eines hochgeladenen Lieferscheins: PDF/Bilder inline, Office/DWG als Download
 async function sendUploadedNoteFile(req, res) {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT filename, mime_type, data FROM delivery_notes WHERE id = $1', [id]);
+  const { rows } = await pool.query('SELECT filename, mime_type, data, is_stock FROM delivery_notes WHERE id = $1', [id]);
   const note = rows[0];
   if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
   if (!note.data) throw new HttpError(404, 'Dieser Lieferschein hat keine Datei (aus Lagermaterial erstellt).');
@@ -92,9 +93,11 @@ async function sendUploadedNoteFile(req, res) {
 // Bild eines hochgeladenen Lieferscheins
 router.get('/:id/image', async (req, res) => {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT mime_type, data FROM delivery_notes WHERE id = $1', [id]);
+  const { rows } = await pool.query('SELECT mime_type, data, is_stock FROM delivery_notes WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Lieferschein nicht gefunden.');
-  if (!rows[0].data) throw new HttpError(404, 'Dieser Lieferschein hat kein Bild (aus Lagermaterial erstellt).');
+  if (rows[0].is_stock || !rows[0].data) {
+    throw new HttpError(404, 'Dieser Lieferschein hat kein Bild (aus Lagermaterial erstellt).');
+  }
   res.setHeader('Content-Type', rows[0].mime_type);
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -104,15 +107,23 @@ router.get('/:id/image', async (req, res) => {
 // Hochgeladene Lieferschein-Datei (Bild oder PDF) für die Anzeige
 router.get('/:id/file', sendUploadedNoteFile);
 
-// PDF eines aus Lagermaterial erstellten Lieferscheins
+// PDF eines aus Lagermaterial erstellten Lieferscheins – direkt (inline) im Browser öffnen;
+// mit ?download=1 als Download. Gespeicherte PDF-Dateien werden direkt ausgeliefert, ältere
+// Lieferscheine ohne Datei werden weiterhin aus ihren Positionen erzeugt.
 router.get('/:id/pdf', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query(`${NOTE_SELECT} WHERE n.id = $1`, [id]);
   const note = rows[0];
   if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
   if (note.kind !== 'stock') throw new HttpError(400, 'Ein PDF gibt es nur für erstellte Lieferscheine aus dem Lager.');
+  const inline = !['1', 'true', 'ja'].includes(String(req.query.download || '').toLowerCase());
+  const file = (await pool.query('SELECT data FROM delivery_notes WHERE id = $1', [id])).rows[0];
+  if (file?.data) {
+    sendDeliveryNotePdfBuffer(res, file.data, note, { inline });
+    return;
+  }
   const proj = await pool.query('SELECT project_number, name, client, address FROM projects WHERE id = $1', [note.project_id]);
-  sendDeliveryNotePdf(res, note, proj.rows[0] || {});
+  await sendDeliveryNotePdf(res, note, proj.rows[0] || {}, { inline });
 });
 
 // Lieferschein-Datei hochladen (Base64) – alle angemeldeten Rollen; in der Kategorie „Lieferscheine“
@@ -165,9 +176,7 @@ router.post('/', async (req, res) => {
 router.put('/:id/check', requireRole('admin', 'bauleiter'), async (req, res) => {
   const id = Number(req.params.id);
   const note = (
-    await pool.query('SELECT id, project_id, bestellung_id, data IS NULL AS is_stock FROM delivery_notes WHERE id = $1', [
-      id,
-    ])
+    await pool.query('SELECT id, project_id, bestellung_id, is_stock FROM delivery_notes WHERE id = $1', [id])
   ).rows[0];
   if (!note) throw new HttpError(404, 'Lieferschein nicht gefunden.');
   if (note.is_stock) {
@@ -259,8 +268,9 @@ router.post('/stock', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
   if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
-  const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
-  if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  const p = await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [projectId]);
+  const project = p.rows[0];
+  if (!project) throw new HttpError(400, 'Projekt nicht gefunden.');
 
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length === 0) {
@@ -305,7 +315,8 @@ router.post('/stock', async (req, res) => {
     }
 
     const ins = await client.query(
-      `INSERT INTO delivery_notes (project_id, title, recipient, note, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      `INSERT INTO delivery_notes (project_id, title, recipient, note, created_by, is_stock)
+       VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
       [projectId, title, recipient, note, req.user.id]
     );
     noteId = ins.rows[0].id;
@@ -318,6 +329,7 @@ router.post('/stock', async (req, res) => {
         [noteId, l.stock_item_id, l.name, l.quantity, l.unit, order]
       );
     }
+    await saveDeliveryNotePdf(client, noteId, project);
     await client.query('COMMIT');
   } catch (err) {
     if (!(err instanceof HttpError)) {
@@ -335,7 +347,7 @@ router.post('/stock', async (req, res) => {
 // Lieferschein löschen (bei erstellten Lieferscheinen wird der Lagerbestand wieder gutgeschrieben)
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT id, created_by, data IS NULL AS is_stock FROM delivery_notes WHERE id = $1', [id]);
+  const { rows } = await pool.query('SELECT id, created_by, is_stock FROM delivery_notes WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Lieferschein nicht gefunden.');
   if (req.user.role === 'mitarbeiter' && rows[0].created_by !== req.user.id) {
     throw new HttpError(403, 'Du kannst nur eigene Lieferscheine löschen.');

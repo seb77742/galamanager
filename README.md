@@ -211,7 +211,8 @@ Die Oberfläche ist durchgängig deutsch.
   Kategorie (auch **Lieferscheine**) steht die Schaltfläche **„+ Datei hinzufügen“** – für **alle Rollen**. Einen
   separaten „Lieferschein hinzufügen“-Button gibt es nicht mehr; Lieferscheine werden als Kategorie im Dialog
   **„+ Datei hinzufügen“** hochgeladen. Lieferscheine aus Lagermaterial werden in der **Materialliste** über
-  **„+ Lieferschein erstellen“** in der Spalte „Lieferschein“ erstellt (siehe „Lagermaterial & eigene Lieferscheine“).
+  **„+ Lieferschein erstellen“** in der Spalte „Lieferschein“ erstellt (siehe „Lagermaterial & eigene Lieferscheine“),
+  direkt als PDF in der Bauakte gespeichert und beim Klick auf ihre Kachel ohne Zwischenfenster als PDF geöffnet.
 - **Kategorien als Reiter/Ordner:** Innerhalb der Bauakte wählt man über Reiter zwischen **Alle**, **Lieferscheine**,
   **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** – jeweils mit Anzahl. **Alle**
   zeigt die Kategorien mit vorhandenen Dokumenten gruppiert untereinander; eine Kategorie ohne Dokumente zeigt einen
@@ -264,11 +265,18 @@ Die Oberfläche ist durchgängig deutsch.
   (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG bis 15 MB** (das Backend prüft die Dateisignatur); die
   Datei wird als `BYTEA` in der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung
   erfolgt über `GET /api/delivery-notes/:id/file` (nur angemeldet; `:id/image` bleibt für Bilder erhalten).
-- Klick auf eine Kachel öffnet die große Ansicht mit Metadaten (Dateiname, Größe, Person, Datum) und Notiz. Bilder
-  werden groß angezeigt, **PDF-Lieferscheine** in einer eingebetteten PDF-Ansicht (zusätzlich „PDF in neuem Tab
-  öffnen“); Word-, Excel-, PowerPoint- und DWG-Dateien erscheinen als Dokument-Kachel mit Endungs-Badge und werden in
-  der Ansicht über **„Datei herunterladen“** ausgeliefert. PDFs erscheinen mit „PDF“-Kennzeichnung. Löschen können
-  Admin/Bauleiter alle Lieferscheine, Mitarbeiter nur ihre eigenen.
+- **Selbst erstellte Lieferscheine (aus Lagermaterial)** werden beim Erstellen direkt als PDF-Datei gespeichert
+  (`filename` = `Lieferschein_LS-XXXX.pdf`, `mime_type` = `application/pdf`, `size_bytes`, `data`, `is_stock = true`).
+  Ein Klick auf ihre Kachel in der Bauakte öffnet das PDF **direkt im Browser** (`GET /api/delivery-notes/:id/pdf`,
+  `Content-Disposition: inline`, neuer Tab) – ohne Zwischenfenster. Über das Papierkorb-Symbol auf der Kachel kann
+  der Lieferschein (mit Bestätigung) gelöscht werden; die Menge wird dabei dem Lager wieder gutgeschrieben. Ältere
+  Lager-Lieferscheine ohne gespeicherte Datei werden beim Öffnen weiterhin aus ihren Positionen als PDF erzeugt.
+- Klick auf die Kachel eines **hochgeladenen Lieferscheins** öffnet die große Ansicht mit Metadaten (Dateiname,
+  Größe, Person, Datum) und Notiz. Bilder werden groß angezeigt, **PDF-Lieferscheine** in einer eingebetteten
+  PDF-Ansicht (zusätzlich „PDF in neuem Tab öffnen“); Word-, Excel-, PowerPoint- und DWG-Dateien erscheinen als
+  Dokument-Kachel mit Endungs-Badge und werden in der Ansicht über **„Datei herunterladen“** ausgeliefert. PDFs
+  (hochgeladen wie selbst erstellt) erscheinen mit „PDF“-Kennzeichnung. Löschen können Admin/Bauleiter alle
+  Lieferscheine, Mitarbeiter nur ihre eigenen.
 - Hochladen dürfen alle angemeldeten Rollen (z. B. direkt von der Baustelle). Beim Löschen eines Projekts werden
   seine Lieferscheine mit entfernt.
 - **Lieferscheinprüfung (Wareneingang):** Beim Hochladen eines Lieferscheins können Admin/Bauleiter optional eine
@@ -356,16 +364,18 @@ Die Oberfläche ist durchgängig deutsch.
   nur für Admin/Bauleiter).
 - Jede Materialposition hat eine **Art**: **Vom Lager** (Material kommt aus dem eigenen Lager), **Zum Lager** (Material
   geht ins Lager, z. B. zur Entsorgung) oder **Lieferant** (vom Lieferanten direkt auf der Baustelle
-  angeliefert). Bei „Lieferant“ kann im Formular ein **Lieferschein** als Bild hinterlegt werden (Bild auswählen oder
-  mit dem Smartphone fotografieren, JPG/PNG/WebP, max. 15 MB). Er wird als Lieferschein des Projekts gespeichert und
+  angeliefert). Bei „Lieferant“ kann im Formular ein **Lieferschein** als Datei hinterlegt werden: über **„Datei
+  hinzufügen“** (PDF, JPG/PNG/WebP, Word, Excel, PowerPoint oder DWG, max. 15 MB – dieselben Dateitypen wie in der
+  Bauakte) oder **„Foto aufnehmen“** direkt mit dem Smartphone. Er wird als Lieferschein des Projekts gespeichert und
   erscheint zusätzlich in der Lieferscheinliste der Projektseite; in der Materialliste (Seite „Material“ und
-  Projektseite) steht dann „Lieferschein: Ansehen“. Ein neues Bild beim Bearbeiten ersetzt die Zuordnung (das alte
-  Dokument bleibt in der Projekt-Lieferscheinliste), beim Löschen des Materials bleibt der Lieferschein erhalten.
+  Projektseite) steht dann je nach Dateityp ein Link **„PDF“**, **„Ansehen“** (Bild) oder **„Datei“**
+  (Word/Excel/PowerPoint/DWG). Eine neue Datei beim Bearbeiten ersetzt die Zuordnung (das alte Dokument bleibt in der
+  Projekt-Lieferscheinliste), beim Löschen des Materials bleibt der Lieferschein erhalten.
 - **Lieferschein beim Material anlegen („Vom Lager“ / „Zum Lager“):** Für neue Materialien mit Art **„Vom Lager“** oder
   **„Zum Lager“** zeigt das Materialformular (Feld **„Lieferschein“**) die Option **„Lieferschein erstellen (PDF)“**
   mit Erklärung. Beim Speichern wird zusätzlich ein Lieferschein (PDF) mit dieser Materialposition (Menge/Einheit)
-  angelegt und mit dem Material verknüpft; er erscheint in der Bauakte unter „Lieferscheine“ und in der Materialzeile
-  unter „Lieferschein“ als **PDF**-Link.
+  erzeugt, direkt als PDF-Datei gespeichert und mit dem Material verknüpft; er erscheint in der Bauakte unter
+  „Lieferscheine“ (Klick öffnet das PDF direkt) und in der Materialzeile unter „Lieferschein“ als **PDF**-Link.
   - **Vom Lager:** Die Menge wird vom passenden Lagerartikel (gleiche Bezeichnung + Einheit) abgebucht; fehlt der
     Artikel oder ist der Bestand zu gering, wird das Material nicht angelegt (`400`/`409` mit Meldung).
   - **Zum Lager:** Die Menge wird wie gewohnt dem Lager gutgeschrieben; der Lieferschein ändert den Bestand nicht.
@@ -397,7 +407,7 @@ Die Oberfläche ist durchgängig deutsch.
 - **„+ Lieferschein erstellen“ in der Spalte „Lieferschein“ (Materialliste):** In der **Materialliste** der
   Projektseite steht in der Spalte **„Lieferschein“** für Materialien der Art „Vom Lager“/„Zum Lager“ ohne
   Lieferschein der Button **„+ Lieferschein erstellen“** (für **alle Rollen**); Materialien mit Lieferschein zeigen
-  den Link (**PDF** bzw. **Ansehen**). Der Button öffnet den Dialog **„Lieferschein erstellen“** mit einer
+  den Link (**PDF**, **Ansehen** bei Bildern bzw. **Datei** bei Word/Excel/PowerPoint/DWG). Der Button öffnet den Dialog **„Lieferschein erstellen“** mit einer
   **Mehrfachauswahl** aller noch nicht verknüpften Materialien „Vom Lager“/„Zum Lager“ desselben Tages („Verbucht am“,
   das angeklickte Material ist vorausgewählt; Materialien mit vorhandenem Lieferschein sind deaktiviert). Optional
   Bezeichnung (sonst automatisch „Lieferschein – <Datum>“ bzw. „Lieferschein – <Materialname>“), **Empfänger** (mit
@@ -412,11 +422,14 @@ Die Oberfläche ist durchgängig deutsch.
   angefordert 20 m².“). Wird der Lieferschein gelöscht, wird die Menge dem Lager wieder gutgeschrieben. Die
   Positionen werden als Momentaufnahme (Name, Menge, Einheit) gespeichert – spätere Änderungen oder Löschen des
   Lagermaterials ändern bestehende Lieferscheine nicht.
-- **PDF-Export:** In der Ansicht eines erstellten Lieferscheins (Klick auf die Kachel mit Dokument-Symbol) gibt es
-  **„PDF herunterladen“** (`GET /api/delivery-notes/:id/pdf`, erzeugt mit `pdfkit`): A4-Lieferschein mit
-  **Firmenlogo** („abel. – Ihr Landschaftsgärtner“, `server/src/assets/abel-logo.png`) oben links, Nummer (`LS-0001`),
-  Datum, Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschriftszeilen und
-  Fußzeile. Bild-Lieferscheine (Upload/Foto) haben kein PDF.
+- **PDF direkt in der Bauakte:** Selbst erstellte Lieferscheine werden beim Anlegen mit `pdfkit` als A4-PDF erzeugt
+  und direkt in `delivery_notes` gespeichert (`filename`, `mime_type`, `size_bytes`, `data`, `is_stock = true`). Ein
+  Klick auf die Kachel öffnet das PDF direkt (`GET /api/delivery-notes/:id/pdf`, standardmäßig `inline`; mit
+  `?download=1` als Download) – ohne Zwischenfenster; die Kachel zeigt „PDF“ und die Dateigröße. Inhalt: **Firmenlogo**
+  („abel. – Ihr Landschaftsgärtner“, `server/src/assets/abel-logo.png`) oben links, Nummer (`LS-0001`), Datum,
+  Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschriftszeilen und Fußzeile.
+  Hochgeladene Lieferscheine (PDF/Bild/Word/Excel/PowerPoint/DWG) haben kein erzeugtes Lager-PDF im Sinne dieser
+  Funktion.
 - Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (auch selbst aus dem Lager erstellte Lieferscheine; die Menge wird dabei dem Lager wieder gutgeschrieben).
 
 **Adressen**
@@ -1072,10 +1085,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /absences/:id/decision` | Urlaubsantrag entscheiden `{ decision: 'genehmigt' \| 'abgelehnt', decision_note? }` (Ablehnung nur mit Begründung; nur Anträge mit Status `beantragt`, sonst `409`) → `{ absence }` | Admin, Bauleiter |
 | `DELETE /absences/:id` | Abwesenheit löschen (Admin/Bauleiter alle; Mitarbeiter nur eigene offene Anträge, sonst `403`/`409`) | angemeldet (siehe Beschreibung) |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
-| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (`delivery_note_id`, `delivery_note_filename`, `delivery_note_created_at`, `delivery_note_kind`: `stock` = Lieferschein-PDF aus Lager – auch bei gemeinsamem Lieferschein mehrerer Materialien, `image` = Bild-Lieferschein; alle Projekte oder gefiltert) | angemeldet |
-| `POST /materials` | Material für ein Projekt verbuchen (auch dasselbe Material mehrfach, z. B. an verschiedenen Tagen) `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 }, create_delivery_note? }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, wird bei Mitarbeitern ignoriert/`null`; `zum_lager` bucht auf das Lagermaterial: +Menge). `create_delivery_note: true` bei `vom_lager`/`zum_lager` legt zusätzlich einen Lieferschein (PDF) mit dieser Materialposition an: bei `vom_lager` wird die Menge vom passenden Lagerartikel (Name + Einheit) abgebucht (fehlt er → `400`, zu wenig Bestand → `409`, Transaktion wird zurückgerollt), bei `zum_lager` ändert der Lieferschein den Bestand nicht → `201 { material }` (mit `delivery_note_kind: 'stock'`) | angemeldet (alle Rollen; ohne Preise für Mitarbeiter) |
-| `POST /materials/delivery-note` | Gemeinsamen Lieferschein (PDF, aus Lager) für eine oder mehrere Materialbuchungen desselben Tages erstellen `{ project_id, material_ids: [...], title?, recipient?, note? }` – Materialien müssen zum Projekt gehören, Art `vom_lager`/`zum_lager` haben, am selben Tag verbucht sein und dürfen noch keinen Lieferschein haben (`409`); „Vom Lager“ bucht die Menge vom passenden Lagerartikel ab (`400`/`409`), „Zum Lager“ ändert den Bestand nicht; Positionen werden über `delivery_note_items.material_id` verknüpft, der Lieferschein erscheint in der Bauakte → `201 { note_id }` | angemeldet (alle Rollen) |
-| `PUT/DELETE /materials/:id` | Material in der Projekt-Materialliste bearbeiten/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`rapport` bleibt beim Ändern unangetastet; `zum_lager`: Differenz bzw. −Menge, nie unter 0; beim Löschen bleibt ein verknüpfter Lieferschein erhalten). Mitarbeiter: ohne Preisänderung (vorhandener Preis bleibt erhalten, gesendeter Preis wird ignoriert) | angemeldet (alle Rollen; Preise nur Admin/Bauleiter) |
+| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (`delivery_note_id`, `delivery_note_filename`, `delivery_note_mime_type`, `delivery_note_created_at`, `delivery_note_kind`: `stock` = gespeichertes Lieferschein-PDF aus Lager – auch bei gemeinsamem Lieferschein mehrerer Materialien, `pdf` = hochgeladenes PDF, `image` = Bild-Lieferschein, `file` = Word/Excel/PowerPoint/DWG; alle Projekte oder gefiltert) | angemeldet |
+| `POST /materials` | Material für ein Projekt verbuchen (auch dasselbe Material mehrfach, z. B. an verschiedenen Tagen) `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 }, create_delivery_note? }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, wird bei Mitarbeitern ignoriert/`null`; `zum_lager` bucht auf das Lagermaterial: +Menge; `delivery_note` für Art `lieferant`: PDF, JPG/PNG/WebP, Word, Excel, PowerPoint oder DWG, max. 15 MB, Signaturprüfung, Dateiname mit Endung). `create_delivery_note: true` bei `vom_lager`/`zum_lager` legt zusätzlich einen Lieferschein (PDF) mit dieser Materialposition an und speichert das PDF direkt (`data`, `mime_type: 'application/pdf'`, `is_stock = true`): bei `vom_lager` wird die Menge vom passenden Lagerartikel (Name + Einheit) abgebucht (fehlt er → `400`, zu wenig Bestand → `409`, Transaktion wird zurückgerollt), bei `zum_lager` ändert der Lieferschein den Bestand nicht → `201 { material }` (mit `delivery_note_kind: 'stock'`) | angemeldet (alle Rollen; ohne Preise für Mitarbeiter) |
+| `POST /materials/delivery-note` | Gemeinsamen Lieferschein (PDF, aus Lager) für eine oder mehrere Materialbuchungen desselben Tages erstellen `{ project_id, material_ids: [...], title?, recipient?, note? }` – Materialien müssen zum Projekt gehören, Art `vom_lager`/`zum_lager` haben, am selben Tag verbucht sein und dürfen noch keinen Lieferschein haben (`409`); „Vom Lager“ bucht die Menge vom passenden Lagerartikel ab (`400`/`409`), „Zum Lager“ ändert den Bestand nicht; Positionen werden über `delivery_note_items.material_id` verknüpft, das PDF wird direkt gespeichert und in der Bauakte hinterlegt → `201 { note_id }` | angemeldet (alle Rollen) |
+| `PUT/DELETE /materials/:id` | Material in der Projekt-Materialliste bearbeiten/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`delivery_note` wie bei `POST`: PDF, Bilder, Word/Excel/PowerPoint oder DWG; `rapport` bleibt beim Ändern unangetastet; `zum_lager`: Differenz bzw. −Menge, nie unter 0; beim Löschen bleibt ein verknüpfter Lieferschein erhalten). Mitarbeiter: ohne Preisänderung (vorhandener Preis bleibt erhalten, gesendeter Preis wird ignoriert) | angemeldet (alle Rollen; Preise nur Admin/Bauleiter) |
 | `PUT /materials/:id/rapport` | Rapport-Kennzeichnung setzen/aufheben `{ rapport: true \| false }` → `{ material }` (übrige Felder unverändert) | angemeldet |
 | `PUT /materials/:id/price` | Preis netto je Einheit direkt in der Zeile ändern `{ price }` (Zahl ≥ 0, bis 4 Nachkommastellen; `null`/leer entfernt den Preis) → `{ material }`; Menge, Art, Notiz und Lagerbestand bleiben unverändert | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts: `{ header, titles }` – `header` = Projekt-/Vergabekopf (`project_name`, `client`, `bidder`, `tender_number`, `phase`, `currency`, `tax_rate`), `titles` = Baum aus Gliederungsebenen (`parent_id`, `kind` = `los`\|`titel`\|`untertitel`, `title_no`, `name`, `items`, `children`); Positionen mit `position_no`, `short_text`, `description` (Langtext), `quantity`, `unit`, `unit_price`, `total_price`, `position_type` (`normal`\|`bedarf`\|`wahl`\|`zulage`). Für Mitarbeiter sind `unit_price`/`total_price` immer `null`. | angemeldet |
@@ -1083,13 +1096,13 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /lv/import` | GAEB-Datei importieren (DA XML `.x83`…, GAEB 90 `.d83`…, GAEB 2000 `.p83`…) `{ project_id, filename, data_base64, mode?: 'append' \| 'replace' }` → `{ header, titles, imported: { titles, items, mode, filename, format } }` (Standard `append`: Titel hinten anfügen, Kopfdaten nur fehlende ergänzen; `replace`: Gliederung/Positionen löschen und Kopfdaten ersetzen; Transaktion) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/titles[/:id]` | Gliederungsebene anlegen/ändern/löschen `{ project_id, parent_id?, kind?, title_no, name }` (`kind`: `los`\|`titel`\|`untertitel`; `parent_id` = übergeordneter Titel; Zyklusschutz; Löschen entfernt Untertitel + Positionen) | Admin, Bauleiter |
 | `POST/PUT/DELETE /lv/items[/:id]` | Position anlegen/ändern/löschen `{ title_id, position_no, short_text?, description?, quantity, unit, position_type?, unit_price? }` (mind. Kurz- oder Langtext; `position_type`: `normal`\|`bedarf`\|`wahl`\|`zulage`; `total_price` = `Menge × unit_price`) | Admin, Bauleiter |
-| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Kategorie „Lieferscheine“ der Bauakte; Metadaten, Positionen; Bilder ohne Bilddaten) inkl. `bestellung_id`, `bestellung_nummer`, `check_status` (`offen` \| `geprueft` \| `beanstandet`), `check_note`, `check_result`, `checked_by_name`, `checked_at`; für Mitarbeiter sind `bestellung_id`, `bestellung_nummer` und `check_result` immer `null` | angemeldet |
+| `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Kategorie „Lieferscheine“ der Bauakte; Metadaten inkl. `filename`, `mime_type`, `size_bytes`, `is_stock`, Positionen; ohne Dateiinhalt) inkl. `bestellung_id`, `bestellung_nummer`, `check_status` (`offen` \| `geprueft` \| `beanstandet`), `check_note`, `check_result`, `checked_by_name`, `checked_at`; für Mitarbeiter sind `bestellung_id`, `bestellung_nummer` und `check_result` immer `null` | angemeldet |
 | `POST /delivery-notes` | Lieferschein-Datei hochladen `{ project_id, title, note, filename, data_base64, bestellung_id? }` – **in der Kategorie „Lieferscheine“ dieselben Dateitypen wie in allen Bauakte-Kategorien:** PDF, JPG/PNG/WebP, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG, max. 15 MB (Signaturprüfung; MIME-Typ aus Signatur, Office/DWG zusätzlich über die Endung); `bestellung_id` optional nur für Admin/Bauleiter (Bestellung muss zum Projekt gehören, sonst `400`/`403`) | angemeldet (alle Rollen) |
 | `PUT /delivery-notes/:id/check` | Lieferschein prüfen (Wareneingang) `{ status: 'geprueft' \| 'beanstandet' \| 'offen', check_note?, items?: [{ item_id, quantity_delivered?, price_delivered? }] }`; ohne `items` gelten Bestellmenge/-preis; Abweichung bei Menge/Preis + `geprueft` → `400` („beanstandet“ wählen); `offen` setzt Prüfung/Ergebnis zurück; Ergebnis je Position in `check_result` (`items`, `deviations`); aus Lager erstellte Lieferscheine → `400`; Rückgabe `{ note }` | Admin, Bauleiter (Mitarbeiter `403`) |
-| `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab; nicht genügend Bestand → `409`; die Oberfläche nutzt stattdessen `POST /materials/delivery-note`) | angemeldet (alle Rollen) |
+| `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab; nicht genügend Bestand → `409`; das PDF wird direkt gespeichert; die Oberfläche nutzt stattdessen `POST /materials/delivery-note`) | angemeldet (alle Rollen) |
 | `GET /delivery-notes/:id/file` | Datei eines hochgeladenen Lieferscheins (PDF, JPG/PNG/WebP, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG); PDFs inline (`Content-Disposition: inline`), Bilder inline, Word/Excel/PowerPoint/DWG als Download (`Content-Disposition: attachment`) | angemeldet |
-| `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
-| `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
+| `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch hochgeladene PDF-Dateien mit ihrem MIME-Typ aus); bei aus Lagermaterial erstellten Lieferscheinen → `404` | angemeldet |
+| `GET /delivery-notes/:id/pdf` | PDF eines aus Lagermaterial erstellten Lieferscheins; standardmäßig **inline** (`Content-Disposition: inline`, öffnet sich direkt im Browser), mit `?download=1` als Download (`attachment`); liefert die gespeicherte PDF-Datei, für ältere Lieferscheine ohne Datei wird das PDF aus den Positionen erzeugt | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
 | `GET /project-files?project_id&category` | Dateien eines Projekts (Bauakte-Kategorien ohne Lieferscheine) als Metadaten (ohne Dateiinhalt) inkl. `category`/`category_label` (`bild` = Bilder, `aufmass` = Aufmaße, `plan` = Pläne und Dateien, `schriftverkehr` = Schriftverkehr, `dokumentation` = Dokumentation; `kind` bleibt als Alias erhalten), `latitude`/`longitude` (aus EXIF/Gerätestandort, nur bei Bildern; sonst `null`) und `visible_to_employees`; optionaler Filter `category` (Alias `kind`); zusätzlich `categories: [{ key, label }]`; ohne Filter alle Dateien des Projekts. Mitarbeiter sehen nur Dateien mit `visible_to_employees = true` | angemeldet |
 | `POST /project-files` | Datei hochladen und Kategorie zuordnen `{ project_id, category: 'bild' \| 'aufmass' \| 'plan' \| 'schriftverkehr' \| 'dokumentation' (Alias: kind), title?, note?, filename?, data_base64, latitude?, longitude?, visible_to_employees? }` – **in allen Kategorien** erlaubt: PDF, JPG/PNG/WebP, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG (max. 15 MB, Signaturprüfung; MIME-Typ wird aus der Signatur erkannt, Office/DWG zusätzlich über die Endung); `latitude`/`longitude` nur bei Bilddateien in der Kategorie `bild` (EXIF hat Vorrang, sonst gültige Gerätekoordinaten aus der Browser-Standortabfrage); `visible_to_employees` nur bei den Dokument-Kategorien `plan`, `schriftverkehr`, `dokumentation` (Standard `true`; von Mitarbeitern hochgeladene Dateien sind immer sichtbar) → `201 { file }` inkl. `category`/`category_label` | angemeldet (alle Rollen, alle Kategorien) |

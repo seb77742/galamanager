@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
-import { decodeImageBase64 } from '../imageUtils.js';
+import { decodeProjectDocumentBase64 } from '../imageUtils.js';
+import { saveDeliveryNotePdf } from '../deliveryNotePdf.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -17,11 +18,18 @@ const MATERIAL_SELECT = `
   SELECT m.id, m.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
          m.name, m.quantity, m.unit, m.origin, m.rapport, m.note, m.price, m.created_at,
          dn.id AS delivery_note_id, dn.filename AS delivery_note_filename, dn.created_at AS delivery_note_created_at,
-         CASE WHEN dn.id IS NULL THEN NULL WHEN dn.is_stock THEN 'stock' ELSE 'image' END AS delivery_note_kind
+         dn.mime_type AS delivery_note_mime_type,
+         CASE
+           WHEN dn.id IS NULL THEN NULL
+           WHEN dn.is_stock THEN 'stock'
+           WHEN dn.mime_type = 'application/pdf' THEN 'pdf'
+           WHEN dn.mime_type IN ('image/jpeg', 'image/png', 'image/webp') THEN 'image'
+           ELSE 'file'
+         END AS delivery_note_kind
     FROM materials m
     JOIN projects p ON p.id = m.project_id
     LEFT JOIN LATERAL (
-      SELECT d.id, d.filename, d.created_at, (d.data IS NULL) AS is_stock FROM delivery_notes d
+      SELECT d.id, d.filename, d.mime_type, d.created_at, d.is_stock FROM delivery_notes d
        WHERE d.material_id = m.id
           OR EXISTS (
             SELECT 1 FROM delivery_note_items i
@@ -65,20 +73,36 @@ function parseMaterialBody(body) {
   return { project_id, name, quantity: round2(quantity), unit, origin, note, price };
 }
 
-// Optionales Lieferschein-Bild (für Art „Lieferant“) aus dem Request lesen
+// Optionale Lieferschein-Datei (für Art „Lieferant“) aus dem Request lesen:
+// PDF, Bilder (JPG/PNG/WebP), Word, Excel, PowerPoint oder DWG – wie in der Bauakte, max. 15 MB.
+const NOTE_MIME_EXT = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'image/vnd.dwg': 'dwg',
+};
+
 function parseDeliveryNote(body) {
   const dn = body && typeof body.delivery_note === 'object' ? body.delivery_note : null;
   if (!dn || (!dn.data_base64 && !dn.data)) return null;
-  const { buf, mime } = decodeImageBase64(dn.data_base64 || dn.data);
-  const filename = (clean(dn.filename) || 'lieferschein').slice(0, 200);
+  const filenameInput = clean(dn.filename);
+  const { buf, mime } = decodeProjectDocumentBase64(dn.data_base64 || dn.data, filenameInput);
+  const filename = (filenameInput || `lieferschein.${NOTE_MIME_EXT[mime] || 'bin'}`).slice(0, 200);
   return { buf, mime, filename };
 }
 
-async function insertDeliveryNote(client, { projectId, materialId, materialName, image, userId }) {
+async function insertDeliveryNote(client, { projectId, materialId, materialName, file, userId }) {
   await client.query(
     `INSERT INTO delivery_notes (project_id, material_id, title, note, filename, mime_type, size_bytes, data, created_by)
      VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8)`,
-    [projectId, materialId, `Lieferschein – ${materialName}`, image.filename, image.mime, image.buf.length, image.buf, userId]
+    [projectId, materialId, `Lieferschein – ${materialName}`, file.filename, file.mime, file.buf.length, file.buf, userId]
   );
 }
 
@@ -180,8 +204,8 @@ async function createMaterialDeliveryNote(client, { project, materials, title, r
   const finalRecipient =
     recipient || [project.client, project.address].filter(Boolean).join('\n');
   const noteIns = await client.query(
-    `INSERT INTO delivery_notes (project_id, material_id, title, recipient, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    `INSERT INTO delivery_notes (project_id, material_id, title, recipient, note, created_by, is_stock)
+     VALUES ($1,$2,$3,$4,$5,$6,true) RETURNING id`,
     [project.id, materials.length === 1 ? materials[0].id : null, finalTitle, finalRecipient || null, note || null, userId]
   );
   const noteId = noteIns.rows[0].id;
@@ -194,6 +218,8 @@ async function createMaterialDeliveryNote(client, { project, materials, title, r
       [noteId, it.material_id, it.stock_item_id, it.name, it.quantity, it.unit, order]
     );
   }
+  // PDF direkt erzeugen und als Datei am Lieferschein hinterlegen (Bauakte)
+  await saveDeliveryNotePdf(client, noteId, project);
   return noteId;
 }
 
@@ -222,9 +248,11 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const data = parseMaterialBody(req.user.role === 'mitarbeiter' ? { ...body, price: undefined } : body);
-  const proj = await pool.query('SELECT id, client, address FROM projects WHERE id = $1', [data.project_id]);
+  const proj = await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [
+    data.project_id,
+  ]);
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
-  const image = parseDeliveryNote(body);
+  const noteFile = parseDeliveryNote(body);
   const createDeliveryNote = [true, 'true', 1, '1'].includes(body.create_delivery_note);
   const withNote = createDeliveryNote && (data.origin === 'vom_lager' || data.origin === 'zum_lager');
 
@@ -263,12 +291,12 @@ router.post('/', async (req, res) => {
         userId: req.user.id,
       });
     }
-    if (image) {
+    if (noteFile) {
       await insertDeliveryNote(client, {
         projectId: data.project_id,
         materialId,
         materialName: data.name,
-        image,
+        file: noteFile,
         userId: req.user.id,
       });
     }
@@ -296,7 +324,7 @@ router.post('/delivery-note', async (req, res) => {
   ];
   if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
   if (materialIds.length === 0) throw new HttpError(400, 'Bitte mindestens ein Material auswählen.');
-  const proj = await pool.query('SELECT id, client, address FROM projects WHERE id = $1', [projectId]);
+  const proj = await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [projectId]);
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
   const project = proj.rows[0];
 
@@ -409,7 +437,7 @@ router.put('/:id', async (req, res) => {
   }
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
-  const image = parseDeliveryNote(body);
+  const noteFile = parseDeliveryNote(body);
 
   const client = await pool.connect();
   try {
@@ -440,14 +468,14 @@ router.put('/:id', async (req, res) => {
       [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, data.price, stockItemId, id]
     );
 
-    if (image) {
-      // Ein neues Lieferschein-Bild ersetzt die Zuordnung bisheriger Lieferscheine (die Dokumente bleiben in der Projektliste)
+    if (noteFile) {
+      // Eine neue Lieferschein-Datei ersetzt die Zuordnung bisheriger Lieferscheine (die Dokumente bleiben in der Projektliste)
       await client.query('UPDATE delivery_notes SET material_id = NULL WHERE material_id = $1', [id]);
       await insertDeliveryNote(client, {
         projectId: data.project_id,
         materialId: id,
         materialName: data.name,
-        image,
+        file: noteFile,
         userId: req.user.id,
       });
     }

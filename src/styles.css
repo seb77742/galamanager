@@ -2159,12 +2159,33 @@ input[type='date'] {
   color: inherit;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .dn-tile:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
+}
+
+/* Selbst erstellter Lieferschein (PDF) mit separater Löschen-Schaltfläche */
+.dn-tile-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.dn-tile-wrap > .dn-tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.dn-tile-wrap > .dn-tile-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
 
 .dn-thumb {

@@ -74,7 +74,7 @@ const OLE_DOC_MIMES = {
 };
 
 /**
- * Dekodiert eine Datei für „Pläne und Dateien“ aus Base64: PDF, Bild (JPG/PNG/WebP),
+ * Dekodiert eine Datei für die Bauakte (alle Kategorien) aus Base64: PDF, Bild (JPG/PNG/WebP),
  * Word/Excel/PowerPoint (DOC/DOCX/XLS/XLSX/PPT/PPTX) oder DWG, max. 15 MB.
  * @returns {{ buf: Buffer, mime: string }}
  */

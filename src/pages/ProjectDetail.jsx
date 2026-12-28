@@ -198,7 +198,7 @@ const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const DELIVERY_FILE_TYPES = [...PHOTO_TYPES, 'application/pdf'];
 const DELIVERY_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,.pdf';
-// „Pläne und Dateien“: PDF, Bilder sowie Word/Excel/PowerPoint und DWG
+// Bauakte (alle Kategorien): PDF, Bilder sowie Word/Excel/PowerPoint und DWG
 const PLAN_FILE_TYPES = [
   ...DELIVERY_FILE_TYPES,
   'application/msword',
@@ -251,16 +251,20 @@ function fileKindNoun(kind) {
 const MAX_BAUAKTE_FILES = 20;
 const PHOTO_EXT_RE = /\.(jpe?g|png|webp)$/i;
 
-// Passt eine Datei (Name + MIME-Typ) zur gewählten Bauakte-Kategorie?
-function fileFitsCategory(file, category) {
+// Erlaubte Dateitypen in der Bauakte (in allen Kategorien gleich):
+// PDF, Bilder (JPG/PNG/WebP), Word, Excel, PowerPoint und DWG – geprüft über MIME-Typ oder Dateiendung.
+const BAUAKTE_TYPES_LABEL = 'PDF, JPG, PNG, WebP, Word, Excel, PowerPoint oder DWG';
+
+function fileFitsCategory(file) {
   const name = String(file?.name || '');
   const type = String(file?.type || '');
-  const isPdf = () => type === 'application/pdf' || /\.pdf$/i.test(name);
-  const isImage = () => PHOTO_TYPES.includes(type) || (PHOTO_EXT_RE.test(name) && (!type || type.startsWith('image/')));
-  if (category === 'bild') return !isPdf() && isImage();
-  if (category === 'aufmass') return isPdf() || isImage();
-  // Dokument-Kategorien (Pläne und Dateien, Schriftverkehr, Dokumentation)
-  return isPdf() || PLAN_FILE_TYPES.includes(type) || PLAN_FILE_EXT_RE.test(name);
+  return PLAN_FILE_TYPES.includes(type) || PLAN_FILE_EXT_RE.test(name);
+}
+
+function unsupportedFilesMessage(count, firstName = '') {
+  return count === 1
+    ? `„${firstName}“ wird nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurde nicht übernommen.`
+    : `${count} Dateien werden nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurden nicht übernommen.`;
 }
 
 // Passt eine Datei zum Hochladen als Lieferschein (Bild oder PDF)?
@@ -303,9 +307,10 @@ function prepareDeliveryNoteItem(file) {
   return readUploadFile(file, { isPdf: pdf, isImage: !pdf });
 }
 
-// Automatische Kategorie-Vorauswahl, wenn Dateien im Reiter „Alle“ (oder ohne Ziel-Kategorie) abgelegt werden
+// Automatische Kategorie-Vorauswahl beim Ablegen in „Alle“: nur Bilder → Bilder, sonst Dokumentation
 function guessBauakteCategory(files) {
-  if (files.length > 0 && files.every((f) => fileFitsCategory(f, 'bild'))) return 'bild';
+  if (files.length > 0 && files.every((f) => fileFitsCategory(f) && f.type && PHOTO_TYPES.includes(f.type))) return 'bild';
+  if (files.length > 0 && files.every((f) => fileFitsCategory(f) && PHOTO_EXT_RE.test(String(f.name || '')))) return 'bild';
   return 'dokumentation';
 }
 
@@ -2554,39 +2559,30 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
   // Kategorie beim Öffnen vorbelegen (alle Kategorien können von allen Rollen befüllt werden)
   const [category, setCategory] = useState(() => (BAUAKTE_FILE_KINDS.includes(kind) ? kind : 'bild'));
   const isBild = category === 'bild';
-  const isAufmass = category === 'aufmass';
   const isDoc = isDocumentFileKind(category);
-  const noun = fileKindNoun(category);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
   const [form, setForm] = useState({ title: '', note: '', visibleToEmployees: true });
   // Bereits eingelesene Dateien (per Dateiauswahl, Kamera oder Drag & Drop in der Bauakte)
   const [files, setFiles] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return [];
-    return initialFiles.filter((f) => fileFitsCategory(f, category));
+    return initialFiles.filter((f) => fileFitsCategory(f));
   });
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return '';
-    const rejected = initialFiles.filter((f) => !fileFitsCategory(f, category));
+    const rejected = initialFiles.filter((f) => !fileFitsCategory(f));
     if (rejected.length === 0) return '';
-    return `${rejected.length === 1 ? `„${rejected[0].name}“ passt` : `${rejected.length} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(category)}“ und ${rejected.length === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
+    return unsupportedFilesMessage(rejected.length, rejected[0].name);
   });
   const [busy, setBusy] = useState(false);
 
-  function mismatchMessage(count, nextCategory) {
-    return `${count === 1 ? '1 Datei passt' : `${count} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(nextCategory)}“ und ${count === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
-  }
-
-  // Kategorie wechseln: nicht passende Dateien entfernen (erlaubte Dateitypen unterscheiden sich je Kategorie)
+  // Kategorie wechseln: alle Dateitypen sind in jeder Kategorie erlaubt, gewählte Dateien bleiben erhalten
   function changeCategory(next) {
     if (next === category || busy) return;
-    const kept = files.filter((f) => fileFitsCategory(f, next));
-    const removed = files.length - kept.length;
     setCategory(next);
-    setFiles(kept);
-    setError(removed > 0 ? mismatchMessage(removed, next) : '');
-    setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
+    setError('');
+    if (next !== 'bild') setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
   }
 
   // Aktuellen Gerätestandort über den Browser abfragen (Fallback, wenn das Foto keine EXIF-GPS-Daten enthält)
@@ -2641,16 +2637,11 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
       return;
     }
-    const fits = list.filter((f) => fileFitsCategory(f, category));
-    const rejected = list.length - fits.length;
+    const fits = list.filter((f) => fileFitsCategory(f));
+    const rejectedList = list.filter((f) => !fileFitsCategory(f));
+    const rejected = rejectedList.length;
     if (fits.length === 0) {
-      setError(
-        isBild
-          ? 'Bitte ein Bild im Format JPG, PNG oder WebP wählen.'
-          : isDoc
-            ? 'Bitte eine PDF-, Bild-, Word-, Excel-, PowerPoint- oder DWG-Datei wählen.'
-            : 'Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.'
-      );
+      setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
       return;
     }
     const room = MAX_BAUAKTE_FILES - files.length;
@@ -2664,7 +2655,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       setFiles((prev) => [...prev, ...items]);
       // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
       if (isBild && source === 'camera') requestLocation();
-      if (rejected > 0) setError(mismatchMessage(rejected, category));
+      if (rejected > 0) setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
       else if (fits.length > room) {
         setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
       }
@@ -2690,13 +2681,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
     e.preventDefault();
     setError('');
     if (files.length === 0) {
-      return setError(
-        isBild
-          ? 'Bitte ein Bild auswählen oder aufnehmen.'
-          : isDoc
-            ? 'Bitte eine Datei auswählen.'
-            : 'Bitte ein Bild oder eine PDF-Datei auswählen.'
-      );
+      return setError('Bitte eine Datei auswählen.');
     }
     setBusy(true);
     let uploaded = 0;
@@ -2713,7 +2698,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
               note: form.note,
               filename: file.name,
               data_base64: file.dataUrl.split(',')[1] || '',
-              ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
+              ...(isBild && file.isImage && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
               ...(isDoc && canPlan ? { visible_to_employees: form.visibleToEmployees } : {}),
             },
           });
@@ -2732,8 +2717,8 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       }
       toast(
         files.length === 1
-          ? `${noun} wurde in „${fileCategoryLabel(category)}“ hochgeladen.`
-          : `${files.length} ${isBild ? 'Bilder' : isAufmass ? 'Aufmaße' : 'Dokumente'} wurden in „${fileCategoryLabel(category)}“ hochgeladen.`
+          ? `Datei wurde in „${fileCategoryLabel(category)}“ hochgeladen.`
+          : `${files.length} Dateien wurden in „${fileCategoryLabel(category)}“ hochgeladen.`
       );
       onSaved();
       onClose();
@@ -2743,34 +2728,13 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
   }
 
   const multiple = files.length > 1;
-  const nounPlural = isBild ? 'Bilder' : isAufmass ? 'Aufmaße' : category === 'plan' ? 'Dateien' : 'Dokumente';
 
   return (
     <Modal
-      title={
-        isBild
-          ? multiple
-            ? 'Bilder hinzufügen'
-            : 'Bild hinzufügen'
-          : isAufmass
-            ? multiple
-              ? 'Aufmaße hinzufügen'
-              : 'Aufmaß hinzufügen'
-            : category === 'plan'
-              ? multiple
-                ? 'Dateien hinzufügen'
-                : 'Datei hinzufügen'
-              : multiple
-                ? 'Dokumente hinzufügen'
-                : 'Dokument hinzufügen'
-      }
-      subtitle={
-        isBild
-          ? 'Bild hochladen oder mit dem Smartphone direkt fotografieren'
-          : isDoc
-            ? `Dokument in der Kategorie „${fileCategoryLabel(category)}“ hochladen und festlegen, ob Mitarbeiter es einsehen dürfen`
-            : 'Bild oder PDF des Aufmaßes hochladen, mit dem Smartphone fotografieren oder PDF hinzufügen'
-      }
+      title={multiple ? 'Dateien hinzufügen' : 'Datei hinzufügen'}
+      subtitle={`Datei${multiple ? 'en' : ''} in der Kategorie „${fileCategoryLabel(category)}“ hinzufügen${
+        isDoc && canPlan ? ' und festlegen, ob Mitarbeiter sie einsehen dürfen' : ''
+      }`}
       onClose={busy ? undefined : onClose}
       size="md"
     >
@@ -2788,48 +2752,30 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
           <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
             <Upload size={16} /> Datei auswählen
           </button>
-          {!isDoc && (
-            <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
-              <Camera size={16} /> Foto aufnehmen
-            </button>
-          )}
+          <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
+            <Camera size={16} /> Foto aufnehmen
+          </button>
+          <input ref={fileRef} hidden type="file" multiple accept={PLAN_FILE_ACCEPT} onChange={(e) => onFile(e, 'file')} />
           <input
-            ref={fileRef}
+            ref={cameraRef}
             hidden
             type="file"
-            multiple
-            accept={isBild ? 'image/jpeg,image/png,image/webp' : isDoc ? PLAN_FILE_ACCEPT : DELIVERY_FILE_ACCEPT}
-            onChange={(e) => onFile(e, 'file')}
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => onFile(e, 'camera')}
           />
-          {!isDoc && (
-            <input
-              ref={cameraRef}
-              hidden
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={(e) => onFile(e, 'camera')}
-            />
-          )}
         </div>
         <p className="field-hint">
-          {isDoc ? (
-            <>
-              PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien
-              können gleichzeitig ausgewählt werden.{' '}
-              {canPlan
-                ? 'Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
-                : 'Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'}
-            </>
-          ) : (
-            <>
-              {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB pro Datei. Mehrere Dateien können
-              gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
-              {isBild
-                ? ' GPS-Daten aus der Bilddatei werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
-                : ''}
-            </>
-          )}
+          PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien können
+          gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+          {isBild
+            ? ' GPS-Daten aus Bilddateien werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
+            : ''}
+          {isDoc
+            ? canPlan
+              ? ' Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
+              : ' Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'
+            : ''}
         </p>
         {files.length > 0 && (
           <div className="dn-picked-list">
@@ -2843,7 +2789,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
             ))}
           </div>
         )}
-        {isBild && files.length > 0 && (
+        {isBild && files.some((f) => f.isImage) && (
           <div className="dn-geo-pick">
             {geo.status === 'pending' ? (
               <span className="dn-geo-status">
@@ -2930,14 +2876,8 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
               : isBild && geo.status === 'pending'
                 ? 'Standort wird ermittelt …'
                 : multiple
-                  ? `${files.length} ${nounPlural} speichern`
-                  : isBild
-                    ? 'Bild speichern'
-                    : isAufmass
-                      ? 'Aufmaß speichern'
-                      : category === 'plan'
-                        ? 'Datei speichern'
-                        : 'Dokument speichern'}
+                  ? `${files.length} Dateien speichern`
+                  : 'Datei speichern'}
           </button>
         </div>
       </form>
@@ -2966,7 +2906,7 @@ function ProjectFileViewer({
       title={file.title || file.filename || noun}
       subtitle={`${file.category_label || fileCategoryLabel(file.kind)} · ${file.filename} · ${fmtSize(file.size_bytes)} · ${file.created_by_name || '–'} · ${fmtDateTime(file.created_at)}`}
       onClose={onClose}
-      size={pdf ? 'xl' : !image && isDoc ? 'md' : 'lg'}
+      size={pdf ? 'xl' : !image ? 'md' : 'lg'}
     >
       {pdf ? (
         <div className="dn-viewer dn-viewer-pdf-wrap">
@@ -2994,7 +2934,7 @@ function ProjectFileViewer({
             <FileText size={14} /> PDF in neuem Tab öffnen
           </a>
         </div>
-      ) : !image && isDoc ? (
+      ) : !image ? (
         <div className="dn-viewer-pdf-actions">
           <a className="btn btn-sm btn-ghost" href={fileUrl} download={file.filename}>
             <Download size={14} /> Datei herunterladen
@@ -3043,7 +2983,7 @@ function ProjectFileViewer({
       <div className="form-actions">
         {canDelete && (
           <button type="button" className="btn btn-ghost btn-danger-text push-left" onClick={() => onDelete(file)}>
-            <Trash2 size={16} /> {noun} löschen
+            <Trash2 size={16} /> Datei löschen
           </button>
         )}
         <button type="button" className="btn btn-ghost" onClick={onClose}>
@@ -4033,7 +3973,7 @@ export default function ProjectDetail() {
     setFileDeleteError('');
     try {
       await api(`/project-files/${deletingFile.id}`, { method: 'DELETE' });
-      toast(`${fileKindNoun(deletingFile.kind)} wurde gelöscht.`);
+      toast('Datei wurde gelöscht.');
       setDeletingFile(null);
       reload();
     } catch (err) {
@@ -5308,8 +5248,8 @@ export default function ProjectDetail() {
 
       {deletingFile && (
         <ConfirmDialog
-          title={`${fileKindNoun(deletingFile.kind)} löschen?`}
-          confirmLabel={`${fileKindNoun(deletingFile.kind)} löschen`}
+          title="Datei löschen?"
+          confirmLabel="Datei löschen"
           busy={fileDeleteBusy}
           error={fileDeleteError}
           onCancel={() => setDeletingFile(null)}

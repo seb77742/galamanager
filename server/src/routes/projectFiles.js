@@ -3,24 +3,23 @@ import exifr from 'exifr';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { HttpError, clean } from '../utils.js';
-import {
-  decodeImageBase64,
-  decodeDeliveryNoteFileBase64,
-  decodeProjectDocumentBase64,
-} from '../imageUtils.js';
+import { decodeProjectDocumentBase64 } from '../imageUtils.js';
 
 const router = Router();
 router.use(requireAuth);
 
 // Kategorien der Bauakte für hochgeladene Projektdateien (Spalte project_files.kind):
-// - bild:           Bilder – nur JPG/PNG/WebP (mit EXIF-/Gerätestandort)
-// - aufmass:        Aufmaße – Bilder (JPG/PNG/WebP) oder PDF
-// - plan:           Pläne und Dateien – PDF, Bilder, Word/Excel/PowerPoint oder DWG
-// - schriftverkehr: Schriftverkehr – wie Pläne und Dateien
-// - dokumentation:  Dokumentation – wie Pläne und Dateien
-// Dokument-Kategorien (plan, schriftverkehr, dokumentation): alle Rollen dürfen hochladen;
-// je Datei ist einstellbar (Admin/Bauleiter), ob Mitarbeiter sie einsehen dürfen.
+// - bild:           Bilder
+// - aufmass:        Aufmaße
+// - plan:           Pläne und Dateien
+// - schriftverkehr: Schriftverkehr
+// - dokumentation:  Dokumentation
+// In allen Kategorien sind dieselben Dateitypen erlaubt: PDF, Bilder (JPG/PNG/WebP),
+// Word/Excel/PowerPoint und DWG. Alle Rollen dürfen hochladen; bei den Dokument-Kategorien
+// (plan, schriftverkehr, dokumentation) ist je Datei einstellbar (Admin/Bauleiter), ob
+// Mitarbeiter sie einsehen dürfen. GPS-Daten werden nur bei Bildern in der Kategorie „bild“ übernommen.
 const FILE_CATEGORIES = ['bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation'];
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const DOCUMENT_CATEGORIES = ['plan', 'schriftverkehr', 'dokumentation'];
 const CATEGORY_LABELS = {
   bild: 'Bilder',
@@ -125,9 +124,8 @@ router.get('/', async (req, res) => {
   });
 });
 
-// Datei hochladen (Base64) und einer Bauakte-Kategorie zuordnen – alle angemeldeten Rollen:
-// „bild“: nur Bilder; „aufmass“: Bilder oder PDF; „plan“/„schriftverkehr“/„dokumentation“:
-// PDF, Bilder, Word/Excel/PowerPoint oder DWG
+// Datei hochladen (Base64) und einer Bauakte-Kategorie zuordnen – alle angemeldeten Rollen.
+// In jeder Kategorie erlaubt: PDF, Bilder (JPG/PNG/WebP), Word/Excel/PowerPoint und DWG.
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
@@ -145,17 +143,13 @@ router.post('/', async (req, res) => {
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
   const filenameInput = clean(body.filename);
-  const { buf, mime } =
-    category === 'bild'
-      ? decodeImageBase64(body.data_base64)
-      : category === 'aufmass'
-        ? decodeDeliveryNoteFileBase64(body.data_base64)
-        : decodeProjectDocumentBase64(body.data_base64, filenameInput);
-  // GPS-Daten nur bei „Bilder“-Uploads: zuerst EXIF aus dem Foto, sonst vom Gerät übermittelter Standort
-  // (Browser-Standortabfrage beim Fotografieren/„Standort abfragen“, falls das Foto keine GPS-Daten enthält)
+  // Einheitliche Dateityp-Prüfung (Signatur + Endung) für alle Kategorien
+  const { buf, mime } = decodeProjectDocumentBase64(body.data_base64, filenameInput);
+  // GPS-Daten nur bei Bild-Uploads in der Kategorie „Bilder“: zuerst EXIF aus dem Foto, sonst vom Gerät übermittelter
+  // Standort (Browser-Standortabfrage beim Fotografieren/„Standort abfragen“, falls das Foto keine GPS-Daten enthält)
   let latitude = null;
   let longitude = null;
-  if (category === 'bild') {
+  if (category === 'bild' && IMAGE_MIMES.includes(mime)) {
     const exif = await readImageGps(buf);
     latitude = exif.latitude;
     longitude = exif.longitude;

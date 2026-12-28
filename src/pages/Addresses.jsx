@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
   Search,
@@ -21,6 +22,7 @@ import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/
 const TYPES = [
   ['kunde', 'Kunde', 'blue'],
   ['lieferant', 'Lieferant', 'green'],
+  ['mitarbeiter', 'Mitarbeiter', 'amber'],
 ];
 const TYPE_MAP = Object.fromEntries(TYPES.map(([value, label, tone]) => [value, { label, tone }]));
 
@@ -89,16 +91,35 @@ function AddressFormModal({ address, onClose, onSaved }) {
     }
   }
 
+  const typeHint =
+    form.type === 'lieferant'
+      ? 'Lieferant (z. B. Baustoffhandel, Gärtnerei)'
+      : form.type === 'mitarbeiter'
+        ? 'Mitarbeiter (z. B. für die Verknüpfung im Bereich Mitarbeiter)'
+        : 'Kunde / Auftraggeber';
+  const nameLabel =
+    form.type === 'lieferant' ? 'Firma / Name' : form.type === 'mitarbeiter' ? 'Name des Mitarbeiters' : 'Name / Firma';
+  const namePlaceholder =
+    form.type === 'lieferant'
+      ? 'z. B. Baustoffhandel Weser GmbH'
+      : form.type === 'mitarbeiter'
+        ? 'z. B. Max Mustermann'
+        : 'z. B. Familie Müller';
+
   return (
     <Modal
       title={isEdit ? 'Adresse bearbeiten' : 'Adresse erfassen'}
-      subtitle={isEdit ? (address.type === 'lieferant' ? 'Lieferant' : 'Kunde') : 'Kunden und Lieferanten verwalten'}
+      subtitle={
+        isEdit
+          ? TYPE_MAP[address.type]?.label || 'Adresse'
+          : 'Kunden, Lieferanten und Mitarbeiter verwalten'
+      }
       onClose={busy ? undefined : onClose}
       size="lg"
     >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid-2">
-          <Field label="Art" required hint={form.type === 'lieferant' ? 'Lieferant (z. B. Baustoffhandel, Gärtnerei)' : 'Kunde / Auftraggeber'}>
+          <Field label="Art" required hint={typeHint}>
             <select value={form.type} onChange={set('type')}>
               {TYPES.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -107,11 +128,11 @@ function AddressFormModal({ address, onClose, onSaved }) {
               ))}
             </select>
           </Field>
-          <Field label={form.type === 'lieferant' ? 'Firma / Name' : 'Name / Firma'} required>
+          <Field label={nameLabel} required>
             <input
               value={form.name}
               onChange={set('name')}
-              placeholder={form.type === 'lieferant' ? 'z. B. Baustoffhandel Weser GmbH' : 'z. B. Familie Müller'}
+              placeholder={namePlaceholder}
               required
               autoFocus
             />
@@ -175,6 +196,7 @@ function AddressFormModal({ address, onClose, onSaved }) {
 export default function Addresses() {
   const { canPlan } = useAuth();
   const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [addresses, setAddresses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -182,11 +204,13 @@ export default function Addresses() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState(() => searchParams.get('type') || '');
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  // Verknüpfung aus dem Bereich Mitarbeiter: /adressen?open=<id> öffnet die Adresse direkt
+  const openAddressId = searchParams.get('open');
 
   useEffect(() => {
     let alive = true;
@@ -194,6 +218,11 @@ export default function Addresses() {
       .then((d) => {
         if (!alive) return;
         setAddresses(d.addresses);
+        if (openAddressId) {
+          const found = d.addresses.find((a) => String(a.id) === String(openAddressId));
+          if (found) setModal({ address: found });
+          setSearchParams({}, { replace: true });
+        }
         setError('');
       })
       .catch((err) => {
@@ -205,7 +234,7 @@ export default function Addresses() {
     return () => {
       alive = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, openAddressId, setSearchParams]);
 
   function reload() {
     setReloadKey((k) => k + 1);
@@ -317,7 +346,7 @@ export default function Addresses() {
             title={addresses.length === 0 ? 'Noch keine Adressen erfasst' : 'Keine Adressen gefunden'}
             text={
               addresses.length === 0
-                ? 'Erfasse Kunden und Lieferanten mit Anschrift und Kontaktdaten – so hast du alle Adressen an einem Ort.'
+                ? 'Erfasse Kunden, Lieferanten und Mitarbeiter mit Anschrift und Kontaktdaten – so hast du alle Adressen an einem Ort.'
                 : 'Passe Suche oder Filter an, um andere Adressen zu sehen.'
             }
             action={
@@ -458,10 +487,15 @@ export default function Addresses() {
           onConfirm={confirmDelete}
         >
           <p>
-            Soll die Adresse <strong>„{deleting.name}“</strong> ({deleting.type === 'lieferant' ? 'Lieferant' : 'Kunde'}) wirklich
+            Soll die Adresse <strong>„{deleting.name}“</strong> ({TYPE_MAP[deleting.type]?.label || deleting.type}) wirklich
             gelöscht werden?
           </p>
-          <p className="muted">Das kann nicht rückgängig gemacht werden.</p>
+          <p className="muted">
+            Das kann nicht rückgängig gemacht werden.
+            {deleting.type === 'mitarbeiter'
+              ? ' Eine Verknüpfung im Bereich Mitarbeiter wird dabei entfernt.'
+              : ''}
+          </p>
         </ConfirmDialog>
       )}
     </div>

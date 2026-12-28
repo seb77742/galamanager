@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Search,
   Pencil,
   Trash2,
   Mail,
   Phone,
+  MapPin,
   Users,
   UserPlus,
   RefreshCw,
@@ -24,7 +26,7 @@ import {
   RoleBadge,
 } from '../components/ui.jsx';
 
-function UserFormModal({ user, canSeePay, onClose, onSaved }) {
+function UserFormModal({ user, canSeePay, addresses = [], onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(user);
   const [form, setForm] = useState(() => ({
@@ -35,6 +37,7 @@ function UserFormModal({ user, canSeePay, onClose, onSaved }) {
     entry_date: user?.entry_date || '',
     exit_date: user?.exit_date || '',
     phone: user?.phone || '',
+    address_id: user?.address_id ? String(user.address_id) : '',
     color: user?.color || PROJECT_COLORS[2],
     pay_type: user?.pay_type || '',
     pay_amount:
@@ -76,6 +79,7 @@ function UserFormModal({ user, canSeePay, onClose, onSaved }) {
         entry_date: form.entry_date || null,
         exit_date: form.exit_date || null,
         phone: form.phone,
+        address_id: form.address_id ? Number(form.address_id) : null,
         color: form.color,
         active: form.active,
         password: form.password || undefined,
@@ -139,6 +143,40 @@ function UserFormModal({ user, canSeePay, onClose, onSaved }) {
           <Field label="Telefon">
             <input value={form.phone} onChange={set('phone')} placeholder="optional" />
           </Field>
+          <div className="field">
+            <label className="field-label" htmlFor="user-address-select">
+              Adresse (Mitarbeiter)
+            </label>
+            <select id="user-address-select" value={form.address_id} onChange={set('address_id')}>
+              <option value="">Keine Verknüpfung</option>
+              {addresses.map((a) => {
+                const place = [a.street, [a.zip, a.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+                return (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                    {place ? ` · ${place}` : ''}
+                  </option>
+                );
+              })}
+            </select>
+            <span className="field-hint">
+              {addresses.length === 0 ? (
+                <>
+                  Noch keine Adressen der Art „Mitarbeiter“ vorhanden –{' '}
+                  <Link to="/adressen?type=mitarbeiter" className="link-btn">
+                    Adresse anlegen
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Verknüpft eine Adresse der Art „Mitarbeiter“ (Anschrift/Kontakt) –{' '}
+                  <Link to="/adressen?type=mitarbeiter" className="link-btn">
+                    Adressen verwalten
+                  </Link>
+                </>
+              )}
+            </span>
+          </div>
           <div className="field">
             <span className="field-label">Farbe</span>
             <ColorPicker value={form.color} onChange={(c) => setForm((f) => ({ ...f, color: c }))} colors={PROJECT_COLORS} />
@@ -218,6 +256,7 @@ export default function Employees() {
   const canSeePay = me?.role === 'admin';
   const toast = useToast();
   const [users, setUsers] = useState([]);
+  const [employeeAddresses, setEmployeeAddresses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -229,10 +268,11 @@ export default function Employees() {
 
   useEffect(() => {
     let alive = true;
-    api('/users')
-      .then((d) => {
+    Promise.all([api('/users'), api('/addresses?type=mitarbeiter')])
+      .then(([d, a]) => {
         if (!alive) return;
         setUsers(d.users);
+        setEmployeeAddresses(a.addresses || []);
         setError('');
       })
       .catch((err) => {
@@ -258,7 +298,11 @@ export default function Employees() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return users;
-    return users.filter((u) => [u.name, u.email, ROLE_LABELS[u.role]].some((v) => (v || '').toLowerCase().includes(q)));
+    return users.filter((u) =>
+      [u.name, u.email, ROLE_LABELS[u.role], u.address_name, u.address_city].some((v) =>
+        (v || '').toLowerCase().includes(q)
+      )
+    );
   }, [users, search]);
 
   async function confirmDelete() {
@@ -287,7 +331,7 @@ export default function Employees() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Name, E-Mail oder Rolle suchen …"
+            placeholder="Name, E-Mail, Rolle oder Adresse suchen …"
             aria-label="Mitarbeiter durchsuchen"
           />
         </div>
@@ -353,6 +397,32 @@ export default function Employees() {
                   )}
                 </div>
 
+                {u.address_id && (
+                  <div className="user-address">
+                    <MapPin size={15} />
+                    <div>
+                      <Link
+                        to={`/adressen?open=${u.address_id}`}
+                        className="user-address-name"
+                        title="Verknüpfte Adresse im Bereich Adressen öffnen"
+                      >
+                        {u.address_name || `Adresse #${u.address_id}`}
+                      </Link>
+                      {(() => {
+                        const place = [
+                          u.address_street,
+                          [u.address_zip, u.address_city].filter(Boolean).join(' '),
+                        ]
+                          .filter(Boolean)
+                          .join(', ');
+                        const contact = [u.address_phone, u.address_mobile, u.address_email].filter(Boolean).join(' · ');
+                        const text = [place, contact].filter(Boolean).join(' · ');
+                        return text ? <span className="cell-sub cell-block">{text}</span> : null;
+                      })()}
+                    </div>
+                  </div>
+                )}
+
                 {canSeePay && u.pay_type && u.pay_amount !== null && u.pay_amount !== undefined && (
                   <div className="user-pay">
                     {u.pay_type === 'gehalt' ? 'Gehalt' : 'Lohn'}:{' '}
@@ -405,7 +475,13 @@ export default function Employees() {
       )}
 
       {modal && (
-        <UserFormModal user={modal.user} canSeePay={canSeePay} onClose={() => setModal(null)} onSaved={reload} />
+        <UserFormModal
+          user={modal.user}
+          canSeePay={canSeePay}
+          addresses={employeeAddresses}
+          onClose={() => setModal(null)}
+          onSaved={reload}
+        />
       )}
 
       {deleting && (

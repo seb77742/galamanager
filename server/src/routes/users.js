@@ -8,7 +8,7 @@ const router = Router();
 const ROLES = ['admin', 'bauleiter', 'mitarbeiter'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PAY_TYPES = ['lohn', 'gehalt'];
-const USER_COLUMNS = 'id, name, email, role, weekly_hours, vacation_days, entry_date, exit_date, phone, color, active';
+const USER_COLUMNS = 'id, name, email, role, weekly_hours, vacation_days, entry_date, exit_date, phone, color, active, address_id';
 // Vergütung (Lohn/Gehalt) wird ausschließlich an Administratoren ausgeliefert
 const ADMIN_USER_COLUMNS = `${USER_COLUMNS}, pay_type, pay_amount`;
 
@@ -53,6 +53,20 @@ function normalizeUserBody(body, existing = {}) {
   const entry_date = clean(body.entry_date);
   const exit_date = clean(body.exit_date);
   const { pay_type, pay_amount } = normalizePay(body, existing);
+  // Verknüpfung zu einer Adresse der Art „Mitarbeiter“ (optional; fehlendes Feld behält den bisherigen Wert)
+  let address_id = existing.address_id ?? null;
+  if (Object.prototype.hasOwnProperty.call(body, 'address_id')) {
+    const raw = body.address_id;
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      address_id = null;
+    } else {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0) {
+        throw new HttpError(400, 'Bitte eine gültige Adresse der Art „Mitarbeiter“ auswählen.');
+      }
+      address_id = n;
+    }
+  }
 
   if (!name) throw new HttpError(400, 'Bitte einen Namen angeben.');
   if (!email || !EMAIL_RE.test(email)) throw new HttpError(400, 'Bitte eine gültige E-Mail-Adresse angeben.');
@@ -75,7 +89,17 @@ function normalizeUserBody(body, existing = {}) {
     exit_date,
     pay_type,
     pay_amount,
+    address_id,
   };
+}
+
+// Die verknüpfte Adresse muss existieren und die Art „Mitarbeiter“ haben
+async function assertEmployeeAddress(addressId) {
+  if (!addressId) return;
+  const { rows } = await pool.query('SELECT id, type FROM addresses WHERE id = $1', [addressId]);
+  if (!rows[0] || rows[0].type !== 'mitarbeiter') {
+    throw new HttpError(400, 'Die verknüpfte Adresse muss die Art „Mitarbeiter“ haben.');
+  }
 }
 
 // Alle Mitarbeiter (Admin + Bauleiter) inkl. Stunden der aktuellen Woche; Lohn/Gehalt nur für Admin
@@ -84,10 +108,14 @@ router.get('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   const paySelect = req.user.role === 'admin' ? ', u.pay_type, u.pay_amount' : '';
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.weekly_hours, u.vacation_days, u.entry_date, u.exit_date,
-            u.phone, u.color, u.active, u.created_at${paySelect},
+            u.phone, u.color, u.active, u.created_at, u.address_id${paySelect},
+            a.name AS address_name, a.contact_name AS address_contact_name, a.street AS address_street,
+            a.zip AS address_zip, a.city AS address_city, a.phone AS address_phone,
+            a.mobile AS address_mobile, a.email AS address_email,
             COALESCE((SELECT SUM(t.hours) FROM time_entries t
                       WHERE t.user_id = u.id AND t.status <> 'abgelehnt' AND t.date BETWEEN $1 AND $2), 0) AS week_hours
        FROM users u
+       LEFT JOIN addresses a ON a.id = u.address_id
       ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'bauleiter' THEN 1 ELSE 2 END, u.name`,
     [from, to]
   );
@@ -96,6 +124,7 @@ router.get('/', requireRole('admin', 'bauleiter'), async (req, res) => {
 
 router.post('/', requireRole('admin'), async (req, res) => {
   const data = normalizeUserBody(req.body || {});
+  await assertEmployeeAddress(data.address_id);
   const password = req.body?.password || '';
   if (password.length < 8) throw new HttpError(400, 'Das Passwort muss mindestens 8 Zeichen lang sein.');
 
@@ -105,8 +134,8 @@ router.post('/', requireRole('admin'), async (req, res) => {
   const hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
     `INSERT INTO users (name, email, password_hash, role, weekly_hours, entry_date, exit_date, phone, color, active,
-                        pay_type, pay_amount)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                        pay_type, pay_amount, address_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      RETURNING ${ADMIN_USER_COLUMNS}`,
     [
       data.name,
@@ -121,6 +150,7 @@ router.post('/', requireRole('admin'), async (req, res) => {
       data.active,
       data.pay_type,
       data.pay_amount,
+      data.address_id,
     ]
   );
   res.status(201).json({ user: rows[0] });
@@ -165,6 +195,7 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
   if (!existing) throw new HttpError(404, 'Mitarbeiter nicht gefunden.');
 
   const data = normalizeUserBody(req.body || {}, existing);
+  await assertEmployeeAddress(data.address_id);
 
   if (id === req.user.id) {
     if (data.role !== 'admin') throw new HttpError(400, 'Du kannst deine eigene Admin-Rolle nicht entfernen.');
@@ -183,8 +214,8 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
 
   const { rows } = await pool.query(
     `UPDATE users SET name=$1, email=$2, role=$3, weekly_hours=$4, phone=$5, color=$6, active=$7, password_hash=$8,
-            entry_date=$9, exit_date=$10, pay_type=$11, pay_amount=$12
-      WHERE id=$13
+            entry_date=$9, exit_date=$10, pay_type=$11, pay_amount=$12, address_id=$13
+      WHERE id=$14
       RETURNING ${ADMIN_USER_COLUMNS}`,
     [
       data.name,
@@ -199,6 +230,7 @@ router.put('/:id', requireRole('admin'), async (req, res) => {
       data.exit_date,
       data.pay_type,
       data.pay_amount,
+      data.address_id,
       id,
     ]
   );

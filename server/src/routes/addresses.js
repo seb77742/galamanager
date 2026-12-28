@@ -6,7 +6,7 @@ import { HttpError, clean } from '../utils.js';
 const router = Router();
 router.use(requireAuth);
 
-const TYPES = ['kunde', 'lieferant'];
+const TYPES = ['kunde', 'lieferant', 'mitarbeiter'];
 const ADDRESS_COLUMNS =
   'id, type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note, created_at';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,7 +27,7 @@ function parseAddressBody(body) {
   const website = clean(body.website);
   const note = clean(body.note);
 
-  if (!TYPES.includes(type)) throw new HttpError(400, 'Bitte die Art wählen (Kunde oder Lieferant).');
+  if (!TYPES.includes(type)) throw new HttpError(400, 'Bitte die Art wählen (Kunde, Lieferant oder Mitarbeiter).');
   if (!name) throw new HttpError(400, 'Bitte einen Namen bzw. eine Firma angeben.');
   if (name.length > 200) throw new HttpError(400, 'Der Name ist zu lang.');
   if (contact_name && contact_name.length > 200) throw new HttpError(400, 'Der Ansprechpartner ist zu lang.');
@@ -46,7 +46,7 @@ function parseAddressBody(body) {
   return { type, name, contact_name, street, zip, city, phone, phone2, mobile, fax, email, email2, website, note };
 }
 
-// Adressen (Kunden und Lieferanten) – alle angemeldeten Rollen dürfen lesen
+// Adressen (Kunden, Lieferanten und Mitarbeiter) – alle angemeldeten Rollen dürfen lesen
 router.get('/', async (req, res) => {
   const params = [];
   const where = [];
@@ -117,6 +117,10 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
       id,
     ]
   );
+  // Wird die Art von „Mitarbeiter“ auf Kunde/Lieferant geändert, Verknüpfungen zu Mitarbeitern lösen
+  if (data.type !== 'mitarbeiter') {
+    await pool.query('UPDATE users SET address_id = NULL WHERE address_id = $1', [id]);
+  }
   res.json({ address: rows[0] });
 });
 

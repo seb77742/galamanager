@@ -267,10 +267,10 @@ CREATE INDEX IF NOT EXISTS idx_delivery_note_items_note ON delivery_note_items(d
 ALTER TABLE delivery_note_items ADD COLUMN IF NOT EXISTS material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_delivery_note_items_material ON delivery_note_items(material_id);
 
--- Adressen: Kunden und Lieferanten
+-- Adressen: Kunden, Lieferanten und Mitarbeiter
 CREATE TABLE IF NOT EXISTS addresses (
   id SERIAL PRIMARY KEY,
-  type TEXT NOT NULL DEFAULT 'kunde' CHECK (type IN ('kunde','lieferant')),
+  type TEXT NOT NULL DEFAULT 'kunde' CHECK (type IN ('kunde','lieferant','mitarbeiter')),
   name TEXT NOT NULL,
   contact_name TEXT,
   street TEXT,
@@ -293,6 +293,10 @@ ALTER TABLE addresses ADD COLUMN IF NOT EXISTS mobile TEXT;
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS fax TEXT;
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS email2 TEXT;
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS website TEXT;
+-- Nachrüstung: Adressart „Mitarbeiter“ und Verknüpfung Mitarbeiter (users) → Adresse
+ALTER TABLE addresses DROP CONSTRAINT IF EXISTS addresses_type_check;
+ALTER TABLE addresses ADD CONSTRAINT addresses_type_check CHECK (type IN ('kunde','lieferant','mitarbeiter'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL;
 
 -- Geräte der Firma: Geräte mit Zeitwert (Stundensatz) und Kleingeräte (pauschal, ohne Zeitwert)
 CREATE TABLE IF NOT EXISTS devices (

@@ -2370,6 +2370,35 @@ input[type='date'] {
   color: var(--muted);
 }
 
+/* Verknüpfte Adresse (Art „Mitarbeiter“) auf der Mitarbeiter-Karte */
+.user-address {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.user-address > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--brand-700);
+}
+
+.user-address > div {
+  min-width: 0;
+}
+
+.user-address-name {
+  font-weight: 600;
+  color: var(--brand-700);
+  text-decoration: none;
+}
+
+.user-address-name:hover {
+  text-decoration: underline;
+}
+
 .user-dates {
   display: flex;
   flex-wrap: wrap;

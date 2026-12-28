@@ -18,8 +18,8 @@ router.use(requireAuth);
 // - plan:           Pläne und Dateien – PDF, Bilder, Word/Excel/PowerPoint oder DWG
 // - schriftverkehr: Schriftverkehr – wie Pläne und Dateien
 // - dokumentation:  Dokumentation – wie Pläne und Dateien
-// Dokument-Kategorien (plan, schriftverkehr, dokumentation): nur Admin/Bauleiter pflegen,
-// je Datei einstellbar, ob Mitarbeiter sie einsehen dürfen.
+// Dokument-Kategorien (plan, schriftverkehr, dokumentation): alle Rollen dürfen hochladen;
+// je Datei ist einstellbar (Admin/Bauleiter), ob Mitarbeiter sie einsehen dürfen.
 const FILE_CATEGORIES = ['bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation'];
 const DOCUMENT_CATEGORIES = ['plan', 'schriftverkehr', 'dokumentation'];
 const CATEGORY_LABELS = {
@@ -125,9 +125,9 @@ router.get('/', async (req, res) => {
   });
 });
 
-// Datei hochladen (Base64) und einer Bauakte-Kategorie zuordnen:
+// Datei hochladen (Base64) und einer Bauakte-Kategorie zuordnen – alle angemeldeten Rollen:
 // „bild“: nur Bilder; „aufmass“: Bilder oder PDF; „plan“/„schriftverkehr“/„dokumentation“:
-// PDF, Bilder, Word/Excel/PowerPoint oder DWG – nur Admin/Bauleiter (Dokumente)
+// PDF, Bilder, Word/Excel/PowerPoint oder DWG
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
@@ -141,9 +141,6 @@ router.post('/', async (req, res) => {
     );
   }
   const isDoc = isDocumentCategory(category);
-  if (isDoc && req.user.role === 'mitarbeiter') {
-    throw new HttpError(403, `Nur Admin und Bauleiter können Dateien in der Kategorie „${CATEGORY_LABELS[category]}“ hochladen.`);
-  }
   const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
 
@@ -172,8 +169,10 @@ router.post('/', async (req, res) => {
     }
   }
 
-  // Sichtbarkeit für Mitarbeiter: bei Dokument-Kategorien wählbar (Standard: freigegeben), sonst immer sichtbar
-  const visibleToEmployees = isDoc ? parseVisibleToEmployees(body.visible_to_employees) : true;
+  // Sichtbarkeit für Mitarbeiter: bei Dokument-Kategorien wählbar (Standard: freigegeben), sonst immer sichtbar;
+  // von Mitarbeitern hochgeladene Dateien sind immer für Mitarbeiter sichtbar (Freigabe steuern Admin/Bauleiter)
+  const visibleToEmployees =
+    isDoc && req.user.role !== 'mitarbeiter' ? parseVisibleToEmployees(body.visible_to_employees) : true;
 
   const title = clean(body.title);
   const note = clean(body.note);
@@ -242,17 +241,11 @@ router.patch('/:id/visibility', async (req, res) => {
   res.json({ file: withCategory(updated.rows[0]) });
 });
 
-// Datei löschen: Admin/Bauleiter alle, Mitarbeiter nur eigene (und keine Dokumente)
+// Datei löschen: Admin/Bauleiter alle, Mitarbeiter nur eigene (in allen Kategorien)
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query('SELECT id, kind, created_by FROM project_files WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Datei nicht gefunden.');
-  if (isDocumentCategory(rows[0].kind) && req.user.role === 'mitarbeiter') {
-    throw new HttpError(
-      403,
-      'Nur Admin und Bauleiter können Dokumente (Pläne und Dateien, Schriftverkehr, Dokumentation) löschen.'
-    );
-  }
   if (req.user.role === 'mitarbeiter' && rows[0].created_by !== req.user.id) {
     throw new HttpError(403, 'Du kannst nur eigene Dateien löschen.');
   }

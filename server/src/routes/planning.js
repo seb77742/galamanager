@@ -102,13 +102,17 @@ async function assertDevicesExist(client, deviceIds) {
 }
 
 // Zugeordnete Geräte erscheinen automatisch auch in der Geräteliste des Projekts
-// (Verbucht am = Datum des Einsatzes; bereits vorhandene Zuordnungen bleiben unverändert).
+// (Verbucht am = Datum des Einsatzes; pro Gerät und Tag wird keine doppelte Buchung angelegt,
+// weitere Einsatztage erhalten eine eigene Buchung).
 async function linkProjectDevices(client, projectId, deviceIds, userId, bookedOn) {
   if (deviceIds.length === 0) return;
   await client.query(
     `INSERT INTO project_devices (project_id, device_id, booked_on, created_by)
      SELECT $1, d, $4::date, $3 FROM unnest($2::int[]) AS d
-     ON CONFLICT (project_id, device_id) DO NOTHING`,
+      WHERE NOT EXISTS (
+        SELECT 1 FROM project_devices pd
+         WHERE pd.project_id = $1 AND pd.device_id = d AND pd.booked_on = $4::date
+      )`,
     [projectId, deviceIds, userId, bookedOn]
   );
 }

@@ -48,7 +48,7 @@ function OriginBadge({ origin }) {
   );
 }
 
-function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSaved }) {
+export function MaterialFormModal({ material, projects, defaultProjectId, canPrice = true, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(material);
   const fileRef = useRef(null);
@@ -98,7 +98,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
     if (!Number.isFinite(qty) || qty <= 0) return setError('Bitte eine Menge größer als 0 angeben.');
     if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
     let price = null;
-    if (String(form.price).trim() !== '') {
+    if (canPrice && String(form.price).trim() !== '') {
       price = Number(String(form.price).trim().replace(',', '.'));
       if (!Number.isFinite(price) || price < 0) {
         return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
@@ -112,7 +112,7 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
         quantity: qty,
         unit: form.unit.trim(),
         origin: form.origin,
-        price,
+        ...(canPrice ? { price } : {}),
         note: form.note,
       };
       if (noteFile) {
@@ -179,19 +179,21 @@ function MaterialFormModal({ material, projects, defaultProjectId, onClose, onSa
               </datalist>
             </Field>
           </div>
-          <Field
-            label="Preis (netto je Einheit)"
-            hint="optional – nur für Admin/Bauleiter sichtbar; Material mit Preis wird in den Kalkulations-Stammdaten angeboten"
-          >
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.price}
-              onChange={set('price')}
-              placeholder="z. B. 12,50 € / m²"
-            />
-          </Field>
+          {canPrice && (
+            <Field
+              label="Preis (netto je Einheit)"
+              hint="optional – nur für Admin/Bauleiter sichtbar; Material mit Preis wird in den Kalkulations-Stammdaten angeboten"
+            >
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.price}
+                onChange={set('price')}
+                placeholder="z. B. 12,50 € / m²"
+              />
+            </Field>
+          )}
           <Field
             label="Art"
             required

@@ -15,11 +15,11 @@ Die Oberfläche ist durchgängig deutsch.
 | **Login & Rollen** | Anmeldung per E-Mail/Passwort, JWT im `httpOnly`-Cookie, Rollen `admin`, `bauleiter`, `mitarbeiter`, Passwort ändern in der Sidebar |
 | **Dashboard** | Drei rollenspezifische Ansichten (Administrator, Bauleiter, Mitarbeiter) mit eigenem Hero, Kennzahlen, Diagramm und Panels – siehe „Dashboard je Rolle“ |
 | **Projekte / Baustellen** | Projektkarten mit Nummer, Status, Kunde, Adresse, Zeitraum, Soll-/Ist-Stunden und Fortschrittsbalken; Anlegen, Bearbeiten, Löschen (Admin/Bauleiter); das Feld **Kunde / Auftraggeber** wird aus dem Bereich **Adressen** (Kunden) gewählt, die Anschrift wird in die **Baustellenadresse** übernommen; Klick auf ein Projekt öffnet die Projektseite |
-| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Baustellen-Cockpit** (nur Admin/Bauleiter, einklappbar direkt unter dem Wetter: Kennzahlen zu Auftragssumme, Deckungsbeitrag/Ergebnis, Stunden Ist/Soll und erfassten Materialkosten, Stundenfortschritt, Deckungsbeitrags-/Ergebnisrechnung aus der verknüpften Vorkalkulation inkl. Prognose bei Mehrstunden, Kosten nach Kostenart Plan vs. Ist, **Stunden-Soll/Ist je LV-Position** mit Status offen/im Plan/über Soll, Mitarbeiterstunden und PDF-Schaltflächen **Zeitvorgabeliste** und **Bedarfsliste**), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (nur für Admin/Bauleiter sichtbar; Mitarbeiter sehen sie in den Projektdetails nicht), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung), **Bestellungen / Preisvereinbarungen** (nur Admin/Bauleiter; aus den Angebotspreisen der Preisanfragen der verknüpften Vorkalkulation, mit Bestellnummer, PDF, Stornieren/Löschen; Grundlage für die Lieferscheinprüfung), **Bauakte** (fasst die Kategorien **Lieferscheine**, **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** zusammen; jede hochgeladene Datei wird einer Kategorie zugeordnet: Lieferscheine als Bild/PDF hochladen, fotografieren, aus Lagermaterial erstellen und als PDF herunterladen; Bilder der Baustelle hochladen oder fotografieren; Aufmaße als Bild oder PDF; Pläne und Dateien sowie Schriftverkehr und Dokumentation als PDF, Bild, Word, Excel, PowerPoint oder DWG – je Dokument einstellbar, ob Mitarbeiter es einsehen dürfen; siehe „Bauakte“), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, **Stunden Soll/Ist** (Soll aus der Vorkalkulation, Ist aus dem Bautagebuch), EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche außer Wetter sind einklappbar** (Pfeil im Kartenkopf); beim Aufrufen der Projektseite sind sie eingeklappt. Der Bereich **Wetter** ist nicht einklappbar und immer vollständig sichtbar |
+| **Projektdetails** (`/projekte/:id`) | Projektdetails oben (Kunde, Adresse, Zeitraum, Beschreibung, Soll-/Ist-Stunden, Fortschritt), **Wetter** für heute (Wetterlage, Temperatur, Niederschlag – automatisch vom Wetterdienst Open-Meteo für den Projektstandort), **Baustellen-Cockpit** (nur Admin/Bauleiter, einklappbar direkt unter dem Wetter: Kennzahlen zu Auftragssumme, Deckungsbeitrag/Ergebnis, Stunden Ist/Soll und erfassten Materialkosten, Stundenfortschritt, Deckungsbeitrags-/Ergebnisrechnung aus der verknüpften Vorkalkulation inkl. Prognose bei Mehrstunden, Kosten nach Kostenart Plan vs. Ist, **Stunden-Soll/Ist je LV-Position** mit Status offen/im Plan/über Soll, Mitarbeiterstunden und PDF-Schaltflächen **Zeitvorgabeliste** und **Bedarfsliste**), **Zeitenliste** aller Zeiteinträge zu diesem Projekt (nur für Admin/Bauleiter sichtbar; Mitarbeiter sehen sie in den Projektdetails nicht), **Bautagebuch** (erfasste Tagesstunden den LV-Positionen bzw. selbst beschriebenen nicht vertraglichen Arbeiten zuordnen, optional als Rapportstunden kennzeichnen; **PDF-Exporte je Tag**: Rapport-PDF und Bautagebuch-PDF; **Eintragungen je Tag**: Behinderungen/Bedenken, Anordnungen durch den Auftraggeber, Bemerkungen; **Prüfung & Genehmigung** je Tag durch Bauleiter/Admin), **Materialliste** des Projekts (mit Art, **Verbucht am**, **Rapport**-Kennzeichnung und ggf. hinterlegtem Lieferschein; **„+ Material hinzufügen“** für alle Rollen – dasselbe Material kann mehrfach, z. B. an verschiedenen Tagen, verbucht werden), **Geräteliste** des Projekts (Geräte mit Art, **Verbucht am**, **Einsatzzeit** in Stunden z. B. 8 h, **Rapport**-Kennzeichnung, Notiz; **ohne Zeitwert**; **„+ Gerät hinzufügen“** für alle Rollen – Zuordnung aus der Firmen-Geräteliste oder automatisch über die Einsatzplanung, dasselbe Gerät auch mehrfach für verschiedene Tage), **Bestellungen / Preisvereinbarungen** (nur Admin/Bauleiter; aus den Angebotspreisen der Preisanfragen der verknüpften Vorkalkulation, mit Bestellnummer, PDF, Stornieren/Löschen; Grundlage für die Lieferscheinprüfung), **Bauakte** (fasst die Kategorien **Lieferscheine**, **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** zusammen; jede hochgeladene Datei wird einer Kategorie zugeordnet: Lieferscheine als Bild/PDF hochladen, fotografieren, aus Lagermaterial erstellen und als PDF herunterladen; Bilder der Baustelle hochladen oder fotografieren; Aufmaße als Bild oder PDF; Pläne und Dateien sowie Schriftverkehr und Dokumentation als PDF, Bild, Word, Excel, PowerPoint oder DWG – alle Rollen können in allen Kategorien über **„+ Datei hinzufügen“** Dateien hinzufügen, je Dokument ist einstellbar, ob Mitarbeiter es einsehen dürfen; siehe „Bauakte“), **Leistungsverzeichnis nach GAEB-Struktur** (Projekt-/Vergabekopf, Gliederungsebenen Los/Titel/Untertitel, OZ, Positionen mit Kurz-/Langtext, Menge/Einheit, **Stunden Soll/Ist** (Soll aus der Vorkalkulation, Ist aus dem Bautagebuch), EP/GB und Positionsart; pflegbar für Admin/Bauleiter; **GAEB-Import** aus DA XML, GAEB 90 und GAEB 2000 – Preise nur für Admin/Bauleiter sichtbar). **Alle Bereiche außer Wetter sind einklappbar** (Pfeil im Kartenkopf); beim Aufrufen der Projektseite sind sie eingeklappt. Der Bereich **Wetter** ist nicht einklappbar und immer vollständig sichtbar |
 | **Kalkulation** (Navigation, nur Admin/Bauleiter) | Eigener Bereich mit drei Reitern (Administratoren sehen zusätzlich den Reiter **Jahresplanung**): **Kalkulationen** (Vorkalkulationen mit **Leistungsverzeichnis** wie in den Projektdetails: Gliederung Los / Titel / Untertitel, **automatisch nummerierte OZ**, Kurz-/Langtext, Menge, Einheit, Positionsart; **GAEB-Import** (DA XML, GAEB 90, GAEB 2000) und **GAEB-Export** (DA XML X83 ohne / X84 mit Preisen). Jede LV-Position wird über **Teilleistungen/Kalkulationsbestandteile aus den Stammdaten** (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung – oder manuell) nach **Zuschlagskalkulation 1 oder 2** (BGK, AGK, WuG; gleich-/ungleichbelastend; Pflanzen EK-/VK-Rabatt; Deckungsbeitragsrechnung Soll-/Ziel-DB) kalkuliert; LV-Ansatz aus Arbeitsbereich + positionsweise abweichende Zuschläge; Summen je Kostenart und gesamt. Im Kalkulationsdialog sind die **6 Werte EKT, BGK, AGK, WuG, EP netto und GP netto einklappbar**, und man kann per Buttons oder **Pfeiltasten** zur vorherigen/nächsten LV-Position wechseln; **Ordnungszahlen automatisch nummeriert**, per **Drag & Drop verschiebbar** (Titel und Positionen), Button **„OZ neu nummerieren“**; **Stammdatenpositionen** mit Kurztext/Langtext und vorkalkulierten Bestandteilen lassen sich beim Anlegen einer neuen Position auswählen), **Stammdaten** (Kostenart-Teilleistungen + vorkalkulierte Stammdatenpositionen) und **Arbeitsbereiche** (Kalkulationsgrundlagen mit Verfahren, Sätzen, Pflanzen- und DB-Parametern). Die Kalkulationskarten in der Übersicht zeigen **Einzelkosten**, **W&G (Wagnis und Gewinn)** (`wug_total`), **Netto** und **Brutto**. Pro Vorkalkulation lassen sich **Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF** ausgeben (mit stabilen Nummernkreisen `KV`/`AN`/`AB-JJJJ-NNNN`); der PDF-Export für Rechnungen ist entfernt. Zusätzlich stehen **EFB 221** und **EFB 223** als automatisch ausgefüllte PDFs auf Basis der **unveränderten amtlichen VHB-Formblätter (Stand 2023)** bereit (Buttons im Bereich Dokumente; ohne Firmenlogo). **„Als Auftrag übernehmen“** legt automatisch ein Projekt im Bereich Projekte an, hinterlegt das Angebot mit Gliederung und Positionen als Leistungsverzeichnis im Projekt und legt Kopien von Angebot, Auftragsbestätigung (sowie Kostenvoranschlag, falls vorhanden) als PDFs unter „Pläne und Dateien“ ab (für Mitarbeiter nicht sichtbar). Mitarbeiter sehen den Bereich nicht (kein Menüpunkt, Weiterleitung, API `403`) |
-| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Preis netto je Einheit** (nur Admin/Bauleiter sichtbar), **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, **Preis netto je Einheit** (nur Admin/Bauleiter sichtbar), Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt und ohne Preise (weder Oberfläche noch API) |
+| **Material** (Hauptseite in der Navigation) | Zwei Reiter: **Material** (Materialpositionen je Projekt mit Bezeichnung, Menge, Einheit, **Art** – *Vom Lager*, *Zum Lager* z. B. zur Entsorgung oder *Lieferant* mit hinterlegtem Lieferschein – **Preis netto je Einheit** (nur Admin/Bauleiter sichtbar), **Verbucht am** (Datum der Erfassung), Notiz; Suche, Projekt- und Art-Filter) und **Lagermaterial** (Firmenlager: Bezeichnung, Bestand, Einheit, **Preis netto je Einheit** (nur Admin/Bauleiter sichtbar), Notiz). Material mit Art „Zum Lager“ wird dem Lagermaterial zugerechnet; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt und ohne Preise (weder Oberfläche noch API); in den Projektdetails können alle Rollen über „+ Material hinzufügen“ Material verbuchen (auch mehrfach) |
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, **Telefon (geschäftlich), Telefon 2 (geschäftlich), Mobiltelefon, Fax (geschäftlich), E-Mail 1, E-Mail 2, Webseite/Homepage**, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt |
-| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit **Preis / Zeitwert** in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Preis/Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. **Preis/Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API (`hourly_rate: null`); in der Projekt-Geräteliste wird er niemandem angezeigt. Geräte mit Preis werden in den Kalkulations-Stammdaten (Kostenart Gerät) angeboten. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
+| **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit **Preis / Zeitwert** in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Preis/Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt; in den Projektdetails können alle Rollen über „+ Gerät hinzufügen“ Geräte verbuchen (auch mehrfach). **Preis/Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API (`hourly_rate: null`); in der Projekt-Geräteliste wird er niemandem angezeigt. Geräte mit Preis werden in den Kalkulations-Stammdaten (Kostenart Gerät) angeboten. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub; **Lohn oder Gehalt** (nur für Administratoren sichtbar und bearbeitbar) |
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; **Gerätezuordnung** zu einzelnen Einsätzen und **Kolonnen** aus mehreren Mitarbeitern und Geräten; Geräte und Kolonnen-Namen erscheinen auf den Karten; für Mitarbeiter schreibgeschützt |
@@ -43,7 +43,10 @@ Die Oberfläche ist durchgängig deutsch.
 | Material verwalten (Seite „Material“, inkl. Lagermaterial mit Mindest-/Höchstbestand) | ✔ | ✔ | – |
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
-| Geräte einem Projekt zuordnen (Geräteliste, inkl. Verbucht am & Einsatzzeit) | ✔ | ✔ | – (nur lesen) |
+| Material im Projekt verbuchen („+ Material hinzufügen“ in der Materialliste; auch dasselbe Material mehrfach) | ✔ | ✔ | ✔ (ohne Preise) |
+| Materialbuchungen bearbeiten / löschen, Preis setzen (Projekt & Seite „Material“) | ✔ | ✔ | – (API `403`) |
+| Gerät im Projekt verbuchen („+ Gerät hinzufügen“ in der Geräteliste, inkl. Verbucht am & Einsatzzeit; auch dasselbe Gerät mehrfach) | ✔ | ✔ | ✔ (ohne Zeitwert) |
+| Gerätebuchungen im Projekt bearbeiten / entfernen | ✔ | ✔ | – (API `403`) |
 | Zeitwert (€/h) der Geräte sehen (Seite „Geräte“, Einsatzplanung, Projekt-Geräteliste) | ✔ | ✔ | – |
 | Preise direkt in der Zeile bearbeiten (Materialliste und Geräteliste der Projektdetails) | ✔ | ✔ | – (API `403`) |
 | Geräte in der Einsatzplanung zuordnen | ✔ | ✔ | – |
@@ -62,9 +65,10 @@ Die Oberfläche ist durchgängig deutsch.
 | Bestellungen / Preisvereinbarungen (Projektdetails) anlegen, stornieren, löschen, PDF | ✔ | ✔ | – (API `403`) |
 | Bilder & Aufmaße hochladen / ansehen (Bilder fotografieren, Aufmaße auch als PDF) | ✔ | ✔ | ✔ |
 | Bilder & Aufmaße löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
-| Bauakte: Kategorien Lieferscheine, Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr, Dokumentation (Zuordnung beim Hochladen) | ✔ | ✔ | ✔ (Lieferscheine, Bilder, Aufmaße; Dokumente nur ansehen) |
-| Pläne und Dateien, Schriftverkehr, Dokumentation hochladen / Freigabe für Mitarbeiter festlegen / löschen | ✔ | ✔ | – (API `403`) |
-| Pläne und Dateien, Schriftverkehr, Dokumentation ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur freigegebene) |
+| Bauakte: Kategorien Lieferscheine, Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr, Dokumentation (Zuordnung beim Hochladen, „+ Datei hinzufügen“) | ✔ | ✔ | ✔ (alle Kategorien; Dateien hochladen und ansehen) |
+| Pläne und Dateien, Schriftverkehr, Dokumentation ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur freigegebene; eigene Uploads sind sichtbar) |
+| Freigabe für Mitarbeiter festlegen (Dokumente aus-/einblenden) | ✔ | ✔ | – (API `403`) |
+| Dateien in der Bauakte löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Kalkulation (Vorkalkulation, Stammdaten, PDF-Dokumente) sehen / bearbeiten | ✔ | ✔ | – (kein Menüpunkt, Seite nicht erreichbar, API `403`) |
 | Vorkalkulation als Auftrag übernehmen (Projekt + Angebot im LV anlegen) | ✔ | ✔ | – |
 | Einsatzplanung ansehen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
@@ -205,15 +209,16 @@ Die Oberfläche ist durchgängig deutsch.
   Dateien zusammen und ergänzt die Kategorien **Schriftverkehr** und **Dokumentation**. Die Zusammenfassung zeigt die
   Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine). Im Kopf der Bauakte stehen die
   Schaltflächen **„Aus Lager erstellen“** (nur Admin/Bauleiter, direkt neben „Lieferschein hinzufügen“; zusätzlich in
-  der Kategorie Lieferscheine), **„+ Lieferschein hinzufügen“** und **„+ Dokument hinzufügen“** (bei Mitarbeitern
-  „Bild / Aufmaß hinzufügen“).
+  der Kategorie Lieferscheine), **„+ Lieferschein hinzufügen“** und **„+ Datei hinzufügen“**. Die Schaltflächen
+  **„+ Datei hinzufügen“** (in allen fünf Datei-Kategorien Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr,
+  Dokumentation sowie im Kopf der Bauakte) sehen **alle Rollen** und können dort Dateien hinzufügen.
 - **Kategorien als Reiter/Ordner:** Innerhalb der Bauakte wählt man über Reiter zwischen **Alle**, **Lieferscheine**,
   **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** – jeweils mit Anzahl. **Alle**
   zeigt die Kategorien mit vorhandenen Dokumenten gruppiert untereinander; eine Kategorie ohne Dokumente zeigt einen
   Hinweis und die passende Schaltfläche zum Hochladen.
 - **Kategorie beim Hochladen hinterlegen:** Jede hochgeladene Datei wird einer Kategorie zugeordnet. Im Dialog
-  **„Dokument hinzufügen“** (Kopf der Bauakte oder Kategorie) gibt es das Pflichtfeld **„Kategorie“** mit den Optionen
-  Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation; ein Kategorienwechsel entfernt nicht passende
+  **„+ Datei hinzufügen“** (Kopf der Bauakte oder Kategorie) gibt es das Pflichtfeld **„Kategorie“** mit den Optionen
+  Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation (für alle Rollen); ein Kategorienwechsel entfernt nicht passende
   Dateien mit Hinweis, weil sich die erlaubten Dateitypen unterscheiden. Lieferscheine werden über **„Lieferschein
   hinzufügen“** hochgeladen und bilden die Kategorie Lieferscheine. Gespeichert wird die Kategorie bei Lieferscheinen in
   `delivery_notes`, bei allen anderen Dateien in `project_files.kind` (API-Feld `category` inkl. `category_label`).
@@ -228,13 +233,14 @@ Die Oberfläche ist durchgängig deutsch.
   richtet sich nach dem aktiven Reiter: **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** oder
   **Dokumentation** werden direkt vorbelegt; im Reiter **Lieferscheine** öffnet sich der Lieferschein-Dialog (mehrere
   Dateien werden als einzelne Lieferscheine angelegt); in **Alle** wird die Kategorie vorausgewählt (nur Bilder → Bilder,
-  sonst Dokumentation für Admin/Bauleiter bzw. Aufmaße für Mitarbeiter) und ist im Dialog änderbar. Nicht zur Kategorie
-  passende Dateien werden mit Hinweis nicht übernommen; Mitarbeiter können nur Bilder/Aufmaße (bzw. Lieferscheine) ablegen.
+  sonst Dokumentation) und ist im Dialog änderbar. Nicht zur Kategorie passende Dateien werden mit Hinweis nicht
+  übernommen. Drag & Drop steht allen Rollen in allen Kategorien zur Verfügung.
 - **Schriftverkehr und Dokumentation:** Diese beiden Kategorien sind neu und verhalten sich wie **Pläne und Dateien**:
-  erlaubt sind PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint und DWG bis 15 MB (Signaturprüfung); hochladen,
-  freigeben und löschen dürfen nur Admin/Bauleiter; je Dokument ist über **„Für Mitarbeiter sichtbar“** einstellbar, ob
-  Mitarbeiter es sehen dürfen (Standard: sichtbar). Mitarbeiter sehen nur freigegebene Dokumente (Liste und Direktlink)
-  und können in diesen Kategorien nichts hochladen, freigeben oder löschen (`403`).
+  erlaubt sind PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint und DWG bis 15 MB (Signaturprüfung); hochladen
+  dürfen alle Rollen. Je Dokument ist für Admin/Bauleiter über **„Für Mitarbeiter sichtbar“** einstellbar, ob Mitarbeiter
+  es sehen dürfen (Standard: sichtbar); von Mitarbeitern hochgeladene Dateien sind immer für Mitarbeiter sichtbar, die
+  Freigabe (aus-/einblenden) steuern nur Admin/Bauleiter (`PATCH /visibility`, für Mitarbeiter `403`). Mitarbeiter sehen
+  nur freigegebene Dokumente (Liste und Direktlink) und können eigene Uploads löschen.
 - **Kacheln & Ansicht:** Alle Kategorien nutzen dieselbe Kachel-Übersicht (Bilder groß, PDFs/Dokumente mit Symbol und
   „PDF“- bzw. Endungs-Badge, bei Dokumenten zusätzlich der Sichtbarkeitsstatus für Admin/Bauleiter). Klick auf eine
   Kachel öffnet die große Ansicht mit Kategorie in der Kopfzeile, Metadaten, Notiz und den Aktionen der jeweiligen
@@ -277,7 +283,7 @@ Die Oberfläche ist durchgängig deutsch.
 
 - Innerhalb der Bauakte sind **Bilder** und **Aufmaße** eigene Kategorien (Kachel-Übersicht wie bei den
   Lieferscheinen).
-- **Bilder:** Über **„Bild hinzufügen“** (im Kopf der Bauakte mit Kategorieauswahl oder in der Kategorie Bilder) kann man ein Bild **auswählen** (Datei-Upload) oder **„Foto aufnehmen“** –
+- **Bilder:** Über **„+ Datei hinzufügen“** (im Kopf der Bauakte mit Kategorieauswahl oder in der Kategorie Bilder) kann man ein Bild **auswählen** (Datei-Upload) oder **„Foto aufnehmen“** –
   auf dem Smartphone öffnet das direkt die Kamera (`capture="environment"`). Erlaubt sind **JPG, PNG und WebP bis
   15 MB** (Dateisignatur wird geprüft); PDFs sind hier nicht erlaubt.
 - **GPS-Daten bei Bildern:** Enthält eine hochgeladene/aufgenommene Bilddatei EXIF-GPS-Koordinaten (typisch für
@@ -293,7 +299,7 @@ Die Oberfläche ist durchgängig deutsch.
   eigenen GPS-Daten enthält. Voraussetzung: Standortfreigabe im Browser und **sicherer Kontext (HTTPS oder
   localhost)** – über reines HTTP (z. B. `http://192.168.2.115:8081` auf dem Smartphone) blockieren die Browser die
   Standortabfrage; dafür ist ein HTTPS-Zugang (Reverse Proxy, `COOKIE_SECURE=true`) nötig.
-- **Aufmaße:** Über **„Aufmaß hinzufügen“** ebenfalls per Datei-Upload oder Kamera-Foto; **zusätzlich sind
+- **Aufmaße:** Über **„+ Datei hinzufügen“** ebenfalls per Datei-Upload oder Kamera-Foto; **zusätzlich sind
   PDF-Dateien erlaubt** (JPG/PNG/WebP/PDF, max. 15 MB, Signaturprüfung). PDF-Aufmaße erscheinen als Kachel mit
   Dokument-Symbol und „PDF“-Badge und werden in einer eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“
   dargestellt; Bilder groß als Bild.
@@ -302,28 +308,29 @@ Die Oberfläche ist durchgängig deutsch.
 - **Speicherung & Rechte:** Die Dateien liegen als `BYTEA` in der Tabelle `project_files` (`kind` = Kategorie:
   `bild` | `aufmass` | `plan` | `schriftverkehr` | `dokumentation`, `title`, `note`, `filename`, `mime_type`,
   `size_bytes`, `data`, `visible_to_employees`, `created_by`, `created_at`; kein Upload-Volume nötig) und werden über
-  `GET /api/project-files/:id/file` ausgeliefert (nur angemeldet). Für Bilder und Aufmaße dürfen alle Rollen hochladen,
-  ansehen und löschen (Mitarbeiter nur eigene Dateien löschen); Admin/Bauleiter löschen alle. Beim Löschen eines
+  `GET /api/project-files/:id/file` ausgeliefert (nur angemeldet). In allen Kategorien dürfen alle Rollen Dateien
+  hochladen und ansehen; löschen dürfen Admin/Bauleiter alle Dateien, Mitarbeiter nur eigene. Beim Löschen eines
   Projekts werden seine Dateien mit entfernt.
 
 **Pläne und Dateien**
 
 - **„Pläne und Dateien“**, **„Schriftverkehr“** und **„Dokumentation“** sind Kategorien innerhalb der Bauakte.
-  Über **„Datei hinzufügen“** bzw. **„Dokument hinzufügen“** (nur Admin/Bauleiter) lassen sich Pläne und Dokumente hochladen:
+  Über **„+ Datei hinzufügen“** (alle Rollen) lassen sich Pläne und Dokumente hochladen:
   **PDF, Bilder (JPG, PNG, WebP), Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG**, max. 15 MB
   (Dateisignatur wird geprüft: Bilder/PDF/DWG am Dateikopf, Office-Dateien an ZIP- bzw. OLE-Signatur passend zur
   Endung). Bezeichnung und Notiz sind optional.
-- **Freigabe für Mitarbeiter:** Im Upload-Fenster ist **„Für Mitarbeiter sichtbar“** standardmäßig angehakt; ohne
-  Häkchen bleibt die Datei nur für Admin und Bauleiter sichtbar. Die Freigabe lässt sich jederzeit in der großen
-  Ansicht umschalten (**„Für Mitarbeiter ausblenden“** / **„Für Mitarbeiter freigeben“**,
+- **Freigabe für Mitarbeiter:** Bei Admin/Bauleitern ist im Upload-Fenster **„Für Mitarbeiter sichtbar“** standardmäßig
+  angehakt; ohne Häkchen bleibt die Datei nur für Admin und Bauleiter sichtbar. Die Freigabe lässt sich jederzeit in der
+  großen Ansicht umschalten (**„Für Mitarbeiter ausblenden“** / **„Für Mitarbeiter freigeben“**,
   `PATCH /api/project-files/:id/visibility` mit `{ visible_to_employees: true | false }`). Auf der Kachel steht für
-  Admin/Bauleiter der Status („Für Mitarbeiter sichtbar“ bzw. „Nur Admin & Bauleiter“). **Mitarbeiter** bekommen nicht
-  freigegebene Dateien weder in der Liste (`GET /api/project-files` filtert sie heraus) noch über
-  `GET /api/project-files/:id/file` (403) und können in diesem Bereich nichts hochladen, freigeben oder löschen.
+  Admin/Bauleiter der Status („Für Mitarbeiter sichtbar“ bzw. „Nur Admin & Bauleiter“). **Mitarbeiter** können in allen
+  Kategorien Dateien hochladen (ohne Freigabe-Schalter – eigene Uploads sind für Mitarbeiter sichtbar), bekommen nicht
+  freigegebene Dateien aber weder in der Liste (`GET /api/project-files` filtert sie heraus) noch über
+  `GET /api/project-files/:id/file` (403); die Freigabe ändern können nur Admin/Bauleiter (für Mitarbeiter `403`).
 - **Anzeige:** Bilder groß, PDFs in der eingebetteten PDF-Ansicht mit „PDF in neuem Tab öffnen“. Word-, Excel-,
   PowerPoint- und DWG-Dateien erscheinen als Dokument-Kachel mit Endungs-Badge und werden in der Ansicht per
-  **„Datei herunterladen“** ausgeliefert (`Content-Disposition: attachment`). Löschen: Admin/Bauleiter alle Dateien;
-  beim Löschen eines Projekts werden seine Pläne und Dateien mit entfernt.
+  **„Datei herunterladen“** ausgeliefert (`Content-Disposition: attachment`). Löschen: Admin/Bauleiter alle Dateien,
+  Mitarbeiter nur eigene; beim Löschen eines Projekts werden seine Pläne und Dateien mit entfernt.
 
 **Lagermaterial & eigene Lieferscheine (PDF)**
 
@@ -344,6 +351,12 @@ Die Oberfläche ist durchgängig deutsch.
   erscheint zusätzlich in der Lieferscheinliste der Projektseite; in der Materialliste (Seite „Material“ und
   Projektseite) steht dann „Lieferschein: Ansehen“. Ein neues Bild beim Bearbeiten ersetzt die Zuordnung (das alte
   Dokument bleibt in der Projekt-Lieferscheinliste), beim Löschen des Materials bleibt der Lieferschein erhalten.
+- **Material in den Projektdetails verbuchen:** In der **Materialliste** der Projektseite können **alle Rollen** über
+  **„+ Material hinzufügen“** Material für das Projekt erfassen (öffnet das Materialformular mit dem Projekt
+  vorbelegt; Mitarbeiter ohne Preisfeld, `POST /api/materials` ignoriert den Preis für Mitarbeiter). Dasselbe Material
+  kann mehrfach verbucht werden (z. B. an verschiedenen Tagen) – jede Buchung ist eine eigene Materialposition mit
+  eigenem „Verbucht am“. Bearbeiten, Löschen und Preise bleiben Admin/Bauleiter vorbehalten (`PUT`/`DELETE` für
+  Mitarbeiter `403`); auf der Seite „Material“ bleibt die Pflege für Mitarbeiter schreibgeschützt.
 - **Preis in der Projekt-Materialliste:** In der Materialliste der Projektseite sehen Admin und Bauleiter die Spalte
   **„Preis / Einheit“** und können den Preis netto je Einheit direkt in der Zeile bearbeiten
   (`PUT /api/materials/:id/price` mit `{ price }`; Enter oder Klick außerhalb speichert, Esc bricht ab, leeres Feld
@@ -407,14 +420,18 @@ Die Oberfläche ist durchgängig deutsch.
   **Preis / Zeitwert (€/h)** ist für Admin/Bauleiter direkt in der Zeile editierbar
   (`PUT /api/devices/:id/hourly-rate`; Enter oder Klick außerhalb speichert, Esc bricht ab, leeres Feld entfernt den
   Zeitwert) und gilt für die Geräteliste des Betriebs; Kleingeräte haben keinen Zeitwert. Mitarbeiter sehen die Spalte
-  nicht (API liefert `hourly_rate: null`). Über **„Gerät zuordnen“** wählt man ein Gerät aus der Firmen-Geräteliste
-  (bereits zugeordnete Geräte werden nicht erneut angeboten; die Auswahl zeigt nur Name und Art, keinen Zeitwert);
-  **Verbucht am** ist mit heute vorbelegt und lässt sich ändern, die **Einsatzzeit** (Std., optional, z. B. 8) und eine
-  Notiz können gleich mit erfasst und später über den Stift bearbeitet werden. Ein Gerät kann pro Projekt nur einmal vorkommen.
+  nicht (API liefert `hourly_rate: null`). Über **„+ Gerät hinzufügen“** (für **alle Rollen**; Bearbeiten/Entfernen
+  bleibt Admin/Bauleiter) wählt man ein Gerät aus der Firmen-Geräteliste (die Auswahl zeigt nur Name und Art, keinen
+  Zeitwert). **Dasselbe Gerät kann mehrfach verbucht werden** (z. B. an verschiedenen Tagen) – jede Buchung ist eine
+  eigene Zeile mit **Verbucht am** (mit heute vorbelegt und änderbar), **Einsatzzeit** (Std., optional, z. B. 8) und
+  Notiz; die eindeutige Kombination aus Projekt und Gerät ist entfernt (`project_devices_project_id_device_id_key`
+  gelöscht), sodass jede Speicherung eine neue Buchung anlegt. Bearbeiten und Entfernen einzelner Buchungen erfolgen
+  für Admin/Bauleiter über die Aktionen der Zeile.
 - **Automatische Zuordnung über die Einsatzplanung:** Werden Geräte bei einem Einsatz oder einer Kolonne zugeordnet,
   erscheinen sie automatisch in der Geräteliste des jeweiligen Projekts – mit **Verbucht am = Datum des Einsatzes**
   (bei Kolonnen das Kolonnen-Datum) und leerer Einsatzzeit, die sich anschließend in der Projekt-Geräteliste pflegen
-  lässt. Eine bereits vorhandene Zuordnung wird nicht überschrieben (Notiz, Datum und Einsatzzeit bleiben erhalten).
+  lässt. Pro Gerät und Tag wird keine doppelte Buchung angelegt; an einem anderen Einsatztag entsteht eine neue Buchung.
+  Bestehende Buchungen werden nicht überschrieben (Notiz, Datum und Einsatzzeit bleiben erhalten).
   Entfernt man ein Gerät aus der Projekt-Geräteliste, bleiben bestehende Planungen unberührt; wird ein Gerät aus der
   Firmen-Geräteliste gelöscht, werden alle Zuordnungen in Projekten, Einsätzen und Kolonnen entfernt.
 - **Material: Verbucht am:** In der Materialliste (Seite „Material“ und Projektseite) steht zusätzlich die Spalte
@@ -1013,7 +1030,8 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `DELETE /absences/:id` | Abwesenheit löschen (Admin/Bauleiter alle; Mitarbeiter nur eigene offene Anträge, sonst `403`/`409`) | angemeldet (siehe Beschreibung) |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
 | `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
-| `POST/PUT/DELETE /materials[/:id]` | Material erfassen/ändern/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, für Mitarbeiter `null`; `rapport` bleibt beim Ändern unangetastet); `zum_lager` bucht auf das Lagermaterial (anlegen: +Menge, bearbeiten: Differenz, löschen: −Menge, nie unter 0) | Admin, Bauleiter |
+| `POST /materials` | Material für ein Projekt verbuchen (auch dasselbe Material mehrfach, z. B. an verschiedenen Tagen) `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, wird bei Mitarbeitern ignoriert/`null`; `zum_lager` bucht auf das Lagermaterial: +Menge) → `201 { material }` | angemeldet (alle Rollen; ohne Preise für Mitarbeiter) |
+| `PUT/DELETE /materials/:id` | Material ändern/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`rapport` bleibt beim Ändern unangetastet; `zum_lager`: Differenz bzw. −Menge, nie unter 0) | Admin, Bauleiter |
 | `PUT /materials/:id/rapport` | Rapport-Kennzeichnung setzen/aufheben `{ rapport: true \| false }` → `{ material }` (übrige Felder unverändert) | angemeldet |
 | `PUT /materials/:id/price` | Preis netto je Einheit direkt in der Zeile ändern `{ price }` (Zahl ≥ 0, bis 4 Nachkommastellen; `null`/leer entfernt den Preis) → `{ material }`; Menge, Art, Notiz und Lagerbestand bleiben unverändert | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts: `{ header, titles }` – `header` = Projekt-/Vergabekopf (`project_name`, `client`, `bidder`, `tender_number`, `phase`, `currency`, `tax_rate`), `titles` = Baum aus Gliederungsebenen (`parent_id`, `kind` = `los`\|`titel`\|`untertitel`, `title_no`, `name`, `items`, `children`); Positionen mit `position_no`, `short_text`, `description` (Langtext), `quantity`, `unit`, `unit_price`, `total_price`, `position_type` (`normal`\|`bedarf`\|`wahl`\|`zulage`). Für Mitarbeiter sind `unit_price`/`total_price` immer `null`. | angemeldet |
@@ -1030,10 +1048,10 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |
 | `DELETE /delivery-notes/:id` | Lieferschein löschen (bei Lager-Lieferscheinen wird der Bestand zurückgebucht) | Admin, Bauleiter oder Ersteller:in |
 | `GET /project-files?project_id&category` | Dateien eines Projekts (Bauakte-Kategorien ohne Lieferscheine) als Metadaten (ohne Dateiinhalt) inkl. `category`/`category_label` (`bild` = Bilder, `aufmass` = Aufmaße, `plan` = Pläne und Dateien, `schriftverkehr` = Schriftverkehr, `dokumentation` = Dokumentation; `kind` bleibt als Alias erhalten), `latitude`/`longitude` (aus EXIF/Gerätestandort, nur bei Bildern; sonst `null`) und `visible_to_employees`; optionaler Filter `category` (Alias `kind`); zusätzlich `categories: [{ key, label }]`; ohne Filter alle Dateien des Projekts. Mitarbeiter sehen nur Dateien mit `visible_to_employees = true` | angemeldet |
-| `POST /project-files` | Datei hochladen und Kategorie zuordnen `{ project_id, category: 'bild' \| 'aufmass' \| 'plan' \| 'schriftverkehr' \| 'dokumentation' (Alias: kind), title?, note?, filename?, data_base64, latitude?, longitude?, visible_to_employees? }` – bei `bild` nur JPG/PNG/WebP (GPS: EXIF hat Vorrang, sonst gültige `latitude`/`longitude` aus der Browser-Standortabfrage); bei `aufmass` Bilder oder PDF (ohne GPS); bei den Dokument-Kategorien `plan`, `schriftverkehr`, `dokumentation` PDF, Bilder, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG (max. 15 MB, Signaturprüfung) und `visible_to_employees` (Standard `true`) → `201 { file }` inkl. `category`/`category_label` | `bild`/`aufmass`: angemeldet (alle Rollen); Dokument-Kategorien (`plan`, `schriftverkehr`, `dokumentation`): Admin, Bauleiter (Mitarbeiter `403`) |
+| `POST /project-files` | Datei hochladen und Kategorie zuordnen `{ project_id, category: 'bild' \| 'aufmass' \| 'plan' \| 'schriftverkehr' \| 'dokumentation' (Alias: kind), title?, note?, filename?, data_base64, latitude?, longitude?, visible_to_employees? }` – bei `bild` nur JPG/PNG/WebP (GPS: EXIF hat Vorrang, sonst gültige `latitude`/`longitude` aus der Browser-Standortabfrage); bei `aufmass` Bilder oder PDF (ohne GPS); bei den Dokument-Kategorien `plan`, `schriftverkehr`, `dokumentation` PDF, Bilder, DOC/DOCX, XLS/XLSX, PPT/PPTX oder DWG (max. 15 MB, Signaturprüfung) und `visible_to_employees` (Standard `true`; von Mitarbeitern hochgeladene Dateien sind immer sichtbar) → `201 { file }` inkl. `category`/`category_label` | angemeldet (alle Rollen, alle Kategorien) |
 | `GET /project-files/:id/file` | Datei ausliefern (Bild/PDF inline, PDF mit `Content-Disposition: inline`; Word/Excel/PowerPoint/DWG als Download mit `Content-Disposition: attachment`); nicht freigegebene Dokumente (`plan`, `schriftverkehr`, `dokumentation`) liefern für Mitarbeiter `403` | angemeldet (Mitarbeiter nur freigegebene Dokumente) |
-| `PATCH /project-files/:id/visibility` | Freigabe für Mitarbeiter ändern `{ visible_to_employees: true \| false }` (nur Dokument-Kategorien `plan`, `schriftverkehr`, `dokumentation`) | Admin, Bauleiter |
-| `DELETE /project-files/:id` | Datei löschen | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene Bilder/Aufmaße, keine Dokumente) |
+| `PATCH /project-files/:id/visibility` | Freigabe für Mitarbeiter ändern `{ visible_to_employees: true \| false }` (nur Dokument-Kategorien `plan`, `schriftverkehr`, `dokumentation`) | Admin, Bauleiter (Mitarbeiter `403`) |
+| `DELETE /project-files/:id` | Datei löschen (in allen Kategorien) | Admin, Bauleiter oder Ersteller:in (Mitarbeiter nur eigene) |
 | `GET /kalkulation/arbeitsbereiche`, `POST /kalkulation/arbeitsbereiche`, `PUT/DELETE /kalkulation/arbeitsbereiche/:id` | Arbeitsbereiche: Liste / anlegen / ändern / löschen `{ number, name, method: 'zuschlag1'\|'zuschlag2', distribution: 'gleich'\|'ungleich', settings: { gleich{bgk,agk,wug}, bgk{lohn_geraete,lohn_rest,geraet,material,sonstiges,pflanze,entsorgung,fremdunternehmer}, agk{lohn,…}, wug{lohn,…}, agk_pct, wug_pct, plant_mode: 'kalkulieren'\|'katalog_vk', ek_rabatt_pct, vk_rabatt_pct, fixkosten_pct_umsatz, soll_db_std, ziel_db_std } }` → `{ items }` bzw. `{ item }`; doppelte Nummer `409` | Admin, Bauleiter |
 | `GET /kalkulation` | Liste der Vorkalkulationen mit Summen (`base_total`, `bgk_total`, `agk_total`, `wug_total`, `surcharge_total`, `herstellkosten_total`, `selbstkosten_total`, `net_total`, `vat_amount`, `gross_total`, `lohn_hours`), **`status`** (`angebot_in_bearbeitung` \| `angebot_abgegeben` \| `auftrag_erhalten` \| `auftrag_nicht_erhalten`), Verfahren/Verteilung (`method`, `distribution`), `arbeitsbereich_id`, verknüpftem Projekt | Admin, Bauleiter |
 | `PUT /kalkulation/:id/status` | Status der Kalkulation setzen `{ status: 'angebot_in_bearbeitung' \| 'angebot_abgegeben' \| 'auftrag_erhalten' \| 'auftrag_nicht_erhalten' }` → `{ id, status }`; ungültiger Status `400` | Admin, Bauleiter |
@@ -1091,8 +1109,8 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST/PUT/DELETE /devices[/:id]` | Gerät erfassen/ändern/löschen `{ name, kind, hourly_rate, note }` (bei `kleingeraet` wird `hourly_rate` immer `NULL` – pauschal ohne Zeitwert) | Admin, Bauleiter |
 | `PUT /devices/:id/hourly-rate` | Preis/Zeitwert (€/h) direkt in der Zeile ändern `{ hourly_rate }` (Zahl 0–100000, 2 Nachkommastellen; `null`/leer entfernt den Zeitwert; bei `kleingeraet` `400`) → `{ device }`; gilt für die Geräteliste des Betriebs | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten, `booked_on` (Verbucht am), `hours` (Einsatzzeit) und `rapport` (Rapportleistung); für Mitarbeiter `hourly_rate: null` | angemeldet |
-| `POST /project-devices` | Gerät einem Projekt zuordnen `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; `rapport` startet `false`; doppelt → `409`) | Admin, Bauleiter |
-| `PUT /project-devices/:id` | Zuordnung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | Admin, Bauleiter |
+| `POST /project-devices` | Gerät für ein Projekt verbuchen (auch dasselbe Gerät mehrfach, z. B. an verschiedenen Tagen) `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; `rapport` startet `false`) → `201 { item }` | angemeldet (alle Rollen) |
+| `PUT /project-devices/:id` | Buchung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | Admin, Bauleiter |
 | `PUT /project-devices/:id/rapport` | Rapport-Kennzeichnung der Zuordnung setzen/aufheben `{ rapport: true \| false }` → `{ item }` (übrige Felder unverändert; `hourly_rate` für Mitarbeiter `null`) | angemeldet |
 | `GET /dashboard` | Rollenspezifische Dashboard-Daten: Wochenchart; **Admin**: Kennzahlen inkl. Team/Freigaben/geplanter Einsätze heute, `pipeline` (Statusanzahlen der Kalkulationen), `pending_entries`, `projects`, `recent`, `today_planning`; **Bauleiter**: dieselben operativen Daten inkl. `pending_entries` + `my_planning` (ohne `pipeline`); **Mitarbeiter**: nur eigene Kennzahlen, `my_planning`, `today_planning`, `upcoming_planning`, `recent` (ohne `projects`/`pending_entries`/`pipeline`) | angemeldet |
 | `GET /health` | Health-Check | öffentlich |

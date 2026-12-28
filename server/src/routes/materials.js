@@ -130,9 +130,11 @@ router.get('/', async (req, res) => {
   res.json({ materials: rows });
 });
 
-router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Material für ein Projekt verbuchen – alle angemeldeten Rollen (Preise nur Admin/Bauleiter);
+// dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden.
+router.post('/', async (req, res) => {
   const body = req.body || {};
-  const data = parseMaterialBody(body);
+  const data = parseMaterialBody(req.user.role === 'mitarbeiter' ? { ...body, price: undefined } : body);
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
   const image = parseDeliveryNote(body);

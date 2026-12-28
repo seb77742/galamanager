@@ -63,7 +63,9 @@ router.get('/', async (req, res) => {
   res.json({ items: rows });
 });
 
-router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Gerät für ein Projekt verbuchen – alle angemeldeten Rollen; dasselbe Gerät kann mehrfach
+// (z. B. an verschiedenen Tagen) verbucht werden.
+router.post('/', async (req, res) => {
   const body = req.body || {};
   const project_id = Number(body.project_id);
   const device_id = Number(body.device_id);
@@ -78,9 +80,6 @@ router.post('/', requireRole('admin', 'bauleiter'), async (req, res) => {
   if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
   const dev = await pool.query('SELECT id FROM devices WHERE id = $1', [device_id]);
   if (!dev.rows[0]) throw new HttpError(400, 'Gerät nicht gefunden.');
-
-  const dup = await pool.query('SELECT 1 FROM project_devices WHERE project_id = $1 AND device_id = $2', [project_id, device_id]);
-  if (dup.rowCount > 0) throw new HttpError(409, 'Dieses Gerät ist dem Projekt bereits zugeordnet.');
 
   const { rows } = await pool.query(
     `INSERT INTO project_devices (project_id, device_id, booked_on, hours, note, created_by)

@@ -312,8 +312,7 @@ CREATE TABLE IF NOT EXISTS project_devices (
   rapport BOOLEAN NOT NULL DEFAULT FALSE,
   note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (project_id, device_id)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_project_devices_project ON project_devices(project_id);
 -- Nachrüstung: Verbuchungsdatum und Einsatzzeit auf der Baustelle (z. B. 8 h)
@@ -324,6 +323,8 @@ ALTER TABLE project_devices ADD COLUMN IF NOT EXISTS rapport BOOLEAN NOT NULL DE
 UPDATE project_devices SET booked_on = (created_at AT TIME ZONE 'Europe/Berlin')::date WHERE booked_on IS NULL;
 ALTER TABLE project_devices ALTER COLUMN booked_on SET DEFAULT CURRENT_DATE;
 ALTER TABLE project_devices ALTER COLUMN booked_on SET NOT NULL;
+-- Nachrüstung: dasselbe Gerät kann mehrfach (an verschiedenen Tagen) für ein Projekt verbucht werden
+ALTER TABLE project_devices DROP CONSTRAINT IF EXISTS project_devices_project_id_device_id_key;
 
 -- Kolonnen: mehrere Mitarbeiter und Geräte gemeinsam in der Einsatzplanung
 CREATE TABLE IF NOT EXISTS crews (
@@ -1202,8 +1203,7 @@ async function seedDemoData(client) {
   for (const [projectId, name, note, hours] of projectDeviceDemo) {
     await client.query(
       `INSERT INTO project_devices (project_id, device_id, booked_on, hours, note, created_by)
-       VALUES ($1,$2,CURRENT_DATE,$3,$4,$5)
-       ON CONFLICT (project_id, device_id) DO NOTHING`,
+       VALUES ($1,$2,CURRENT_DATE,$3,$4,$5)`,
       [projectId, deviceIds[name], hours, note, bauleiterId]
     );
   }

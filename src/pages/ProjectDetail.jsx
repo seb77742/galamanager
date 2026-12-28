@@ -44,6 +44,7 @@ import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import ProjectCockpit from '../components/ProjectCockpit.jsx';
 import InlinePriceInput from '../components/InlinePriceInput.jsx';
+import { MaterialFormModal } from './Materials.jsx';
 import {
   Avatar,
   ConfirmDialog,
@@ -303,9 +304,9 @@ function prepareDeliveryNoteItem(file) {
 }
 
 // Automatische Kategorie-Vorauswahl, wenn Dateien im Reiter „Alle“ (oder ohne Ziel-Kategorie) abgelegt werden
-function guessBauakteCategory(files, canPlan) {
+function guessBauakteCategory(files) {
   if (files.length > 0 && files.every((f) => fileFitsCategory(f, 'bild'))) return 'bild';
-  return canPlan ? 'dokumentation' : 'aufmass';
+  return 'dokumentation';
 }
 
 // Datei-Vorschau in Upload-Dialogen (einzelne oder mehrere Dateien)
@@ -2550,9 +2551,8 @@ function DeliveryNoteCheckModal({ note, bestellung, onClose, onSaved }) {
 
 function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles = null, onClose, onSaved }) {
   const toast = useToast();
-  // Kategorie beim Öffnen vorbelegen (nur Kategorien, die die Rolle hochladen darf)
-  const initialCategory = BAUAKTE_FILE_KINDS.includes(kind) && (canPlan || !isDocumentFileKind(kind)) ? kind : 'bild';
-  const [category, setCategory] = useState(initialCategory);
+  // Kategorie beim Öffnen vorbelegen (alle Kategorien können von allen Rollen befüllt werden)
+  const [category, setCategory] = useState(() => (BAUAKTE_FILE_KINDS.includes(kind) ? kind : 'bild'));
   const isBild = category === 'bild';
   const isAufmass = category === 'aufmass';
   const isDoc = isDocumentFileKind(category);
@@ -2563,18 +2563,16 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
   // Bereits eingelesene Dateien (per Dateiauswahl, Kamera oder Drag & Drop in der Bauakte)
   const [files, setFiles] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return [];
-    return initialFiles.filter((f) => fileFitsCategory(f, initialCategory));
+    return initialFiles.filter((f) => fileFitsCategory(f, category));
   });
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return '';
-    const rejected = initialFiles.filter((f) => !fileFitsCategory(f, initialCategory));
+    const rejected = initialFiles.filter((f) => !fileFitsCategory(f, category));
     if (rejected.length === 0) return '';
-    return `${rejected.length === 1 ? `„${rejected[0].name}“ passt` : `${rejected.length} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(initialCategory)}“ und ${rejected.length === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
+    return `${rejected.length === 1 ? `„${rejected[0].name}“ passt` : `${rejected.length} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(category)}“ und ${rejected.length === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
   });
   const [busy, setBusy] = useState(false);
-  // Mitarbeiter dürfen nur Bilder und Aufmaße hochladen; Dokument-Kategorien sind Admin/Bauleiter vorbehalten
-  const categoryOptions = canPlan ? BAUAKTE_FILE_KINDS : ['bild', 'aufmass'];
 
   function mismatchMessage(count, nextCategory) {
     return `${count === 1 ? '1 Datei passt' : `${count} Dateien passen`} nicht zur Kategorie „${fileCategoryLabel(nextCategory)}“ und ${count === 1 ? 'wurde' : 'wurden'} nicht übernommen.`;
@@ -2716,7 +2714,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
               filename: file.name,
               data_base64: file.dataUrl.split(',')[1] || '',
               ...(isBild && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
-              ...(isDoc ? { visible_to_employees: form.visibleToEmployees } : {}),
+              ...(isDoc && canPlan ? { visible_to_employees: form.visibleToEmployees } : {}),
             },
           });
           uploaded += 1;
@@ -2779,7 +2777,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       <form onSubmit={submit} className="form">
         <Field label="Kategorie" required hint="Zuordnung in der Bauakte">
           <select value={category} onChange={(e) => changeCategory(e.target.value)} disabled={busy}>
-            {categoryOptions.map((key) => (
+            {BAUAKTE_FILE_KINDS.map((key) => (
               <option key={key} value={key}>
                 {fileCategoryLabel(key)}
               </option>
@@ -2816,7 +2814,13 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
         </div>
         <p className="field-hint">
           {isDoc ? (
-            'PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
+            <>
+              PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien
+              können gleichzeitig ausgewählt werden.{' '}
+              {canPlan
+                ? 'Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
+                : 'Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'}
+            </>
           ) : (
             <>
               {isBild ? 'JPG, PNG oder WebP' : 'JPG, PNG, WebP oder PDF'}, max. 15 MB pro Datei. Mehrere Dateien können
@@ -2892,7 +2896,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
             placeholder={isDoc ? 'z. B. Datum, Absender oder Aktenzeichen' : 'z. B. Bereich Zugang, 26.12.'}
           />
         </Field>
-        {isDoc && (
+        {isDoc && canPlan && (
           <label className="dn-check">
             <input
               type="checkbox"
@@ -3279,12 +3283,11 @@ function StockDeliveryModal({ project, stockItems, onClose, onSaved }) {
   );
 }
 
-function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose, onSaved }) {
+function ProjectDeviceModal({ project, devices, assignment, onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(assignment);
-  const available = devices.filter((d) => !assignedIds.includes(d.id) || (assignment && d.id === assignment.device_id));
   const [form, setForm] = useState(() => ({
-    device_id: assignment ? String(assignment.device_id) : available[0] ? String(available[0].id) : '',
+    device_id: assignment ? String(assignment.device_id) : devices[0] ? String(devices[0].id) : '',
     booked_on: assignment?.booked_on || todayISO(),
     hours: assignment?.hours !== null && assignment?.hours !== undefined ? String(assignment.hours) : '',
     note: assignment?.note || '',
@@ -3317,7 +3320,7 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
           method: 'POST',
           body: { project_id: project.id, device_id: Number(form.device_id), ...base },
         });
-        toast('Gerät wurde dem Projekt zugeordnet.');
+        toast('Gerät wurde dem Projekt hinzugefügt.');
       }
       onSaved();
       onClose();
@@ -3330,7 +3333,7 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
 
   return (
     <Modal
-      title={isEdit ? 'Gerät bearbeiten' : 'Gerät zuordnen'}
+      title={isEdit ? 'Gerät bearbeiten' : 'Gerät hinzufügen'}
       subtitle={`${project.project_number} · ${project.name}`}
       onClose={busy ? undefined : onClose}
       size="md"
@@ -3340,18 +3343,6 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
           <div className="alert alert-info">
             Es sind noch keine Geräte in der Geräteliste angelegt. Lege zuerst auf der Seite „Geräte“ Geräte oder Kleingeräte an.
           </div>
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Schließen
-            </button>
-            <Link to="/geraete" className="btn btn-primary">
-              Zur Geräteliste
-            </Link>
-          </div>
-        </div>
-      ) : !isEdit && available.length === 0 ? (
-        <div className="form">
-          <div className="alert alert-info">Alle Geräte aus der Geräteliste sind diesem Projekt bereits zugeordnet.</div>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={onClose}>
               Schließen
@@ -3372,10 +3363,14 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
               />
             </Field>
           ) : (
-            <Field label="Gerät" required hint="Aus der Geräteliste des Betriebs">
+            <Field
+              label="Gerät"
+              required
+              hint="Aus der Geräteliste des Betriebs – dasselbe Gerät kann mehrfach (z. B. an anderen Tagen) verbucht werden"
+            >
               <select value={form.device_id} onChange={(e) => setForm((f) => ({ ...f, device_id: e.target.value }))} required autoFocus>
                 <option value="">Gerät wählen …</option>
-                {available.map((d) => (
+                {devices.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name} · {DEVICE_KIND_MAP[d.kind]?.label || d.kind}
                   </option>
@@ -3404,7 +3399,7 @@ function ProjectDeviceModal({ project, devices, assignment, assignedIds, onClose
               Abbrechen
             </button>
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Gerät zuordnen'}
+              {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Gerät hinzufügen'}
             </button>
           </div>
         </form>
@@ -3441,18 +3436,15 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     category === 'alle'
       ? BAUAKTE_CATEGORIES.filter((c) => countFor(c.key) > 0)
       : BAUAKTE_CATEGORIES.filter((c) => c.key === category);
-  // Aktive Kategorie, in die abgelegte Dateien hochgeladen werden können (Mitarbeiter: nur Bilder/Aufmaße)
-  const activeFileKind =
-    BAUAKTE_FILE_KINDS.includes(category) && (canPlan || !isDocumentFileKind(category)) ? category : '';
+  // Aktive Kategorie, in die abgelegte Dateien hochgeladen werden (alle Kategorien für alle Rollen)
+  const activeFileKind = BAUAKTE_FILE_KINDS.includes(category) ? category : '';
   const defaultUploadKind = activeFileKind || 'bild';
   const dropTargetLabel =
     category === 'lieferscheine'
       ? 'als Lieferschein'
       : activeFileKind
         ? `in „${fileCategoryLabel(activeFileKind)}“`
-        : canPlan
-          ? 'Kategorie im Dialog wählbar'
-          : 'als Bild oder Aufmaß';
+        : 'Kategorie im Dialog wählbar';
 
   function hasDraggedFiles(e) {
     const types = e.dataTransfer?.types;
@@ -3510,7 +3502,7 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
         onAddLieferschein(items);
         return;
       }
-      const target = activeFileKind || guessBauakteCategory(dropped, canPlan);
+      const target = activeFileKind || guessBauakteCategory(dropped);
       const items = await Promise.all(dropped.map((f) => prepareProjectFileItem(f)));
       onAddFile(target, items);
     } catch (err) {
@@ -3535,24 +3527,9 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
         </>
       );
     }
-    if (key === 'bild') {
-      return (
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile('bild')}>
-          <Plus size={15} /> Bild hinzufügen
-        </button>
-      );
-    }
-    if (key === 'aufmass') {
-      return (
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile('aufmass')}>
-          <Plus size={15} /> Aufmaß hinzufügen
-        </button>
-      );
-    }
-    if (!canPlan) return null;
     return (
       <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(key)}>
-        <Plus size={15} /> {key === 'plan' ? 'Datei hinzufügen' : 'Dokument hinzufügen'}
+        <Plus size={15} /> Datei hinzufügen
       </button>
     );
   }
@@ -3623,11 +3600,10 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     const files = filesFor(kind);
     if (files.length === 0) {
       let text;
-      if (!canPlan && isDocumentFileKind(kind)) text = 'Keine Dateien für Mitarbeiter freigegeben.';
-      else if (kind === 'bild') text = 'Noch keine Bilder in dieser Kategorie.';
+      if (kind === 'bild') text = 'Noch keine Bilder in dieser Kategorie.';
       else if (kind === 'aufmass') text = 'Noch keine Aufmaße in dieser Kategorie.';
       else if (kind === 'plan') text = 'Noch keine Pläne und Dateien in dieser Kategorie.';
-      else text = `Noch keine Dokumente in der Kategorie „${fileCategoryLabel(kind)}“.`;
+      else text = `Noch keine Dateien in der Kategorie „${fileCategoryLabel(kind)}“.`;
       return <p className="bauakte-empty">{text}</p>;
     }
     return (
@@ -3707,7 +3683,7 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
             <Plus size={15} /> Lieferschein hinzufügen
           </button>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
-            <Plus size={15} /> {canPlan ? 'Dokument hinzufügen' : 'Bild / Aufmaß hinzufügen'}
+            <Plus size={15} /> Datei hinzufügen
           </button>
         </>
       }
@@ -3754,8 +3730,8 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
                 <button type="button" className="btn btn-primary" onClick={() => onAddLieferschein()}>
                   <Plus size={16} /> Lieferschein hinzufügen
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => onAddFile(canPlan ? 'schriftverkehr' : 'bild')}>
-                  <Upload size={16} /> {canPlan ? 'Dokument hinzufügen' : 'Bild hinzufügen'}
+                <button type="button" className="btn btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
+                  <Plus size={16} /> Datei hinzufügen
                 </button>
               </div>
             }
@@ -3841,6 +3817,7 @@ export default function ProjectDetail() {
   const [fileVisBusy, setFileVisBusy] = useState(false);
   const [fileVisError, setFileVisError] = useState('');
   const [deviceModal, setDeviceModal] = useState(null);
+  const [materialModalOpen, setMaterialModalOpen] = useState(false);
   const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -4592,24 +4569,20 @@ export default function ProjectDetail() {
           </>
         }
         actions={
-          canPlan ? (
-            <Link to={`/material?project=${project.id}`} className="btn btn-sm btn-ghost">
-              <Package size={15} /> Material verwalten
-            </Link>
-          ) : null
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterialModalOpen(true)}>
+            <Plus size={15} /> Material hinzufügen
+          </button>
         }
       >
         {materials.length === 0 ? (
           <EmptyState
             icon={Package}
             title="Noch kein Material erfasst"
-            text="Material für dieses Projekt wird auf der Seite „Material“ erfasst."
+            text="Füge Material für dieses Projekt hinzu – z. B. vom Lager, zum Lager oder von einem Lieferanten. Dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden."
             action={
-              canPlan ? (
-                <Link to={`/material?project=${project.id}`} className="btn btn-primary">
-                  <Plus size={16} /> Material erfassen
-                </Link>
-              ) : null
+              <button type="button" className="btn btn-primary" onClick={() => setMaterialModalOpen(true)}>
+                <Plus size={16} /> Material hinzufügen
+              </button>
             }
           />
         ) : (
@@ -4708,24 +4681,20 @@ export default function ProjectDetail() {
           </>
         }
         actions={
-          canPlan ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDeviceModal({ assignment: null })}>
-              <Plus size={15} /> Gerät zuordnen
-            </button>
-          ) : null
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDeviceModal({ assignment: null })}>
+            <Plus size={15} /> Gerät hinzufügen
+          </button>
         }
       >
         {projectDevices.length === 0 ? (
           <EmptyState
             icon={Wrench}
             title="Noch keine Geräte"
-            text="Ordne dem Projekt Geräte aus der Geräteliste zu – hier auf der Projektseite oder über die Einsatzplanung."
+            text="Füge dem Projekt Geräte aus der Geräteliste hinzu – hier auf der Projektseite oder über die Einsatzplanung. Dasselbe Gerät kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden."
             action={
-              canPlan ? (
-                <button type="button" className="btn btn-primary" onClick={() => setDeviceModal({ assignment: null })}>
-                  <Plus size={16} /> Gerät zuordnen
-                </button>
-              ) : null
+              <button type="button" className="btn btn-primary" onClick={() => setDeviceModal({ assignment: null })}>
+                <Plus size={16} /> Gerät hinzufügen
+              </button>
             }
           />
         ) : (
@@ -5270,8 +5239,18 @@ export default function ProjectDetail() {
           project={project}
           devices={devices}
           assignment={deviceModal.assignment}
-          assignedIds={projectDevices.map((d) => d.device_id)}
           onClose={() => setDeviceModal(null)}
+          onSaved={reload}
+        />
+      )}
+
+      {materialModalOpen && (
+        <MaterialFormModal
+          material={null}
+          projects={[project]}
+          defaultProjectId={project.id}
+          canPrice={canPlan}
+          onClose={() => setMaterialModalOpen(false)}
           onSaved={reload}
         />
       )}

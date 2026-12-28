@@ -16,12 +16,13 @@ const MATERIAL_ORIGINS = ['vom_lager', 'zum_lager', 'lieferant'];
 const MATERIAL_SELECT = `
   SELECT m.id, m.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
          m.name, m.quantity, m.unit, m.origin, m.rapport, m.note, m.price, m.created_at,
-         dn.id AS delivery_note_id, dn.filename AS delivery_note_filename, dn.created_at AS delivery_note_created_at
+         dn.id AS delivery_note_id, dn.filename AS delivery_note_filename, dn.created_at AS delivery_note_created_at,
+         CASE WHEN dn.id IS NULL THEN NULL WHEN dn.is_stock THEN 'stock' ELSE 'image' END AS delivery_note_kind
     FROM materials m
     JOIN projects p ON p.id = m.project_id
     LEFT JOIN LATERAL (
-      SELECT d.id, d.filename, d.created_at FROM delivery_notes d
-       WHERE d.material_id = m.id AND d.data IS NOT NULL
+      SELECT d.id, d.filename, d.created_at, (d.data IS NULL) AS is_stock FROM delivery_notes d
+       WHERE d.material_id = m.id
        ORDER BY d.id DESC LIMIT 1
     ) dn ON true
 `;
@@ -132,12 +133,17 @@ router.get('/', async (req, res) => {
 
 // Material für ein Projekt verbuchen – alle angemeldeten Rollen (Preise nur Admin/Bauleiter);
 // dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden.
+// Optional `create_delivery_note: true` bei „vom_lager“/„zum_lager“: legt zusätzlich einen
+// Lieferschein (PDF, aus Lager) mit dieser Materialposition an (bei „vom_lager“ wird die Menge
+// vom passenden Lagerartikel abgebucht, bei „zum_lager“ erhöht die Materialbuchung den Bestand).
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const data = parseMaterialBody(req.user.role === 'mitarbeiter' ? { ...body, price: undefined } : body);
-  const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
-  if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
+  const proj = await pool.query('SELECT id, client, address FROM projects WHERE id = $1', [data.project_id]);
+  if (!proj.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
   const image = parseDeliveryNote(body);
+  const createDeliveryNote = [true, 'true', 1, '1'].includes(body.create_delivery_note);
+  const withNote = createDeliveryNote && (data.origin === 'vom_lager' || data.origin === 'zum_lager');
 
   const client = await pool.connect();
   let materialId = null;
@@ -149,11 +155,58 @@ router.post('/', async (req, res) => {
       [data.project_id, data.name, data.quantity, data.unit, data.origin, data.note, data.price, req.user.id]
     );
     materialId = ins.rows[0].id;
+    let stockId = null;
 
     // Art „zum Lager“: dem Lagermaterial hinzufügen (Bestand aufstocken oder Artikel neu anlegen)
     if (data.origin === 'zum_lager') {
-      const stockId = await addToStock(client, data);
+      stockId = await addToStock(client, data);
       await client.query('UPDATE materials SET stock_item_id = $1 WHERE id = $2', [stockId, materialId]);
+    }
+
+    if (withNote) {
+      if (data.origin === 'vom_lager') {
+        // Lieferschein aus dem Lager: passenden Lagerartikel suchen und Menge abbuchen
+        stockId = await findStockItem(client, data, null);
+        if (!stockId) {
+          throw new HttpError(
+            400,
+            `Kein passender Lagerartikel für „${data.name}“ (${data.unit}) gefunden. Bitte den Artikel im Lagermaterial anlegen oder die Lieferschein-Erstellung abwählen.`
+          );
+        }
+        const upd = await client.query(
+          'UPDATE stock_items SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING id',
+          [data.quantity, stockId]
+        );
+        if (!upd.rows[0]) {
+          const cur = await client.query('SELECT name, unit, stock FROM stock_items WHERE id = $1', [stockId]);
+          const s = cur.rows[0];
+          throw new HttpError(
+            409,
+            `Nicht genügend Bestand für „${s.name}“: verfügbar ${s.stock} ${s.unit}, angefordert ${data.quantity} ${data.unit}.`
+          );
+        }
+        await client.query('UPDATE materials SET stock_item_id = $1 WHERE id = $2', [stockId, materialId]);
+      }
+      // Lieferschein (PDF) mit genau dieser Materialposition anlegen und mit dem Material verknüpfen;
+      // bei „Zum Lager“ wurde der Bestand bereits durch die Materialbuchung erhöht (kein weiterer Bestandseffekt).
+      const recipient = [proj.rows[0].client, proj.rows[0].address].filter(Boolean).join('\n');
+      const noteIns = await client.query(
+        `INSERT INTO delivery_notes (project_id, material_id, title, recipient, note, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [
+          data.project_id,
+          materialId,
+          `Lieferschein – ${data.name}`.slice(0, 200),
+          recipient || null,
+          data.note || null,
+          req.user.id,
+        ]
+      );
+      await client.query(
+        `INSERT INTO delivery_note_items (delivery_note_id, stock_item_id, name, quantity, unit, sort_order)
+         VALUES ($1,$2,$3,$4,$5,1)`,
+        [noteIns.rows[0].id, stockId, data.name, data.quantity, data.unit]
+      );
     }
     if (image) {
       await insertDeliveryNote(client, {
@@ -213,15 +266,19 @@ router.put('/:id/price', requireRole('admin', 'bauleiter'), async (req, res) => 
   res.json({ material: rows[0] });
 });
 
-router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Material bearbeiten – alle angemeldeten Rollen (Preise nur Admin/Bauleiter: Mitarbeiter behalten den vorhandenen Preis)
+router.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const existing = (
-    await pool.query('SELECT id, origin, quantity, stock_item_id FROM materials WHERE id = $1', [id])
+    await pool.query('SELECT id, origin, quantity, stock_item_id, price FROM materials WHERE id = $1', [id])
   ).rows[0];
   if (!existing) throw new HttpError(404, 'Material nicht gefunden.');
 
   const body = req.body || {};
-  const data = parseMaterialBody(body);
+  const data = parseMaterialBody(req.user.role === 'mitarbeiter' ? { ...body, price: undefined } : body);
+  if (req.user.role === 'mitarbeiter') {
+    data.price = existing.price === null ? null : Number(existing.price);
+  }
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [data.project_id]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
   const image = parseDeliveryNote(body);
@@ -278,7 +335,7 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   res.json({ material: updated.rows[0] });
 });
 
-router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const existing = (
     await pool.query('SELECT id, origin, quantity, stock_item_id FROM materials WHERE id = $1', [id])

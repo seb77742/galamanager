@@ -197,7 +197,6 @@ function allocationText(a) {
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const DELIVERY_FILE_TYPES = [...PHOTO_TYPES, 'application/pdf'];
-const DELIVERY_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,.pdf';
 // Bauakte (alle Kategorien): PDF, Bilder sowie Word/Excel/PowerPoint und DWG
 const PLAN_FILE_TYPES = [
   ...DELIVERY_FILE_TYPES,
@@ -216,7 +215,6 @@ const PLAN_FILE_EXT_RE = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|dwg)$/i;
 // Bauakte: Kategorien für die hochgeladenen Dateien. Lieferscheine liegen in einer eigenen Tabelle,
 // die übrigen Kategorien werden als project_files.kind (API: category) gespeichert.
 const DOCUMENT_FILE_KINDS = ['plan', 'schriftverkehr', 'dokumentation'];
-const BAUAKTE_FILE_KINDS = ['bild', 'aufmass', 'plan', 'schriftverkehr', 'dokumentation'];
 const BAUAKTE_CATEGORIES = [
   { key: 'lieferscheine', label: 'Lieferscheine' },
   { key: 'bild', label: 'Bilder' },
@@ -225,6 +223,8 @@ const BAUAKTE_CATEGORIES = [
   { key: 'schriftverkehr', label: 'Schriftverkehr' },
   { key: 'dokumentation', label: 'Dokumentation' },
 ];
+// Kategorien, die im Dialog „Datei hinzufügen“ gewählt werden können (Lieferscheine + Datei-Kategorien)
+const BAUAKTE_UPLOAD_KINDS = BAUAKTE_CATEGORIES.map((c) => c.key);
 
 function isDocumentFileKind(kind) {
   return DOCUMENT_FILE_KINDS.includes(kind);
@@ -261,10 +261,17 @@ function fileFitsCategory(file) {
   return PLAN_FILE_TYPES.includes(type) || PLAN_FILE_EXT_RE.test(name);
 }
 
-function unsupportedFilesMessage(count, firstName = '') {
+// Prüft, ob eine Datei in der gewählten Kategorie hochgeladen werden darf:
+// Lieferscheine: nur Bilder (JPG/PNG/WebP) oder PDF; alle anderen Kategorien: alle Dateitypen.
+function fileFitsUploadCategory(file, category) {
+  return category === 'lieferscheine' ? deliveryNoteFits(file) : fileFitsCategory(file);
+}
+
+function unsupportedFilesMessage(count, firstName = '', category = '') {
+  const allowed = category === 'lieferscheine' ? 'Bilder JPG, PNG, WebP oder PDF' : BAUAKTE_TYPES_LABEL;
   return count === 1
-    ? `„${firstName}“ wird nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurde nicht übernommen.`
-    : `${count} Dateien werden nicht unterstützt (erlaubt: ${BAUAKTE_TYPES_LABEL}) und wurden nicht übernommen.`;
+    ? `„${firstName}“ wird nicht unterstützt (erlaubt: ${allowed}) und wurde nicht übernommen.`
+    : `${count} Dateien werden nicht unterstützt (erlaubt: ${allowed}) und wurden nicht übernommen.`;
 }
 
 // Passt eine Datei zum Hochladen als Lieferschein (Bild oder PDF)?
@@ -1855,198 +1862,6 @@ function LvGaebImportModal({ project, existingTitles, existingPositions, onClose
   );
 }
 
-function DeliveryNoteUploadModal({ projectId, bestellungen = [], canPlan = false, initialFiles = null, onClose, onSaved }) {
-  const toast = useToast();
-  const fileRef = useRef(null);
-  const cameraRef = useRef(null);
-  const [form, setForm] = useState({ title: '', note: '', bestellungId: '' });
-  const openOrders = bestellungen.filter((b) => b.status !== 'storniert');
-  const [files, setFiles] = useState(() => (Array.isArray(initialFiles) ? initialFiles : []));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  async function addFiles(list) {
-    setError('');
-    if (list.length === 0) return;
-    const tooBig = list.find((f) => f.size > MAX_PHOTO_BYTES);
-    if (tooBig) {
-      setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
-      return;
-    }
-    const fits = list.filter((f) => deliveryNoteFits(f));
-    const rejected = list.length - fits.length;
-    if (fits.length === 0) {
-      setError('Bitte ein Bild (JPG, PNG, WebP) oder eine PDF-Datei wählen.');
-      return;
-    }
-    const room = MAX_BAUAKTE_FILES - files.length;
-    if (room <= 0) {
-      setError(`Es können höchstens ${MAX_BAUAKTE_FILES} Lieferscheine auf einmal hochgeladen werden.`);
-      return;
-    }
-    try {
-      const items = await Promise.all(fits.slice(0, room).map((f) => prepareDeliveryNoteItem(f)));
-      setFiles((prev) => [...prev, ...items]);
-      if (rejected > 0) {
-        setError(
-          `${rejected === 1 ? '1 Datei passt' : `${rejected} Dateien passen`} nicht (nur Bilder JPG, PNG, WebP oder PDF) und ${rejected === 1 ? 'wurde' : 'wurden'} nicht übernommen.`
-        );
-      } else if (fits.length > room) {
-        setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
-      }
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  function onFile(e) {
-    const list = Array.from(e.target.files || []);
-    e.target.value = '';
-    addFiles(list);
-  }
-
-  function removeFile(index) {
-    if (busy) return;
-    setFiles((prev) => prev.filter((_, i) => i !== index));
-    setError('');
-  }
-
-  async function submit(e) {
-    e.preventDefault();
-    setError('');
-    if (files.length === 0) return setError('Bitte ein Bild oder eine PDF-Datei des Lieferscheins auswählen.');
-    setBusy(true);
-    let uploaded = 0;
-    try {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        try {
-          await api('/delivery-notes', {
-            method: 'POST',
-            body: {
-              project_id: projectId,
-              title: files.length === 1 ? form.title : '',
-              note: form.note,
-              ...(canPlan && form.bestellungId ? { bestellung_id: Number(form.bestellungId) } : {}),
-              filename: file.name,
-              data_base64: file.dataUrl.split(',')[1] || '',
-            },
-          });
-          uploaded += 1;
-        } catch (err) {
-          // Bereits hochgeladene Lieferscheine nicht erneut anbieten
-          setFiles(files.slice(i));
-          if (uploaded > 0) onSaved();
-          setError(
-            uploaded > 0
-              ? `${uploaded} ${uploaded === 1 ? 'Lieferschein wurde' : 'Lieferscheine wurden'} hochgeladen. „${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
-              : `„${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
-          );
-          return;
-        }
-      }
-      toast(files.length === 1 ? 'Lieferschein wurde hochgeladen.' : `${files.length} Lieferscheine wurden hochgeladen.`);
-      onSaved();
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const multiple = files.length > 1;
-
-  return (
-    <Modal
-      title="Lieferschein hinzufügen"
-      subtitle="Bild oder PDF des Lieferscheins hochladen, mit dem Smartphone fotografieren oder PDF hinzufügen"
-      onClose={busy ? undefined : onClose}
-      size="md"
-    >
-      <form onSubmit={submit} className="form">
-        <div className="dn-pick">
-          <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()} disabled={busy}>
-            <Upload size={16} /> Datei auswählen
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => cameraRef.current?.click()} disabled={busy}>
-            <Camera size={16} /> Foto aufnehmen
-          </button>
-          <input ref={fileRef} hidden type="file" multiple accept={DELIVERY_FILE_ACCEPT} onChange={onFile} />
-          <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onFile} />
-        </div>
-        <p className="field-hint">
-          JPG, PNG, WebP oder PDF, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. „Foto
-          aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
-        </p>
-        {files.length > 0 && (
-          <div className="dn-picked-list">
-            {multiple && (
-              <p className="field-hint">{files.length} Lieferscheine ausgewählt – jede Datei wird als eigener Lieferschein angelegt.</p>
-            )}
-            {files.map((f, i) => (
-              <PickedFileRow key={`${f.name}-${i}`} file={f} onRemove={() => removeFile(i)} disabled={busy} />
-            ))}
-          </div>
-        )}
-        {canPlan && (
-          <Field
-            label="Bestellung / Preisvereinbarung"
-            hint={
-              (openOrders.length > 0
-                ? 'optional – der Lieferschein kann anschließend gegen die Bestellung geprüft werden (Menge/Preis)'
-                : 'optional – noch keine Bestellung vorhanden (entsteht in den Projektdetails unter Bestellungen / Preisvereinbarungen)') +
-              (multiple ? ' – gilt für alle ausgewählten Dateien' : '')
-            }
-          >
-            <select
-              value={form.bestellungId}
-              onChange={(e) => setForm((f) => ({ ...f, bestellungId: e.target.value }))}
-              disabled={busy}
-            >
-              <option value="">Keine Zuordnung</option>
-              {openOrders.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.bestellnummer} · {b.supplier_name} · {fmtDate(b.order_date)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        {!multiple && (
-          <Field label="Bezeichnung / Lieferant" hint="optional">
-            <input
-              value={form.title}
-              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder="z. B. Lieferschein Baustoffe"
-            />
-          </Field>
-        )}
-        <Field label="Notiz" hint="optional">
-          <input
-            value={form.note}
-            onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
-            placeholder="z. B. Lieferung 25.12., 2 Paletten"
-          />
-        </Field>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || files.length === 0}>
-            {busy
-              ? multiple
-                ? 'Werden hochgeladen …'
-                : 'Wird hochgeladen …'
-              : multiple
-                ? `${files.length} Lieferscheine speichern`
-                : 'Lieferschein speichern'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function DeliveryNoteViewer({ note, projectId, canDelete, canPlan = false, onCheck, onClose, onDelete }) {
   const pdf = isPdfNote(note);
   const fileUrl = `/api/delivery-notes/${note.id}/file`;
@@ -2554,34 +2369,39 @@ function DeliveryNoteCheckModal({ note, bestellung, onClose, onSaved }) {
   );
 }
 
-function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles = null, onClose, onSaved }) {
+function BauakteUploadModal({ projectId, kind, canPlan = false, bestellungen = [], initialFiles = null, onClose, onSaved }) {
   const toast = useToast();
-  // Kategorie beim Öffnen vorbelegen (alle Kategorien können von allen Rollen befüllt werden)
-  const [category, setCategory] = useState(() => (BAUAKTE_FILE_KINDS.includes(kind) ? kind : 'bild'));
+  // Kategorie beim Öffnen vorbelegen (Lieferscheine oder eine der Datei-Kategorien)
+  const [category, setCategory] = useState(() => (BAUAKTE_UPLOAD_KINDS.includes(kind) ? kind : 'bild'));
+  const isLieferschein = category === 'lieferscheine';
   const isBild = category === 'bild';
   const isDoc = isDocumentFileKind(category);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
-  const [form, setForm] = useState({ title: '', note: '', visibleToEmployees: true });
+  const [form, setForm] = useState({ title: '', note: '', visibleToEmployees: true, bestellungId: '' });
+  const openOrders = bestellungen.filter((b) => b.status !== 'storniert');
   // Bereits eingelesene Dateien (per Dateiauswahl, Kamera oder Drag & Drop in der Bauakte)
   const [files, setFiles] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return [];
-    return initialFiles.filter((f) => fileFitsCategory(f));
+    return initialFiles.filter((f) => fileFitsUploadCategory(f, category));
   });
   const [geo, setGeo] = useState({ status: 'idle', latitude: null, longitude: null, message: '' });
   const [error, setError] = useState(() => {
     if (!Array.isArray(initialFiles) || initialFiles.length === 0) return '';
-    const rejected = initialFiles.filter((f) => !fileFitsCategory(f));
+    const rejected = initialFiles.filter((f) => !fileFitsUploadCategory(f, category));
     if (rejected.length === 0) return '';
-    return unsupportedFilesMessage(rejected.length, rejected[0].name);
+    return unsupportedFilesMessage(rejected.length, rejected[0].name, category);
   });
   const [busy, setBusy] = useState(false);
 
-  // Kategorie wechseln: alle Dateitypen sind in jeder Kategorie erlaubt, gewählte Dateien bleiben erhalten
+  // Kategorie wechseln: Dateien, die in der neuen Kategorie nicht erlaubt sind, werden mit Hinweis entfernt
   function changeCategory(next) {
     if (next === category || busy) return;
+    const kept = files.filter((f) => fileFitsUploadCategory(f, next));
+    const removed = files.filter((f) => !fileFitsUploadCategory(f, next));
     setCategory(next);
-    setError('');
+    setFiles(kept);
+    setError(removed.length > 0 ? unsupportedFilesMessage(removed.length, removed[0].name, next) : '');
     if (next !== 'bild') setGeo({ status: 'idle', latitude: null, longitude: null, message: '' });
   }
 
@@ -2637,11 +2457,11 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       setError(`„${tooBig.name || 'Datei'}“ ist zu groß (max. 15 MB pro Datei). Bitte eine kleinere Datei wählen.`);
       return;
     }
-    const fits = list.filter((f) => fileFitsCategory(f));
-    const rejectedList = list.filter((f) => !fileFitsCategory(f));
+    const fits = list.filter((f) => fileFitsUploadCategory(f, category));
+    const rejectedList = list.filter((f) => !fileFitsUploadCategory(f, category));
     const rejected = rejectedList.length;
     if (fits.length === 0) {
-      setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
+      setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name, category));
       return;
     }
     const room = MAX_BAUAKTE_FILES - files.length;
@@ -2651,11 +2471,13 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
     }
     const accepted = fits.slice(0, room);
     try {
-      const items = await Promise.all(accepted.map((f) => prepareProjectFileItem(f)));
+      const items = await Promise.all(
+        accepted.map((f) => (isLieferschein ? prepareDeliveryNoteItem(f) : prepareProjectFileItem(f)))
+      );
       setFiles((prev) => [...prev, ...items]);
       // Beim Fotografieren mit dem Smartphone direkt den Gerätestandort abfragen (Fotos enthalten oft keine EXIF-GPS-Daten)
       if (isBild && source === 'camera') requestLocation();
-      if (rejected > 0) setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name));
+      if (rejected > 0) setError(unsupportedFilesMessage(rejected, rejectedList[0]?.name, category));
       else if (fits.length > room) {
         setError(`Es wurden nur ${room} von ${fits.length} Dateien übernommen (höchstens ${MAX_BAUAKTE_FILES} pro Upload).`);
       }
@@ -2689,37 +2511,63 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       for (let i = 0; i < files.length; i += 1) {
         const file = files[i];
         try {
-          await api('/project-files', {
-            method: 'POST',
-            body: {
-              project_id: projectId,
-              category,
-              title: files.length === 1 ? form.title : '',
-              note: form.note,
-              filename: file.name,
-              data_base64: file.dataUrl.split(',')[1] || '',
-              ...(isBild && file.isImage && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
-              ...(isDoc && canPlan ? { visible_to_employees: form.visibleToEmployees } : {}),
-            },
-          });
+          if (isLieferschein) {
+            await api('/delivery-notes', {
+              method: 'POST',
+              body: {
+                project_id: projectId,
+                title: files.length === 1 ? form.title : '',
+                note: form.note,
+                ...(canPlan && form.bestellungId ? { bestellung_id: Number(form.bestellungId) } : {}),
+                filename: file.name,
+                data_base64: file.dataUrl.split(',')[1] || '',
+              },
+            });
+          } else {
+            await api('/project-files', {
+              method: 'POST',
+              body: {
+                project_id: projectId,
+                category,
+                title: files.length === 1 ? form.title : '',
+                note: form.note,
+                filename: file.name,
+                data_base64: file.dataUrl.split(',')[1] || '',
+                ...(isBild && file.isImage && geo.status === 'ok' ? { latitude: geo.latitude, longitude: geo.longitude } : {}),
+                ...(isDoc && canPlan ? { visible_to_employees: form.visibleToEmployees } : {}),
+              },
+            });
+          }
           uploaded += 1;
         } catch (err) {
           // Bereits hochgeladene Dateien nicht erneut anbieten
           setFiles(files.slice(i));
           if (uploaded > 0) onSaved();
+          const uploadedLabel =
+            uploaded === 1
+              ? isLieferschein
+                ? 'Lieferschein wurde'
+                : 'Datei wurde'
+              : isLieferschein
+                ? 'Lieferscheine wurden'
+                : 'Dateien wurden';
           setError(
             uploaded > 0
-              ? `${uploaded} ${uploaded === 1 ? 'Datei wurde' : 'Dateien wurden'} hochgeladen. „${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
+              ? `${uploaded} ${uploadedLabel} hochgeladen. „${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
               : `„${file.name}“ konnte nicht hochgeladen werden: ${err.message}`
           );
           return;
         }
       }
-      toast(
-        files.length === 1
-          ? `Datei wurde in „${fileCategoryLabel(category)}“ hochgeladen.`
-          : `${files.length} Dateien wurden in „${fileCategoryLabel(category)}“ hochgeladen.`
-      );
+      if (isLieferschein) {
+        toast(files.length === 1 ? 'Lieferschein wurde hochgeladen.' : `${files.length} Lieferscheine wurden hochgeladen.`);
+      } else {
+        toast(
+          files.length === 1
+            ? `Datei wurde in „${fileCategoryLabel(category)}“ hochgeladen.`
+            : `${files.length} Dateien wurden in „${fileCategoryLabel(category)}“ hochgeladen.`
+        );
+      }
       onSaved();
       onClose();
     } finally {
@@ -2728,6 +2576,35 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
   }
 
   const multiple = files.length > 1;
+  const titlePlaceholder = isLieferschein
+    ? 'z. B. Lieferschein Baustoffe'
+    : isBild
+      ? 'z. B. Baustelle vor Beginn'
+      : category === 'plan'
+        ? 'z. B. Pflasterplan Hof'
+        : category === 'aufmass'
+          ? 'z. B. Aufmaß Pflasterfläche Hof'
+          : category === 'schriftverkehr'
+            ? 'z. B. Schreiben an den Bauherrn'
+            : 'z. B. Fotodokumentation Bauablauf';
+  const notePlaceholder = isLieferschein
+    ? 'z. B. Lieferung 25.12., 2 Paletten'
+    : isDoc
+      ? 'z. B. Datum, Absender oder Aktenzeichen'
+      : 'z. B. Bereich Zugang, 26.12.';
+  const saveLabel = busy
+    ? multiple
+      ? 'Werden hochgeladen …'
+      : 'Wird hochgeladen …'
+    : isBild && geo.status === 'pending'
+      ? 'Standort wird ermittelt …'
+      : multiple
+        ? isLieferschein
+          ? `${files.length} Lieferscheine speichern`
+          : `${files.length} Dateien speichern`
+        : isLieferschein
+          ? 'Lieferschein speichern'
+          : 'Datei speichern';
 
   return (
     <Modal
@@ -2741,7 +2618,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
       <form onSubmit={submit} className="form">
         <Field label="Kategorie" required hint="Zuordnung in der Bauakte">
           <select value={category} onChange={(e) => changeCategory(e.target.value)} disabled={busy}>
-            {BAUAKTE_FILE_KINDS.map((key) => (
+            {BAUAKTE_UPLOAD_KINDS.map((key) => (
               <option key={key} value={key}>
                 {fileCategoryLabel(key)}
               </option>
@@ -2766,22 +2643,30 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
           />
         </div>
         <p className="field-hint">
-          PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien können
-          gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
-          {isBild
-            ? ' GPS-Daten aus Bilddateien werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
-            : ''}
-          {isDoc
-            ? canPlan
-              ? ' Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
-              : ' Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'
-            : ''}
+          {isLieferschein ? (
+            'JPG, PNG, WebP oder PDF, max. 15 MB pro Datei. Mehrere Dateien können gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.'
+          ) : (
+            <>
+              PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint oder DWG, max. 15 MB pro Datei. Mehrere Dateien
+              können gleichzeitig ausgewählt werden. „Foto aufnehmen“ öffnet auf dem Smartphone direkt die Kamera.
+              {isBild
+                ? ' GPS-Daten aus Bilddateien werden übernommen; enthält das Foto keine, wird beim Fotografieren der Gerätestandort abgefragt (Standortfreigabe nötig).'
+                : ''}
+              {isDoc
+                ? canPlan
+                  ? ' Mit „Für Mitarbeiter sichtbar“ legst du fest, ob die Dateien für Mitarbeiter freigegeben sind.'
+                  : ' Dateien in dieser Kategorie sind für alle Mitarbeiter sichtbar.'
+                : ''}
+            </>
+          )}
         </p>
         {files.length > 0 && (
           <div className="dn-picked-list">
             {multiple && (
               <p className="field-hint">
-                {files.length} Dateien ausgewählt – jede wird unter ihrem Dateinamen abgelegt.
+                {isLieferschein
+                  ? `${files.length} Lieferscheine ausgewählt – jede Datei wird als eigener Lieferschein angelegt.`
+                  : `${files.length} Dateien ausgewählt – jede wird unter ihrem Dateinamen abgelegt.`}
               </p>
             )}
             {files.map((f, i) => (
@@ -2816,22 +2701,36 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
             )}
           </div>
         )}
+        {isLieferschein && canPlan && (
+          <Field
+            label="Bestellung / Preisvereinbarung"
+            hint={
+              (openOrders.length > 0
+                ? 'optional – der Lieferschein kann anschließend gegen die Bestellung geprüft werden (Menge/Preis)'
+                : 'optional – noch keine Bestellung vorhanden (entsteht in den Projektdetails unter Bestellungen / Preisvereinbarungen)') +
+              (multiple ? ' – gilt für alle ausgewählten Dateien' : '')
+            }
+          >
+            <select
+              value={form.bestellungId}
+              onChange={(e) => setForm((f) => ({ ...f, bestellungId: e.target.value }))}
+              disabled={busy}
+            >
+              <option value="">Keine Zuordnung</option>
+              {openOrders.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.bestellnummer} · {b.supplier_name} · {fmtDate(b.order_date)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {!multiple && (
-          <Field label="Bezeichnung" hint="optional">
+          <Field label={isLieferschein ? 'Bezeichnung / Lieferant' : 'Bezeichnung'} hint="optional">
             <input
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder={
-                isBild
-                  ? 'z. B. Baustelle vor Beginn'
-                  : category === 'plan'
-                    ? 'z. B. Pflasterplan Hof'
-                    : category === 'aufmass'
-                      ? 'z. B. Aufmaß Pflasterfläche Hof'
-                      : category === 'schriftverkehr'
-                        ? 'z. B. Schreiben an den Bauherrn'
-                        : 'z. B. Fotodokumentation Bauablauf'
-              }
+              placeholder={titlePlaceholder}
             />
           </Field>
         )}
@@ -2839,7 +2738,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
           <input
             value={form.note}
             onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
-            placeholder={isDoc ? 'z. B. Datum, Absender oder Aktenzeichen' : 'z. B. Bereich Zugang, 26.12.'}
+            placeholder={notePlaceholder}
           />
         </Field>
         {isDoc && canPlan && (
@@ -2869,15 +2768,7 @@ function ProjectFileUploadModal({ projectId, kind, canPlan = false, initialFiles
             className="btn btn-primary"
             disabled={busy || files.length === 0 || (isBild && geo.status === 'pending')}
           >
-            {busy
-              ? multiple
-                ? 'Werden hochgeladen …'
-                : 'Wird hochgeladen …'
-              : isBild && geo.status === 'pending'
-                ? 'Standort wird ermittelt …'
-                : multiple
-                  ? `${files.length} Dateien speichern`
-                  : 'Datei speichern'}
+            {saveLabel}
           </button>
         </div>
       </form>
@@ -3360,7 +3251,7 @@ function bauakteCategoryIcon(key, size = 15) {
 
 // Bauakte (Projektseite): fasst Lieferscheine, Bilder, Aufmaße, Pläne und Dateien sowie Schriftverkehr und
 // Dokumentation als Kategorien für die hochgeladenen Dateien in einem Bereich zusammen.
-function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onAddLieferschein, onAddStock, onAddFile }) {
+function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onAddFile }) {
   const toast = useToast();
   const [category, setCategory] = useState('alle');
   // Drag & Drop: Dateien aus dem Datei-Explorer in die Bauakte ziehen und ablegen
@@ -3376,14 +3267,13 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     category === 'alle'
       ? BAUAKTE_CATEGORIES.filter((c) => countFor(c.key) > 0)
       : BAUAKTE_CATEGORIES.filter((c) => c.key === category);
-  // Aktive Kategorie, in die abgelegte Dateien hochgeladen werden (alle Kategorien für alle Rollen)
-  const activeFileKind = BAUAKTE_FILE_KINDS.includes(category) ? category : '';
-  const defaultUploadKind = activeFileKind || 'bild';
+  // Vorbelegte Kategorie beim Öffnen von „+ Datei hinzufügen“ (Lieferscheine oder aktive Datei-Kategorie)
+  const defaultUploadKind = category !== 'alle' ? category : 'bild';
   const dropTargetLabel =
     category === 'lieferscheine'
       ? 'als Lieferschein'
-      : activeFileKind
-        ? `in „${fileCategoryLabel(activeFileKind)}“`
+      : category !== 'alle'
+        ? `in „${fileCategoryLabel(category)}“`
         : 'Kategorie im Dialog wählbar';
 
   function hasDraggedFiles(e) {
@@ -3439,10 +3329,10 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
         }
         if (fitting.length === 0) return;
         const items = await Promise.all(fitting.map((f) => prepareDeliveryNoteItem(f)));
-        onAddLieferschein(items);
+        onAddFile('lieferscheine', items);
         return;
       }
-      const target = activeFileKind || guessBauakteCategory(dropped);
+      const target = category !== 'alle' ? category : guessBauakteCategory(dropped);
       const items = await Promise.all(dropped.map((f) => prepareProjectFileItem(f)));
       onAddFile(target, items);
     } catch (err) {
@@ -3453,18 +3343,6 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
   }
 
   function groupActions(key) {
-    if (key === 'lieferscheine') {
-      return (
-        <>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
-            <FileText size={15} /> Aus Lager erstellen
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
-            <Plus size={15} /> Lieferschein hinzufügen
-          </button>
-        </>
-      );
-    }
     return (
       <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(key)}>
         <Plus size={15} /> Datei hinzufügen
@@ -3476,8 +3354,8 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     if (notes.length === 0) {
       return (
         <p className="bauakte-empty">
-          Noch keine Lieferscheine in dieser Kategorie. Lade ein Bild oder PDF des Lieferscheins hoch oder erstelle
-          einen Lieferschein aus dem Lagermaterial.
+          Noch keine Lieferscheine in dieser Kategorie. Wähle „+ Datei hinzufügen“ und lade ein Bild oder PDF eines
+          Lieferscheins hoch.
         </p>
       );
     }
@@ -3611,17 +3489,9 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
         </>
       }
       actions={
-        <>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
-            <FileText size={15} /> Aus Lager erstellen
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
-            <Plus size={15} /> Lieferschein hinzufügen
-          </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
-            <Plus size={15} /> Datei hinzufügen
-          </button>
-        </>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
+          <Plus size={15} /> Datei hinzufügen
+        </button>
       }
     >
       <div
@@ -3662,14 +3532,9 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
             title="Noch keine Dokumente in der Bauakte"
             text="Lege Lieferscheine, Bilder, Aufmaße, Pläne und Dateien oder Dokumente für Schriftverkehr und Dokumentation ab – jede Datei wird dabei einer Kategorie zugeordnet. Du kannst Dateien auch per Drag & Drop hierher ziehen."
             action={
-              <div className="empty-actions">
-                <button type="button" className="btn btn-primary" onClick={() => onAddLieferschein()}>
-                  <Plus size={16} /> Lieferschein hinzufügen
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => onAddFile(defaultUploadKind)}>
-                  <Plus size={16} /> Datei hinzufügen
-                </button>
-              </div>
+              <button type="button" className="btn btn-primary" onClick={() => onAddFile(defaultUploadKind)}>
+                <Plus size={16} /> Datei hinzufügen
+              </button>
             }
           />
         ) : (
@@ -3741,9 +3606,6 @@ export default function ProjectDetail() {
   const [btDeleting, setBtDeleting] = useState(null);
   const [btDeleteBusy, setBtDeleteBusy] = useState(false);
   const [btDeleteError, setBtDeleteError] = useState('');
-  const [uploadOpen, setUploadOpen] = useState(false);
-  // Per Drag & Drop in der Bauakte abgelegte Lieferschein-Dateien (bereits eingelesen)
-  const [deliveryUploadFiles, setDeliveryUploadFiles] = useState(null);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [fileUpload, setFileUpload] = useState(null);
   const [fileViewer, setFileViewer] = useState(null);
@@ -3753,7 +3615,11 @@ export default function ProjectDetail() {
   const [fileVisBusy, setFileVisBusy] = useState(false);
   const [fileVisError, setFileVisError] = useState('');
   const [deviceModal, setDeviceModal] = useState(null);
-  const [materialModalOpen, setMaterialModalOpen] = useState(false);
+  // Material hinzufügen (material: null) oder bearbeiten (material: Eintrag)
+  const [materialModal, setMaterialModal] = useState(null);
+  const [deletingMaterial, setDeletingMaterial] = useState(null);
+  const [materialDeleteBusy, setMaterialDeleteBusy] = useState(false);
+  const [materialDeleteError, setMaterialDeleteError] = useState('');
   const [viewer, setViewer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -4195,6 +4061,22 @@ export default function ProjectDetail() {
     }
   }
 
+  async function confirmDeleteMaterial() {
+    if (!deletingMaterial) return;
+    setMaterialDeleteBusy(true);
+    setMaterialDeleteError('');
+    try {
+      await api(`/materials/${deletingMaterial.id}`, { method: 'DELETE' });
+      toast(`Material „${deletingMaterial.name}“ wurde gelöscht.`);
+      setDeletingMaterial(null);
+      reload();
+    } catch (err) {
+      setMaterialDeleteError(err.message);
+    } finally {
+      setMaterialDeleteBusy(false);
+    }
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleteBusy(true);
@@ -4505,20 +4387,30 @@ export default function ProjectDetail() {
           </>
         }
         actions={
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterialModalOpen(true)}>
-            <Plus size={15} /> Material hinzufügen
-          </button>
+          <>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setStockModalOpen(true)}>
+              <FileText size={15} /> Aus Lager erstellen
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterialModal({ material: null })}>
+              <Plus size={15} /> Material hinzufügen
+            </button>
+          </>
         }
       >
         {materials.length === 0 ? (
           <EmptyState
             icon={Package}
             title="Noch kein Material erfasst"
-            text="Füge Material für dieses Projekt hinzu – z. B. vom Lager, zum Lager oder von einem Lieferanten. Dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden."
+            text="Füge Material für dieses Projekt hinzu – z. B. vom Lager, zum Lager oder von einem Lieferanten. Dasselbe Material kann mehrfach (z. B. an verschiedenen Tagen) verbucht werden. Über „Aus Lager erstellen“ kannst du außerdem einen Lieferschein aus dem Lagermaterial erstellen."
             action={
-              <button type="button" className="btn btn-primary" onClick={() => setMaterialModalOpen(true)}>
-                <Plus size={16} /> Material hinzufügen
-              </button>
+              <div className="empty-actions">
+                <button type="button" className="btn btn-primary" onClick={() => setMaterialModal({ material: null })}>
+                  <Plus size={16} /> Material hinzufügen
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setStockModalOpen(true)}>
+                  <FileText size={16} /> Aus Lager erstellen
+                </button>
+              </div>
             }
           />
         ) : (
@@ -4539,6 +4431,7 @@ export default function ProjectDetail() {
                   <th>Rapport</th>
                   <th>Notiz</th>
                   <th>Lieferschein</th>
+                  <th className="actions-col">Aktionen</th>
                 </tr>
               </thead>
               <tbody>
@@ -4584,15 +4477,40 @@ export default function ProjectDetail() {
                         {m.delivery_note_id ? (
                           <a
                             className="btn btn-sm btn-ghost"
-                            href={`/api/delivery-notes/${m.delivery_note_id}/image`}
+                            href={`/api/delivery-notes/${m.delivery_note_id}/${
+                              m.delivery_note_kind === 'stock' ? 'pdf' : 'image'
+                            }`}
                             target="_blank"
                             rel="noreferrer"
                           >
-                            <FileText size={14} /> Ansehen
+                            <FileText size={14} /> {m.delivery_note_kind === 'stock' ? 'PDF' : 'Ansehen'}
                           </a>
                         ) : (
                           <span className="muted">–</span>
                         )}
+                      </td>
+                      <td className="actions-col">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Material bearbeiten"
+                            onClick={() => setMaterialModal({ material: m })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Material löschen"
+                            onClick={() => {
+                              setMaterialDeleteError('');
+                              setDeletingMaterial(m);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -4649,7 +4567,7 @@ export default function ProjectDetail() {
                   )}
                   <th>Rapport</th>
                   <th>Notiz</th>
-                  {canPlan && <th className="actions-col">Aktionen</th>}
+                  <th className="actions-col">Aktionen</th>
                 </tr>
               </thead>
               <tbody>
@@ -4697,31 +4615,29 @@ export default function ProjectDetail() {
                       />
                     </td>
                     <td>{d.note ? d.note : <span className="muted">–</span>}</td>
-                    {canPlan && (
-                      <td className="actions-col">
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Gerät bearbeiten"
-                            onClick={() => setDeviceModal({ assignment: d })}
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Gerät entfernen"
-                            onClick={() => {
-                              setDeviceDeleteError('');
-                              setDeletingDevice(d);
-                            }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    )}
+                    <td className="actions-col">
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Gerät bearbeiten"
+                          onClick={() => setDeviceModal({ assignment: d })}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-danger"
+                          title="Gerät entfernen"
+                          onClick={() => {
+                            setDeviceDeleteError('');
+                            setDeletingDevice(d);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -4863,11 +4779,6 @@ export default function ProjectDetail() {
           setFileVisError('');
           setFileViewer(f);
         }}
-        onAddLieferschein={(files = null) => {
-          setDeliveryUploadFiles(files);
-          setUploadOpen(true);
-        }}
-        onAddStock={() => setStockModalOpen(true)}
         onAddFile={(kind, files = null) => setFileUpload({ kind, files })}
       />
 
@@ -5147,20 +5058,6 @@ export default function ProjectDetail() {
         </ConfirmDialog>
       )}
 
-      {uploadOpen && (
-        <DeliveryNoteUploadModal
-          projectId={project.id}
-          bestellungen={bestellungen}
-          canPlan={canPlan}
-          initialFiles={deliveryUploadFiles}
-          onClose={() => {
-            setUploadOpen(false);
-            setDeliveryUploadFiles(null);
-          }}
-          onSaved={reload}
-        />
-      )}
-
       {stockModalOpen && (
         <StockDeliveryModal
           project={project}
@@ -5180,15 +5077,37 @@ export default function ProjectDetail() {
         />
       )}
 
-      {materialModalOpen && (
+      {materialModal && (
         <MaterialFormModal
-          material={null}
+          material={materialModal.material}
           projects={[project]}
           defaultProjectId={project.id}
           canPrice={canPlan}
-          onClose={() => setMaterialModalOpen(false)}
+          onClose={() => setMaterialModal(null)}
           onSaved={reload}
         />
+      )}
+
+      {deletingMaterial && (
+        <ConfirmDialog
+          title="Material löschen?"
+          confirmLabel="Material löschen"
+          busy={materialDeleteBusy}
+          error={materialDeleteError}
+          onCancel={() => setDeletingMaterial(null)}
+          onConfirm={confirmDeleteMaterial}
+        >
+          <p>
+            Soll das Material <strong>„{deletingMaterial.name}“</strong> ({fmtNum(deletingMaterial.quantity, 2)}{' '}
+            {deletingMaterial.unit}) wirklich gelöscht werden?
+          </p>
+          <p className="muted">
+            {deletingMaterial.origin === 'zum_lager'
+              ? 'Die dem Lager gutgeschriebene Menge wird wieder abgezogen (nie unter 0).'
+              : 'Der Eintrag wird dauerhaft entfernt.'}{' '}
+            Ein verknüpfter Lieferschein bleibt in der Bauakte erhalten.
+          </p>
+        </ConfirmDialog>
       )}
 
       {deletingDevice && (
@@ -5201,20 +5120,22 @@ export default function ProjectDetail() {
           onConfirm={confirmDeleteDevice}
         >
           <p>
-            Soll <strong>„{deletingDevice.device_name}“</strong> aus der Geräteliste von <strong>{project.name}</strong> entfernt
-            werden?
+            Soll die Buchung von <strong>„{deletingDevice.device_name}“</strong> (Verbucht am{' '}
+            {fmtDate(deletingDevice.booked_on)}) aus der Geräteliste von <strong>{project.name}</strong> entfernt werden?
           </p>
           <p className="muted">
-            Einsätze in der Einsatzplanung bleiben bestehen; das Gerät bleibt in der Firmen-Geräteliste.
+            Weitere Buchungen desselben Geräts, Einsätze in der Einsatzplanung und das Gerät in der Firmen-Geräteliste
+            bleiben bestehen.
           </p>
         </ConfirmDialog>
       )}
 
       {fileUpload && (
-        <ProjectFileUploadModal
+        <BauakteUploadModal
           projectId={project.id}
           kind={fileUpload.kind}
           canPlan={canPlan}
+          bestellungen={bestellungen}
           initialFiles={fileUpload.files || null}
           onClose={() => setFileUpload(null)}
           onSaved={reload}

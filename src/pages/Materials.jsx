@@ -65,6 +65,8 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
     note: material?.note || '',
   }));
   const [noteFile, setNoteFile] = useState(null);
+  // Zusätzlich Lieferschein (PDF) aus dem Lager für Material „Vom Lager“ / „Zum Lager“ erstellen
+  const [createDeliveryNote, setCreateDeliveryNote] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -106,6 +108,8 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
     }
     setBusy(true);
     try {
+      const withDeliveryNote =
+        !isEdit && createDeliveryNote && (form.origin === 'vom_lager' || form.origin === 'zum_lager');
       const body = {
         project_id: Number(form.project_id),
         name: form.name,
@@ -114,6 +118,7 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
         origin: form.origin,
         ...(canPrice ? { price } : {}),
         note: form.note,
+        ...(withDeliveryNote ? { create_delivery_note: true } : {}),
       };
       if (noteFile) {
         body.delivery_note = { filename: noteFile.name, data_base64: noteFile.dataUrl.split(',')[1] || '' };
@@ -122,8 +127,12 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
         await api(`/materials/${material.id}`, { method: 'PUT', body });
         toast('Material wurde aktualisiert.');
       } else {
-        await api('/materials', { method: 'POST', body });
-        toast('Material wurde erfasst.');
+        const res = await api('/materials', { method: 'POST', body });
+        toast(
+          res?.material?.delivery_note_kind === 'stock'
+            ? 'Material wurde erfasst und Lieferschein erstellt.'
+            : 'Material wurde erfasst.'
+        );
       }
       onSaved();
       onClose();
@@ -214,6 +223,28 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
             </select>
           </Field>
 
+          {!isEdit && (form.origin === 'vom_lager' || form.origin === 'zum_lager') && (
+            <div className="field">
+              <span className="field-label">Lieferschein</span>
+              <label className="dn-check">
+                <input
+                  type="checkbox"
+                  checked={createDeliveryNote}
+                  onChange={(e) => setCreateDeliveryNote(e.target.checked)}
+                  disabled={busy}
+                />
+                <span className="dn-check-text">
+                  <strong>Lieferschein erstellen (PDF)</strong>
+                  <span className="cell-sub">
+                    {form.origin === 'vom_lager'
+                      ? 'Beim Speichern wird zusätzlich ein Lieferschein mit diesem Material erstellt und die Menge vom passenden Lagerartikel abgebucht (Name und Einheit müssen im Lagermaterial vorhanden sein).'
+                      : 'Beim Speichern wird zusätzlich ein Lieferschein mit diesem Material erstellt. Die Menge wird wie gewohnt dem Lager gutgeschrieben – der Lieferschein ändert den Bestand nicht.'}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           {form.origin === 'lieferant' && (
             <div className="field">
               <span className="field-label">Lieferschein</span>
@@ -227,7 +258,7 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
                 <input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={onNoteFile} />
                 <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={onNoteFile} />
               </div>
-              {material?.delivery_note_id && !noteFile && (
+              {material?.delivery_note_id && material.delivery_note_kind !== 'stock' && !noteFile && (
                 <div className="dn-existing">
                   <FileText size={15} />
                   <span>Hinterlegt: {material.delivery_note_filename}</span>
@@ -255,7 +286,7 @@ export function MaterialFormModal({ material, projects, defaultProjectId, canPri
               )}
               <span className="field-hint">
                 JPG, PNG oder WebP, max. 15 MB. Optional – kann später ergänzt werden.{' '}
-                {material?.delivery_note_id
+                {material?.delivery_note_id && material.delivery_note_kind !== 'stock'
                   ? 'Ein neues Bild ersetzt den hinterlegten Lieferschein (der bisherige bleibt in der Projekt-Lieferscheinliste).'
                   : 'Der Lieferschein erscheint auch in der Lieferscheinliste des Projekts.'}
               </span>
@@ -710,11 +741,13 @@ export default function Materials() {
                       {m.delivery_note_id ? (
                         <a
                           className="btn btn-sm btn-ghost"
-                          href={`/api/delivery-notes/${m.delivery_note_id}/image`}
+                          href={`/api/delivery-notes/${m.delivery_note_id}/${
+                            m.delivery_note_kind === 'stock' ? 'pdf' : 'image'
+                          }`}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          <FileText size={14} /> Ansehen
+                          <FileText size={14} /> {m.delivery_note_kind === 'stock' ? 'PDF' : 'Ansehen'}
                         </a>
                       ) : (
                         <span className="muted">–</span>
@@ -779,8 +812,8 @@ export default function Materials() {
           <div>
             <h3>Lagermaterial</h3>
             <p>
-              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand – daraus lassen sich auf der
-              Projektseite Lieferscheine erstellen.
+              {stockItems.length} {stockItems.length === 1 ? 'Artikel' : 'Artikel'} im Lagerbestand – daraus lassen sich in den
+              Projektdetails (Materialliste) Lieferscheine erstellen.
             </p>
           </div>
         </div>

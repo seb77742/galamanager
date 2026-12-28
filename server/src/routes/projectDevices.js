@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth, requireRole } from '../auth.js';
+import { requireAuth } from '../auth.js';
 import { HttpError, clean, isValidDate, round2 } from '../utils.js';
 
 const router = Router();
@@ -103,8 +103,8 @@ router.put('/:id/rapport', async (req, res) => {
   res.json({ item: await fetchProjectDevice(id, req.user) });
 });
 
-// Verbuchungsdatum, Einsatzzeit und Notiz der Zuordnung ändern
-router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Verbuchungsdatum, Einsatzzeit und Notiz der Buchung ändern – alle angemeldeten Rollen
+router.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const existing = (
     await pool.query(
@@ -129,7 +129,8 @@ router.put('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
   res.json({ item: await fetchProjectDevice(id, req.user) });
 });
 
-router.delete('/:id', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Buchung entfernen – alle angemeldeten Rollen
+router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const { rowCount } = await pool.query('DELETE FROM project_devices WHERE id = $1', [id]);
   if (!rowCount) throw new HttpError(404, 'Zuordnung nicht gefunden.');

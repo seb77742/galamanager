@@ -44,9 +44,9 @@ Die Oberfläche ist durchgängig deutsch.
 | Adressen verwalten (Kunden & Lieferanten) | ✔ | ✔ | – (nur lesen) |
 | Geräte verwalten (Geräteliste des Betriebs) | ✔ | ✔ | – (nur lesen) |
 | Material im Projekt verbuchen („+ Material hinzufügen“ in der Materialliste; auch dasselbe Material mehrfach) | ✔ | ✔ | ✔ (ohne Preise) |
-| Materialbuchungen bearbeiten / löschen, Preis setzen (Projekt & Seite „Material“) | ✔ | ✔ | – (API `403`) |
+| Material in der Projekt-Materialliste bearbeiten / löschen | ✔ | ✔ | ✔ (ohne Preise; vorhandener Preis bleibt erhalten) |
 | Gerät im Projekt verbuchen („+ Gerät hinzufügen“ in der Geräteliste, inkl. Verbucht am & Einsatzzeit; auch dasselbe Gerät mehrfach) | ✔ | ✔ | ✔ (ohne Zeitwert) |
-| Gerätebuchungen im Projekt bearbeiten / entfernen | ✔ | ✔ | – (API `403`) |
+| Gerätebuchungen im Projekt bearbeiten / entfernen | ✔ | ✔ | ✔ (ohne Zeitwert) |
 | Zeitwert (€/h) der Geräte sehen (Seite „Geräte“, Einsatzplanung, Projekt-Geräteliste) | ✔ | ✔ | – |
 | Preise direkt in der Zeile bearbeiten (Materialliste und Geräteliste der Projektdetails) | ✔ | ✔ | – (API `403`) |
 | Geräte in der Einsatzplanung zuordnen | ✔ | ✔ | – |
@@ -207,38 +207,40 @@ Die Oberfläche ist durchgängig deutsch.
 - **Ein Bereich für alle Projektdokumente:** Auf der Projektseite fasst der einklappbare Bereich **„Bauakte“** (direkt
   nach den Bestellungen / Preisvereinbarungen) die früheren Einzelbereiche Lieferscheine, Bilder, Aufmaße und Pläne und
   Dateien zusammen und ergänzt die Kategorien **Schriftverkehr** und **Dokumentation**. Die Zusammenfassung zeigt die
-  Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine). Im Kopf der Bauakte stehen die
-  Schaltflächen **„Aus Lager erstellen“** (für alle Rollen, direkt neben „Lieferschein hinzufügen“; zusätzlich in
-  der Kategorie Lieferscheine), **„+ Lieferschein hinzufügen“** und **„+ Datei hinzufügen“**. Die Schaltflächen
-  **„+ Datei hinzufügen“** (in allen fünf Datei-Kategorien Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr,
-  Dokumentation sowie im Kopf der Bauakte) sehen **alle Rollen** und können dort Dateien hinzufügen.
+  Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine). Im Kopf der Bauakte und in jeder
+  Kategorie (auch **Lieferscheine**) steht die Schaltfläche **„+ Datei hinzufügen“** – für **alle Rollen**. Einen
+  separaten „Lieferschein hinzufügen“-Button gibt es nicht mehr; Lieferscheine werden als Kategorie im Dialog
+  **„+ Datei hinzufügen“** hochgeladen. **„Aus Lager erstellen“** liegt jetzt in der **Materialliste** (siehe
+  „Lagermaterial & eigene Lieferscheine“).
 - **Kategorien als Reiter/Ordner:** Innerhalb der Bauakte wählt man über Reiter zwischen **Alle**, **Lieferscheine**,
   **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** und **Dokumentation** – jeweils mit Anzahl. **Alle**
   zeigt die Kategorien mit vorhandenen Dokumenten gruppiert untereinander; eine Kategorie ohne Dokumente zeigt einen
   Hinweis und die passende Schaltfläche zum Hochladen.
 - **Kategorie beim Hochladen hinterlegen:** Jede hochgeladene Datei wird einer Kategorie zugeordnet. Im Dialog
   **„+ Datei hinzufügen“** (Kopf der Bauakte oder Kategorie) gibt es das Pflichtfeld **„Kategorie“** mit den Optionen
-  Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation (für alle Rollen); ein Kategorienwechsel
-  behält die gewählten Dateien bei. **Erlaubte Dateitypen (in allen Kategorien gleich):** PDF, Bilder (JPG, PNG,
-  WebP), Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG, max. 15 MB pro Datei (Signaturprüfung im
-  Backend). Die Kategorie bestimmt nur die Ablage, nicht die Dateitypen. Lieferscheine werden über **„Lieferschein
-  hinzufügen“** hochgeladen und bilden die Kategorie Lieferscheine (dort weiterhin nur Bilder/PDF). Gespeichert wird
-  die Kategorie bei Lieferscheinen in `delivery_notes`, bei allen anderen Dateien in `project_files.kind` (API-Feld
-  `category` inkl. `category_label`).
+  **Lieferscheine**, Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation (für alle Rollen); ein
+  Kategorienwechsel behält passende Dateien bei, nicht mehr passende werden mit Hinweis entfernt.
+  - **Lieferscheine:** erlaubt sind Bilder (JPG, PNG, WebP) und PDF (wie bisher); mehrere Dateien werden als einzelne
+    Lieferscheine angelegt, die optionale Bestellzuordnung (nur Admin/Bauleiter) gilt für alle.
+  - **Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr, Dokumentation:** erlaubt sind **PDF, Bilder (JPG, PNG,
+    WebP), Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX) und DWG**, max. 15 MB pro Datei
+    (Signaturprüfung im Backend). Die Kategorie bestimmt hier nur die Ablage, nicht die Dateitypen.
+
+  Gespeichert wird die Kategorie bei Lieferscheinen in `delivery_notes`, bei allen anderen Dateien in
+  `project_files.kind` (API-Feld `category` inkl. `category_label`).
 - **Mehrere Dateien:** In den Upload-Dialogen können mehrere Dateien gleichzeitig ausgewählt werden (Datei-Auswahl mit
   Mehrfachauswahl, max. 20 Dateien pro Vorgang, max. 15 MB pro Datei); jede Datei wird einzeln hochgeladen. Bei mehreren
   Dateien entfällt das Feld „Bezeichnung“ – jede Datei erscheint unter ihrem Dateinamen; Notiz und „Für Mitarbeiter
   sichtbar“ gelten für alle Dateien. Schlägt eine Datei fehl, bleiben die noch nicht hochgeladenen Dateien im Dialog.
 - **Drag & Drop:** In der geöffneten Bauakte können Dateien direkt aus dem Datei-Explorer auf den Bereich gezogen und
   abgelegt werden (Hinweiszeile am Ende der Bauakte). Beim Ziehen erscheint eine Ablagefläche („Dateien hier ablegen“)
-  mit der Ziel-Kategorie; beim Ablegen öffnet sich der passende Upload-Dialog mit den abgelegten Dateien als Vorschau –
-  dort lassen sich Kategorie, Notiz und Sichtbarkeit noch anpassen, erst „… speichern“ lädt hoch. Die Ziel-Kategorie
-  richtet sich nach dem aktiven Reiter: **Bilder**, **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** oder
-  **Dokumentation** werden direkt vorbelegt; im Reiter **Lieferscheine** öffnet sich der Lieferschein-Dialog (mehrere
-  Dateien werden als einzelne Lieferscheine angelegt); in **Alle** wird die Kategorie vorausgewählt (nur Bilder → Bilder,
-  sonst Dokumentation) und ist im Dialog änderbar. Nicht unterstützte Dateien (erlaubt: PDF, JPG, PNG, WebP, Word,
-  Excel, PowerPoint, DWG) werden mit Hinweis nicht übernommen. Drag & Drop steht allen Rollen in allen Kategorien zur
-  Verfügung.
+  mit der Ziel-Kategorie; beim Ablegen öffnet sich der Dialog **„Datei hinzufügen“** mit den abgelegten Dateien als
+  Vorschau – dort lassen sich Kategorie, Notiz und Sichtbarkeit noch anpassen, erst „… speichern“ lädt hoch. Die
+  Ziel-Kategorie richtet sich nach dem aktiven Reiter: **Lieferscheine** (als Lieferschein), **Bilder**,
+  **Aufmaße**, **Pläne und Dateien**, **Schriftverkehr** oder **Dokumentation** werden direkt vorbelegt; in **Alle**
+  wird die Kategorie vorausgewählt (nur Bilder → Bilder, sonst Dokumentation) und ist im Dialog änderbar. Nicht
+  unterstützte Dateien (Lieferscheine: JPG/PNG/WebP/PDF; sonst PDF, JPG, PNG, WebP, Word, Excel, PowerPoint, DWG)
+  werden mit Hinweis nicht übernommen. Drag & Drop steht allen Rollen in allen Kategorien zur Verfügung.
 - **Schriftverkehr und Dokumentation:** Diese beiden Kategorien sind neu und verhalten sich wie **Pläne und Dateien**:
   in allen Kategorien sind dieselben Dateitypen erlaubt (PDF, Bilder (JPG, PNG, WebP), Word, Excel, PowerPoint und DWG
   bis 15 MB, Signaturprüfung); hochladen dürfen alle Rollen. Je Dokument ist für Admin/Bauleiter über **„Für Mitarbeiter sichtbar“** einstellbar, ob Mitarbeiter
@@ -254,11 +256,13 @@ Die Oberfläche ist durchgängig deutsch.
 **Lieferscheine**
 
 - Innerhalb der Bauakte bildet **„Lieferscheine“** eine eigene Kategorie mit einer Kachel-Übersicht aller hochgeladenen
-  Lieferschein-Bilder. Über **„Lieferschein hinzufügen“** (im Kopf der Bauakte oder in der Kategorie) kann man ein Bild **auswählen** (Datei-Upload) oder
-  **Bilder oder PDF-Dateien hochladen** oder **„Foto aufnehmen“** – auf dem Smartphone öffnet das direkt die Kamera
-  (`capture="environment"`). Bezeichnung/Lieferant und Notiz sind optional. Mehrere Dateien können gleichzeitig
-  ausgewählt oder im Reiter „Lieferscheine“ per Drag & Drop abgelegt werden; jede Datei wird als eigener Lieferschein
-  angelegt (die optionale Bestellzuordnung gilt dann für alle).
+  Lieferscheine. Über **„+ Datei hinzufügen“** (im Kopf der Bauakte oder in der Kategorie, Kategorie **„Lieferscheine“**)
+  kann man eine Datei **auswählen** (Datei-Upload; Bilder oder PDF) oder **„Foto aufnehmen“** – auf dem Smartphone
+  öffnet das direkt die Kamera (`capture="environment"`). Bezeichnung/Lieferant und Notiz sind optional. Mehrere
+  Dateien können gleichzeitig ausgewählt oder im Reiter „Lieferscheine“ per Drag & Drop abgelegt werden; jede Datei
+  wird als eigener Lieferschein angelegt (die optionale Bestellzuordnung gilt dann für alle). Lieferscheine aus dem
+  Lager entstehen in der Materialliste („Aus Lager erstellen“ bzw. Lieferschein-Option beim Material, siehe
+  „Lagermaterial & eigene Lieferscheine“) und erscheinen ebenfalls in dieser Kategorie.
 - Erlaubt sind **Bilder (JPG, PNG, WebP) sowie PDF-Dateien bis 15 MB** (das Backend prüft die Dateisignatur); die
   Datei wird als `BYTEA` in der Tabelle `delivery_notes` gespeichert (kein Upload-Volume nötig), die Auslieferung
   erfolgt über `GET /api/delivery-notes/:id/file` (nur angemeldet; `:id/image` bleibt für Bilder erhalten).
@@ -358,12 +362,25 @@ Die Oberfläche ist durchgängig deutsch.
   erscheint zusätzlich in der Lieferscheinliste der Projektseite; in der Materialliste (Seite „Material“ und
   Projektseite) steht dann „Lieferschein: Ansehen“. Ein neues Bild beim Bearbeiten ersetzt die Zuordnung (das alte
   Dokument bleibt in der Projekt-Lieferscheinliste), beim Löschen des Materials bleibt der Lieferschein erhalten.
-- **Material in den Projektdetails verbuchen:** In der **Materialliste** der Projektseite können **alle Rollen** über
-  **„+ Material hinzufügen“** Material für das Projekt erfassen (öffnet das Materialformular mit dem Projekt
-  vorbelegt; Mitarbeiter ohne Preisfeld, `POST /api/materials` ignoriert den Preis für Mitarbeiter). Dasselbe Material
-  kann mehrfach verbucht werden (z. B. an verschiedenen Tagen) – jede Buchung ist eine eigene Materialposition mit
-  eigenem „Verbucht am“. Bearbeiten, Löschen und Preise bleiben Admin/Bauleiter vorbehalten (`PUT`/`DELETE` für
-  Mitarbeiter `403`); auf der Seite „Material“ bleibt die Pflege für Mitarbeiter schreibgeschützt.
+- **Lieferschein beim Material anlegen („Vom Lager“ / „Zum Lager“):** Für neue Materialien mit Art **„Vom Lager“** oder
+  **„Zum Lager“** zeigt das Materialformular (Feld **„Lieferschein“**) die Option **„Lieferschein erstellen (PDF)“**
+  mit Erklärung. Beim Speichern wird zusätzlich ein Lieferschein (PDF) mit dieser Materialposition (Menge/Einheit)
+  angelegt und mit dem Material verknüpft; er erscheint in der Bauakte unter „Lieferscheine“ und in der Materialzeile
+  unter „Lieferschein“ als **PDF**-Link.
+  - **Vom Lager:** Die Menge wird vom passenden Lagerartikel (gleiche Bezeichnung + Einheit) abgebucht; fehlt der
+    Artikel oder ist der Bestand zu gering, wird das Material nicht angelegt (`400`/`409` mit Meldung).
+  - **Zum Lager:** Die Menge wird wie gewohnt dem Lager gutgeschrieben; der Lieferschein ändert den Bestand nicht.
+  Die Option gibt es nur beim Anlegen; beim Bearbeiten von Materialien wird kein neuer Lieferschein erzeugt.
+- **Material in den Projektdetails verbuchen / bearbeiten / löschen:** In der **Materialliste** der Projektseite können
+  **alle Rollen** über **„+ Material hinzufügen“** Material für das Projekt erfassen (öffnet das Materialformular mit
+  dem Projekt vorbelegt; Mitarbeiter ohne Preisfeld, `POST /api/materials` ignoriert den Preis für Mitarbeiter).
+  Dasselbe Material kann mehrfach verbucht werden (z. B. an verschiedenen Tagen) – jede Buchung ist eine eigene
+  Materialposition mit eigenem „Verbucht am“. Über die **Aktionen der Zeile** (Stift = bearbeiten, Mülleimer = löschen)
+  können **alle Rollen** Material bearbeiten oder löschen (Löschen mit Bestätigung; bei „Zum Lager“ wird die
+  gutgeschriebene Menge wieder abgezogen, ein verknüpfter Lieferschein bleibt in der Bauakte). Preise sehen und ändern
+  weiterhin nur Admin/Bauleiter (`PUT /api/materials/:id/price` bleibt Admin/Bauleiter); bei Mitarbeitern bleibt ein
+  vorhandener Preis beim Bearbeiten erhalten. Auf der Seite „Material“ bleibt die Pflege für Mitarbeiter
+  schreibgeschützt.
 - **Preis in der Projekt-Materialliste:** In der Materialliste der Projektseite sehen Admin und Bauleiter die Spalte
   **„Preis / Einheit“** und können den Preis netto je Einheit direkt in der Zeile bearbeiten
   (`PUT /api/materials/:id/price` mit `{ price }`; Enter oder Klick außerhalb speichert, Esc bricht ab, leeres Feld
@@ -374,12 +391,15 @@ Die Oberfläche ist durchgängig deutsch.
   Menge erhöht; sonst wird ein neuer Lagerartikel mit diesem Bestand angelegt. Beim Bearbeiten wird die Differenz
   gebucht (Menge/Name/Einheit/Art) und beim Löschen des Materials die zugerechnete Menge wieder abgezogen (nie unter
   0). Bestehende Lagermaterial-Artikel werden dabei nicht verändert, außer sie passen (Name + Einheit). Material mit
-  Art „Vom Lager“ oder „Lieferant“ lässt den Lagerbestand unverändert. Hinweis: „Zum Lager“-Einträge, die vor dieser
-  Funktion angelegt wurden, werden nicht rückwirkend übertragen – einmal bearbeiten und speichern übernimmt sie.
-  (Bestandsabgänge aus Lagermaterial laufen weiterhin über „Lieferschein aus Lager erstellen“ auf der Projektseite.)
-- Auf der Projektseite können **alle Rollen** (auch Mitarbeiter) über **„Aus Lager erstellen“** einen eigenen Lieferschein erstellen:
+  Art „Vom Lager“ oder „Lieferant“ lässt den Lagerbestand unverändert (außer beim Anlegen mit der Lieferschein-Option
+  „Vom Lager“, siehe oben). Hinweis: „Zum Lager“-Einträge, die vor dieser Funktion angelegt wurden, werden nicht
+  rückwirkend übertragen – einmal bearbeiten und speichern übernimmt sie. (Bestandsabgänge aus Lagermaterial laufen
+  über „Aus Lager erstellen“ in der Materialliste.)
+- **„Aus Lager erstellen“ in der Materialliste:** Im Kopf der **Materialliste** der Projektseite können **alle Rollen**
+  (auch Mitarbeiter) über **„Aus Lager erstellen“** einen eigenen Lieferschein aus dem Lagermaterial erstellen:
   beliebig viele Positionen aus dem Lagermaterial mit Menge wählen (gleiche Artikel werden zusammengefasst),
-  optional Bezeichnung, Notiz und **Empfänger** (mit Kunde/Adresse des Projekts vorbelegt).
+  optional Bezeichnung, Notiz und **Empfänger** (mit Kunde/Adresse des Projekts vorbelegt). Der Lieferschein erscheint
+  in der Bauakte unter „Lieferscheine“.
 - **Bestandsführung:** Beim Erstellen wird der Bestand der gewählten Artikel abgebucht; reicht der Bestand nicht,
   bricht die Erstellung mit `409` und Meldung ab (z. B. „Nicht genügend Bestand für ‚Rollrasen‘: verfügbar 12 m²,
   angefordert 20 m².“). Wird der Lieferschein gelöscht, wird die Menge dem Lager wieder gutgeschrieben. Die
@@ -423,17 +443,18 @@ Die Oberfläche ist durchgängig deutsch.
 - **Geräteliste im Projekt (mit Zeitwert für Admin/Bauleiter):** Auf der Projektseite (Karte **„Geräteliste“** zwischen
   Materialliste und Lieferscheinen) stehen alle dem Projekt zugeordneten Geräte mit **Art**, **Verbucht am** (Datum der
   Zuordnung/Buchung), **Einsatzzeit** (Stunden auf der Baustelle, z. B. 8 h), **Preis / Zeitwert** (nur Admin/Bauleiter;
-  Kleingeräte zeigen „pauschal“), Notiz und – für Admin/Bauleiter – Aktionen (bearbeiten, entfernen). Der
-  **Preis / Zeitwert (€/h)** ist für Admin/Bauleiter direkt in der Zeile editierbar
+  Kleingeräte zeigen „pauschal“), Notiz und **Aktionen** (Stift = bearbeiten, Mülleimer = entfernen) für **alle Rollen**.
+  Der **Preis / Zeitwert (€/h)** ist für Admin/Bauleiter direkt in der Zeile editierbar
   (`PUT /api/devices/:id/hourly-rate`; Enter oder Klick außerhalb speichert, Esc bricht ab, leeres Feld entfernt den
   Zeitwert) und gilt für die Geräteliste des Betriebs; Kleingeräte haben keinen Zeitwert. Mitarbeiter sehen die Spalte
-  nicht (API liefert `hourly_rate: null`). Über **„+ Gerät hinzufügen“** (für **alle Rollen**; Bearbeiten/Entfernen
-  bleibt Admin/Bauleiter) wählt man ein Gerät aus der Firmen-Geräteliste (die Auswahl zeigt nur Name und Art, keinen
-  Zeitwert). **Dasselbe Gerät kann mehrfach verbucht werden** (z. B. an verschiedenen Tagen) – jede Buchung ist eine
-  eigene Zeile mit **Verbucht am** (mit heute vorbelegt und änderbar), **Einsatzzeit** (Std., optional, z. B. 8) und
-  Notiz; die eindeutige Kombination aus Projekt und Gerät ist entfernt (`project_devices_project_id_device_id_key`
-  gelöscht), sodass jede Speicherung eine neue Buchung anlegt. Bearbeiten und Entfernen einzelner Buchungen erfolgen
-  für Admin/Bauleiter über die Aktionen der Zeile.
+  nicht (API liefert `hourly_rate: null`). Über **„+ Gerät hinzufügen“** (für **alle Rollen**) wählt man ein Gerät aus
+  der Firmen-Geräteliste (die Auswahl zeigt nur Name und Art, keinen Zeitwert). **Dasselbe Gerät kann mehrfach verbucht
+  werden** (z. B. an verschiedenen Tagen) – jede Buchung ist eine eigene Zeile mit **Verbucht am** (mit heute vorbelegt
+  und änderbar), **Einsatzzeit** (Std., optional, z. B. 8) und Notiz; die eindeutige Kombination aus Projekt und Gerät
+  ist entfernt (`project_devices_project_id_device_id_key` gelöscht), sodass jede Speicherung eine neue Buchung anlegt.
+  Bearbeiten und Entfernen einzelner Buchungen erfolgen über die Aktionen der Zeile und sind für **alle Rollen**
+  möglich (ohne Zeitwert für Mitarbeiter); beim Entfernen bleiben weitere Buchungen desselben Geräts, Einsätze in der
+  Einsatzplanung und das Gerät in der Firmen-Geräteliste bestehen.
 - **Automatische Zuordnung über die Einsatzplanung:** Werden Geräte bei einem Einsatz oder einer Kolonne zugeordnet,
   erscheinen sie automatisch in der Geräteliste des jeweiligen Projekts – mit **Verbucht am = Datum des Einsatzes**
   (bei Kolonnen das Kolonnen-Datum) und leerer Einsatzzeit, die sich anschließend in der Projekt-Geräteliste pflegen
@@ -1036,9 +1057,9 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /absences/:id/decision` | Urlaubsantrag entscheiden `{ decision: 'genehmigt' \| 'abgelehnt', decision_note? }` (Ablehnung nur mit Begründung; nur Anträge mit Status `beantragt`, sonst `409`) → `{ absence }` | Admin, Bauleiter |
 | `DELETE /absences/:id` | Abwesenheit löschen (Admin/Bauleiter alle; Mitarbeiter nur eigene offene Anträge, sonst `403`/`409`) | angemeldet (siehe Beschreibung) |
 | `POST /absences/holidays`, `DELETE /absences/holidays/:id` | Feiertage anlegen/löschen `{ date, name }` | Admin, Bauleiter |
-| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (alle Projekte oder gefiltert) | angemeldet |
-| `POST /materials` | Material für ein Projekt verbuchen (auch dasselbe Material mehrfach, z. B. an verschiedenen Tagen) `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, wird bei Mitarbeitern ignoriert/`null`; `zum_lager` bucht auf das Lagermaterial: +Menge) → `201 { material }` | angemeldet (alle Rollen; ohne Preise für Mitarbeiter) |
-| `PUT/DELETE /materials/:id` | Material ändern/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`rapport` bleibt beim Ändern unangetastet; `zum_lager`: Differenz bzw. −Menge, nie unter 0) | Admin, Bauleiter |
+| `GET /materials?project_id` | Materialliste inkl. Art (`origin`), `rapport` (Rapportleistung), `created_at` (Verbucht am) und verknüpftem Lieferschein (`delivery_note_id`, `delivery_note_filename`, `delivery_note_created_at`, `delivery_note_kind`: `stock` = Lieferschein-PDF aus Lager, `image` = Bild-Lieferschein; alle Projekte oder gefiltert) | angemeldet |
+| `POST /materials` | Material für ein Projekt verbuchen (auch dasselbe Material mehrfach, z. B. an verschiedenen Tagen) `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 }, create_delivery_note? }` (`origin`: `vom_lager` \| `zum_lager` \| `lieferant`; `price` = optionaler Preis netto je Einheit, wird bei Mitarbeitern ignoriert/`null`; `zum_lager` bucht auf das Lagermaterial: +Menge). `create_delivery_note: true` bei `vom_lager`/`zum_lager` legt zusätzlich einen Lieferschein (PDF) mit dieser Materialposition an: bei `vom_lager` wird die Menge vom passenden Lagerartikel (Name + Einheit) abgebucht (fehlt er → `400`, zu wenig Bestand → `409`, Transaktion wird zurückgerollt), bei `zum_lager` ändert der Lieferschein den Bestand nicht → `201 { material }` (mit `delivery_note_kind: 'stock'`) | angemeldet (alle Rollen; ohne Preise für Mitarbeiter) |
+| `PUT/DELETE /materials/:id` | Material in der Projekt-Materialliste bearbeiten/löschen `{ project_id, name, quantity, unit, origin, price?, note, delivery_note?: { filename, data_base64 } }` (`rapport` bleibt beim Ändern unangetastet; `zum_lager`: Differenz bzw. −Menge, nie unter 0; beim Löschen bleibt ein verknüpfter Lieferschein erhalten). Mitarbeiter: ohne Preisänderung (vorhandener Preis bleibt erhalten, gesendeter Preis wird ignoriert) | angemeldet (alle Rollen; Preise nur Admin/Bauleiter) |
 | `PUT /materials/:id/rapport` | Rapport-Kennzeichnung setzen/aufheben `{ rapport: true \| false }` → `{ material }` (übrige Felder unverändert) | angemeldet |
 | `PUT /materials/:id/price` | Preis netto je Einheit direkt in der Zeile ändern `{ price }` (Zahl ≥ 0, bis 4 Nachkommastellen; `null`/leer entfernt den Preis) → `{ material }`; Menge, Art, Notiz und Lagerbestand bleiben unverändert | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /lv?project_id=…` | Leistungsverzeichnis eines Projekts: `{ header, titles }` – `header` = Projekt-/Vergabekopf (`project_name`, `client`, `bidder`, `tender_number`, `phase`, `currency`, `tax_rate`), `titles` = Baum aus Gliederungsebenen (`parent_id`, `kind` = `los`\|`titel`\|`untertitel`, `title_no`, `name`, `items`, `children`); Positionen mit `position_no`, `short_text`, `description` (Langtext), `quantity`, `unit`, `unit_price`, `total_price`, `position_type` (`normal`\|`bedarf`\|`wahl`\|`zulage`). Für Mitarbeiter sind `unit_price`/`total_price` immer `null`. | angemeldet |
@@ -1117,7 +1138,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `PUT /devices/:id/hourly-rate` | Preis/Zeitwert (€/h) direkt in der Zeile ändern `{ hourly_rate }` (Zahl 0–100000, 2 Nachkommastellen; `null`/leer entfernt den Zeitwert; bei `kleingeraet` `400`) → `{ device }`; gilt für die Geräteliste des Betriebs | Admin, Bauleiter (Mitarbeiter `403`) |
 | `GET /project-devices?project_id` | Geräteliste eines Projekts (bzw. alle Zuordnungen) inkl. Gerätedaten, `booked_on` (Verbucht am), `hours` (Einsatzzeit) und `rapport` (Rapportleistung); für Mitarbeiter `hourly_rate: null` | angemeldet |
 | `POST /project-devices` | Gerät für ein Projekt verbuchen (auch dasselbe Gerät mehrfach, z. B. an verschiedenen Tagen) `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; `rapport` startet `false`) → `201 { item }` | angemeldet (alle Rollen) |
-| `PUT /project-devices/:id` | Buchung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | Admin, Bauleiter |
+| `PUT /project-devices/:id` | Buchung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | angemeldet (alle Rollen; ohne Zeitwert für Mitarbeiter) |
 | `PUT /project-devices/:id/rapport` | Rapport-Kennzeichnung der Zuordnung setzen/aufheben `{ rapport: true \| false }` → `{ item }` (übrige Felder unverändert; `hourly_rate` für Mitarbeiter `null`) | angemeldet |
 | `GET /dashboard` | Rollenspezifische Dashboard-Daten: Wochenchart; **Admin**: Kennzahlen inkl. Team/Freigaben/geplanter Einsätze heute, `pipeline` (Statusanzahlen der Kalkulationen), `pending_entries`, `projects`, `recent`, `today_planning`; **Bauleiter**: dieselben operativen Daten inkl. `pending_entries` + `my_planning` (ohne `pipeline`); **Mitarbeiter**: nur eigene Kennzahlen, `my_planning`, `today_planning`, `upcoming_planning`, `recent` (ohne `projects`/`pending_entries`/`pipeline`) | angemeldet |
 | `GET /health` | Health-Check | öffentlich |

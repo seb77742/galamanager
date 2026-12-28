@@ -24,6 +24,9 @@ Die Oberfläche ist durchgängig deutsch.
 | **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; **Gerätezuordnung** zu einzelnen Einsätzen und **Kolonnen** aus mehreren Mitarbeitern und Geräten; Geräte und Kolonnen-Namen erscheinen auf den Karten; für Mitarbeiter schreibgeschützt |
 
+| **Buchhaltung** (Navigation, nur Admin/Bauleiter) | Drei Reiter: **Posteingang** (digitaler Belegeingang mit automatischer Erkennung: PDF-Text, E-Rechnung XML (XRechnung/ZUGFeRD) und optional KI/OCR für Bilder; Workflow Neu / Geprüft / Freigegeben / Abgelehnt; Zuordnung zu Projekt und Adresse; Originaldatei; Übertragung an Lexware Office), **Rechnungen** (Entwurf, Positionen manuell oder aus dem Projekt-LV, Kunden-Adresse, Finalisierung, Status Offen / Bezahlt / Storniert, PDF, **E-Rechnung als XRechnung-XML**, Übertragung an Lexware Office, Lexware-Dateiabruf) und **Lexware Office** (API-Schlüssel, Verbindungstest, Rechnungssteller-Stammdaten für PDF/XRechnung, Kontaktesynchronisation Kunden/Lieferanten). Mitarbeiter haben keinen Zugriff (kein Menüpunkt, API `403`) |
+| **Mobil & PWA** (`/mobil`) | Installierbare **Progressive Web App** (Manifest, Service Worker, Icons, Theme-Farbe, mobile Schnellnavigation): Schnellzugriff auf **Zeiterfassung** (Start/Stopp, Von/Bis, Pause, Tätigkeit, eigene Tageseinträge), **Bautagebuch** (Behinderungen, Anordnungen, Bemerkungen je Tag) und **Baustellenfotos** (Kamera/Galerie, optionale Verkleinerung großer Fotos, GPS/EXIF, direkt in die Bauakte Kategorie „Bilder“). Start-URL der installierten App ist `/mobil` |
+
 ### Rollen & Rechte
 
 | Aktion | Admin | Bauleiter | Mitarbeiter |
@@ -81,6 +84,9 @@ Die Oberfläche ist durchgängig deutsch.
 | Urlaubsanträge genehmigen / ablehnen | ✔ | ✔ | – (API `403`) |
 | Feiertage und Abwesenheiten (Urlaub/Krankheit) direkt erfassen/löschen | ✔ | ✔ | – |
 | Abwesenheiten in der Einsatzplanung sehen / Konfliktmarkierungen | ✔ | ✔ | ✔ (nur eigene Einsätze/Abwesenheiten) |
+| Buchhaltung: Posteingang, Rechnungen & Lexware-Übertragung | ✔ | ✔ | – (kein Menüpunkt, API `403`) |
+| Lexware-Einstellungen, Verbindungstest & Kontaktesynchronisation | ✔ | – (Ansicht/Status lesbar, API `403` für Änderungen) | – |
+| Mobil & PWA: eigene Zeiterfassung, Bautagebuch-Eintragungen, Baustellenfotos in der Bauakte | ✔ | ✔ | ✔ |
 | Mitarbeiter verwalten | ✔ | – | – |
 
 **Dashboard je Rolle**
@@ -431,6 +437,93 @@ Die Oberfläche ist durchgängig deutsch.
   Hochgeladene Lieferscheine (PDF/Bild/Word/Excel/PowerPoint/DWG) haben kein erzeugtes Lager-PDF im Sinne dieser
   Funktion.
 - Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (auch selbst aus dem Lager erstellte Lieferscheine; die Menge wird dabei dem Lager wieder gutgeschrieben).
+
+**Buchhaltung: Digitaler Posteingang, Rechnungen & Lexware Office**
+
+- **Bereich „Buchhaltung“** (Navigation, nur Admin/Bauleiter): Drei Reiter – **Posteingang**, **Rechnungen**,
+  **Lexware Office**. Mitarbeiter sehen den Bereich nicht (kein Menüpunkt, Weiterleitung, API `403`). Die
+  Oberfläche ist unter `/buchhaltung` erreichbar (`?tab=posteingang|rechnungen|lexware`).
+- **Digitaler Posteingang:**
+  - **Belege hochladen:** PDF, JPG/PNG/WebP oder XML (E-Rechnung), max. 15 MB. Gespeichert werden Originaldatei
+    (`BYTEA`, Tabelle `inbox_documents`), Dateiname, Typ, Größe, Ersteller:in und Zeitpunkt.
+  - **Automatische Erkennung:** **E-Rechnungen** (XRechnung/ZUGFeRD, UBL und CII) werden aus dem XML gelesen
+    (Lieferant, Rechnungsnummer, Rechnungs-/Fällig-/Leistungsdatum, Netto/Steuer/Brutto, Steuersatz, Währung,
+    Gutschrift/Rechnung). **PDFs** werden über `pdf-parse` textlich ausgelesen und regelbasiert ausgewertet
+    (Rechnungsnummer, Daten, Beträge, Steuersatz, Lieferant, Projekt). **Bilder** werden bei konfiguriertem
+    KI-/OCR-Dienst (`AI_OCR_API_KEY`, OpenAI-kompatible Chat-Completions-API mit Vision, optional
+    `AI_OCR_BASE_URL`/`AI_OCR_MODEL` bzw. `OPENAI_API_KEY` als Fallback) ausgelesen; ohne Schlüssel bleiben sie
+    manuell editierbar (Hinweis in der Oberfläche). Bei unklaren PDFs unterstützt der KI-Dienst optional.
+  - **Zuordnung & Prüfung:** Lieferant wird – falls im Adressverzeichnis vorhanden – automatisch mit einer Adresse
+    verknüpft, Projekt über Projektnummer oder Kundenname vorgeschlagen. Alle Felder (Status **Neu / Geprüft /
+    Freigegeben / Abgelehnt**, Belegart, Lieferant, Adresse, Projekt, Nummer, Daten, Netto/Steuer/Brutto,
+    Steuersatz, Währung, Notiz, Bezeichnung) sind bearbeitbar; „Erneut erkennen“ startet die Analyse neu; das
+    Original lässt sich öffnen; Belege können gelöscht werden.
+  - **An Lexware Office senden:** Der Beleg wird über die Lexware-Dateiablage (`POST /v1/files`, `type=voucher`)
+    als Buchhaltungsbeleg in Lexware Office hochgeladen („Zu prüfen“) und erscheint dort mit OCR-Status. Erlaubt
+    sind dafür PDF, JPG, PNG oder XML bis 5 MB (größere Belege lehnt die API mit Meldung ab). Datei-ID und
+    Voucher-ID werden am Beleg gespeichert; eine doppelte Übertragung wird verhindert (`409`). Voraussetzung ist
+    eine konfigurierte Lexware-Verbindung.
+- **Rechnungen:**
+  - **Anlegen & Bearbeiten:** Neue Rechnung als **Entwurf** mit automatischer Nummer **`RE-<Jahr>-<NNN>`**
+    (`invoice_counters`). Projekt und Kunden-Adresse sind optional wählbar (Adresse übernimmt Anschrift/Kontakt);
+    Empfänger kann auch manuell erfasst werden. Positionen (Pos., Beschreibung, Menge, Einheit, EP netto) werden
+    manuell oder über **„LV-Positionen übernehmen“** aus dem Leistungsverzeichnis des Projekts befüllt
+    (`GET /api/invoices/lv-vorschlag?project_id=…` bzw. `use_lv: true`). Netto, USt. (Steuersatz) und Brutto
+    werden automatisch berechnet. Rechnungsdatum, Leistungsdatum, Zahlungsziel (Tage) und Fälligkeit,
+    Einleitungstext, Hinweis, Format **XRechnung (XML)** oder **Standard (PDF)**, Leitweg-ID/Referenz und
+    Lieferantennummer sind pflegbar. Entwürfe sind vollständig editier- und löschbar.
+  - **Finalisieren:** „Speichern & finalisieren“ (oder `POST /api/invoices/:id/finalize`) prüft Empfängerdaten
+    und Positionen, sperrt die Rechnung gegen Änderungen (`409`) und setzt den Status auf **Offen**. Danach sind
+    die Status **Bezahlt**, **Storniert** und zurück auf **Offen** möglich; finalisierte Rechnungen können nicht
+    gelöscht werden.
+  - **PDF & E-Rechnung:** Rechnungs-PDF über `GET /api/invoices/:id/pdf` (inline; `?download=1` als Download) mit
+    Rechnungssteller- und Empfängerdaten, Positionen, Summen, Bank-/Steuerangaben. **XRechnung-XML** (UBL 2.1,
+    EN 16931, Customization-ID `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kost:3.0.1`) über
+    `GET /api/invoices/:id/einvoice` – nur für finalisierte, nicht stornierte Rechnungen im Format `xrechnung`;
+    BuyerReference ist die Leitweg-ID oder ersatzweise die Rechnungsnummer. Für die XRechnung müssen beim
+    Rechnungssteller Name, Anschrift und USt-IdNr. oder Steuernummer sowie beim Empfänger Name, Straße, PLZ und Ort
+    hinterlegt sein (sonst `400` mit Hinweis).
+  - **Lexware-Übertragung:** Finalisierte Rechnungen werden mit `POST /api/invoices/:id/lexware` als fertige
+    Rechnung an Lexware Office gesendet (`POST /v1/invoices?finalize=true`, Kontakt wird bei Bedarf angelegt bzw.
+    aus der verknüpften Adresse übernommen). Optional wird `xRechnung` mit BuyerReference übergeben. Die
+    Lexware-Rechnungs-ID und der Übertragungsstatus werden gespeichert; von Lexware erzeugte PDF-/XML-Dateien
+    lassen sich über `GET /api/invoices/:id/lexware-file?format=pdf|xml` abrufen. Doppelte Übertragung → `409`.
+- **Lexware Office Schnittstelle:**
+  - **Verbindung:** Public API (`https://api.lexware.io`, konfigurierbare Basis-URL für Tests/Proxys), API-Schlüssel
+    als Bearer-Token. Der Schlüssel kann unter **Buchhaltung → Lexware Office** hinterlegt werden (Speicherung in
+    `accounting_settings`; wird nie im Klartext an die Oberfläche zurückgegeben, nur letzte 4 Zeichen) oder über
+    `LEXWARE_API_KEY` (optional `LEXWARE_BASE_URL`) gesetzt werden. „Verbindung testen“ ruft `GET /v1/profile` auf
+    und speichert Ergebnis/Zeitpunkt. Einstellungen, Test und Kontaktesynchronisation sind Administratoren
+    vorbehalten.
+  - **Rechnungssteller:** Firma/Name, Straße, PLZ, Ort, Land, E-Mail, Telefon, Webseite, USt-IdNr., Steuernummer,
+    Bank, IBAN und BIC werden in `accounting_settings` gepflegt und für Rechnungs-PDF sowie XRechnung verwendet.
+  - **Kontakte synchronisieren:** Kunden- und Lieferanten-Adressen werden als Lexware-Kontakte angelegt
+    (`POST /v1/contacts`) bzw. bei vorhandener Verknüpfung aktualisiert (`GET` + `PUT /v1/contacts/{id}`);
+    Rollen: Kunde → `customer`, Lieferant → `vendor`. Gespeichert werden `addresses.lexware_contact_id`,
+    `lexware_version`, `lexware_synced_at`. Fehler einzelner Adressen werden gesammelt zurückgemeldet und
+    blockieren die übrigen nicht.
+  - **Hinweis:** E-Rechnungen (XRechnung/ZUGFeRD) für den Versand über Lexware setzen in Lexware einen
+    entsprechend eingerichteten Kontakt (Leitweg-ID/Lieferantennummer) voraus; für die lokale XRechnung-XML gilt
+    die oben beschriebene Prüfung der Stammdaten.
+- **Mobile PWA (Zeiterfassung, Bautagebuch & Fotos):**
+  - **Installierbar:** `public/manifest.webmanifest` (Name, Icons 192/512, Theme-Farbe, `display: standalone`,
+    Start `/mobil`, Shortcuts für Zeit/Bautagebuch/Fotos), Service Worker `public/sw.js` (App-Shell-Cache,
+    Offline-Fallback für Navigationen, API-Aufrufe werden nie gecacht), Meta-Tags in `index.html`, Icons
+    `/icons/icon-192.png` und `/icons/icon-512.png`. Registrierung des Service Workers im Produktionsbuild;
+    auf kleinen Displays erscheint eine feste Schnellnavigation (Dashboard, Projekte, Mobil, Zeiten).
+  - **Bereich `/mobil`** (alle Rollen, Menüpunkt „Mobil“): drei Reiter **Zeiterfassung**, **Bautagebuch**, **Fotos**.
+    - **Zeiterfassung:** Projekt, Datum, Von/Bis (Start/Stopp-Buttons setzen die aktuelle Uhrzeit), Pause,
+      Tätigkeit, Notiz; Speichern über die bestehende Zeiterfassung (`POST /api/time-entries`, Überschneidungs- und
+      Rollenprüfung bleibt erhalten); Liste der eigenen Tageseinträge inkl. Löschen (Mitarbeiter nur eigene, nicht
+      genehmigte).
+    - **Bautagebuch:** Projekt und Datum wählen, bestehende Eintragungen laden (`GET /api/bautagebuch/notes`) und
+      Behinderungen/Bedenken, Anordnungen durch den Auftraggeber sowie Bemerkungen speichern
+      (`PUT /api/bautagebuch/notes`; genehmigte Tage bleiben gesperrt).
+    - **Fotos:** Foto aufnehmen (`capture="environment"`) oder aus der Galerie wählen; große Bilder (> 6 MB oder
+      > 2600 px) werden im Browser auf max. 2000 px verkleinert, kleinere Originale inkl. EXIF-GPS unverändert
+      gesendet. Optional Gerätestandort per Standortabfrage (`latitude`/`longitude`). Upload in die Bauakte
+      (Kategorie **Bilder**, `POST /api/project-files`) für alle Rollen, danach Anzeige der letzten Projektfotos.
+      Offline-Hinweis bei fehlender Verbindung; gespeichert wird erst online.
 
 **Adressen**
 
@@ -930,6 +1023,8 @@ bestehenden PostgreSQL-Datenbank (Tabellen werden bei Bedarf angelegt, vorhanden
 | `COOKIE_SECURE` | nein | Standard `false` (Login über HTTP erlaubt). Bei HTTPS-Reverse-Proxy auf `true` setzen |
 | `APP_PORT` | nein | Host-Port, Standard `8080` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | nein | SMTP-Zugangsdaten für den E-Mail-Versand von Preisanfragen (Anhänge: Preisanfrage-PDF und GAEB-Datei `.x83`). Ohne `SMTP_HOST` ist der Serverversand deaktiviert; die Oberfläche lädt dann je Lieferant einen `.eml`-Entwurf mit PDF- und GAEB-Anhang zum Öffnen im E-Mail-Programm herunter |
+| `LEXWARE_API_KEY` / `LEXWARE_BASE_URL` | nein | Fallback für die Lexware-Office-Verbindung. Der API-Schlüssel kann komfortabler in der Oberfläche unter **Buchhaltung → Lexware Office** hinterlegt werden (`accounting_settings`); Basis-URL Standard `https://api.lexware.io` |
+| `AI_OCR_API_KEY` / `AI_OCR_BASE_URL` / `AI_OCR_MODEL` | nein | Optionaler KI-/OCR-Dienst (OpenAI-kompatible Chat-Completions-API, Vision für Bilder) für den Digitalen Posteingang. Ohne Schlüssel werden E-Rechnungen (XML) und PDFs regelbasiert ausgelesen; Bilder bleiben manuell. Fallback: `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` |
 
 ### Variante A – Portainer-Stack aus Git (empfohlen)
 
@@ -1073,6 +1168,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /bautagebuch?project_id=…` | Bautagebuch eines Projekts: `{ days: [{ date, recorded_hours, allocated_hours, rapport_hours, rapport_materials (Anzahl Rapport-Material mit „Verbucht am“ = Tag), rapport_devices (Anzahl Rapport-Geräte mit `booked_on` = Tag), has_rapport (Rapportstunden, Rapport-Material oder Rapport-Geräte an diesem Tag vorhanden – steuert den „Rapport-PDF“-Button), behinderungen, anordnungen, bemerkungen (Eintragungen je Tag; null wenn leer), notes_updated_by_name, notes_updated_at, review_status („offen“ \| „genehmigt“ \| „abgelehnt“), review_note, reviewed_by_name, reviewed_at, open_hours, over_hours, complete, entries: [{ id, user_id, user_name, user_color, start_time, end_time, break_minutes, hours, activity, note, status … }], allocations: [{ id, kind, lv_item_id, position_no, position_title, description, hours, is_rapport, created_by_name, … }] }] }` – Tage mit erfassten Zeiten (alle Mitarbeiter, abgelehnte Einträge zählen nicht) bzw. Zuordnungen, neueste zuerst | angemeldet |
 | `POST /bautagebuch` | Zeit zuordnen `{ project_id, date, kind: 'lv' \| 'nicht_vertraglich', lv_item_id?, description?, hours, is_rapport? }` (`lv_item_id` muss zum Projekt gehören; bei `nicht_vertraglich` ist `description` Pflicht; Summe der Zuordnungen ≤ erfasste Stunden des Tages, sonst `409`) | angemeldet |
 | `PUT/DELETE /bautagebuch/:id` | Zuordnung bearbeiten (gleiche Felder/Regeln; eigene Stunden stehen wieder zur Verfügung) / löschen (Stunden werden wieder offen) | angemeldet |
+| `GET /bautagebuch/notes?project_id&date` | Eintragungen eines Tages abrufen (für die mobile PWA; liefert auch leere Felder, wenn noch nichts gespeichert ist) | angemeldet |
 | `PUT /bautagebuch/notes` | Eintragungen eines Tages speichern `{ project_id, date, behinderungen?, anordnungen?, bemerkungen? }` (je max. 5.000 Zeichen, leer = `null`) → `{ notes: { project_id, date, behinderungen, anordnungen, bemerkungen, updated_at, updated_by_name } }`; genehmigter Tag → `409` | angemeldet |
 | `POST /bautagebuch/review` | Bautagebuch-Tag prüfen: `{ project_id, date, decision: 'genehmigt' \| 'abgelehnt' \| 'offen', review_note? }` („offen“ = Genehmigung/Ablehnung zurücksetzen; Vermerk max. 2.000 Zeichen) → `{ review: { project_id, date, status, review_note, reviewed_by_name, reviewed_at } }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /bautagebuch[/:id]` | Zuordnungen anlegen/ändern/löschen – bei genehmigtem Tag `409` (gesperrt); Änderungen an abgelehntem Tag setzen ihn auf „offen“ zurück | angemeldet |
@@ -1169,6 +1265,28 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /project-devices` | Gerät für ein Projekt verbuchen (auch dasselbe Gerät mehrfach, z. B. an verschiedenen Tagen) `{ project_id, device_id, note, booked_on?, hours? }` (`booked_on` Standard heute, `hours` z. B. 8; `rapport` startet `false`) → `201 { item }` | angemeldet (alle Rollen) |
 | `PUT /project-devices/:id` | Buchung ändern `{ note, booked_on, hours }` (fehlende Felder bleiben erhalten; `hours: ''` leert die Einsatzzeit; `rapport` bleibt unangetastet) / entfernen | angemeldet (alle Rollen; ohne Zeitwert für Mitarbeiter) |
 | `PUT /project-devices/:id/rapport` | Rapport-Kennzeichnung der Zuordnung setzen/aufheben `{ rapport: true \| false }` → `{ item }` (übrige Felder unverändert; `hourly_rate` für Mitarbeiter `null`) | angemeldet |
+| `GET /inbox` | Digitale Posteingangsliste (ohne Dateiinhalt) inkl. erkannter Felder, Workflow-Status, Projekt-/Adresszuordnung, Lexware-Status und Zähler `counts` (`alle`, `neu`, `geprueft`, `freigegeben`, `abgelehnt`) | Admin, Bauleiter |
+| `POST /inbox` | Beleg hochladen und automatisch auslesen `{ filename, mime_type?, data_base64, title?, note?, project_id?, address_id? }` – PDF, JPG/PNG/WebP oder XML (E-Rechnung), max. 15 MB → `201 { document }` | Admin, Bauleiter |
+| `POST /inbox/:id/analyze` | Automatische Erkennung (XML/PDF-Text/optional KI-OCR) erneut ausführen → `{ document }` | Admin, Bauleiter |
+| `PUT /inbox/:id` | Belegfelder/Workflow bearbeiten `{ status?: 'neu'\|'geprueft'\|'freigegeben'\|'abgelehnt', document_type?, supplier_name?, invoice_number?, invoice_date?, due_date?, service_date?, net_amount?, tax_amount?, gross_amount?, tax_rate?, currency?, project_id?, address_id?, title?, note? }` (bei Brutto + Steuersatz ohne Netto/Steuer werden diese ergänzt) → `{ document }` | Admin, Bauleiter |
+| `GET /inbox/:id/file` | Original-Belegdatei (PDF/Bilder inline, XML als Download) | Admin, Bauleiter |
+| `POST /inbox/:id/lexware` | Beleg als Buchhaltungsbeleg an Lexware Office übertragen (`POST /v1/files`, `type=voucher`; max. 5 MB; PDF/JPG/PNG/XML) → `{ document }` mit `lexware_file_id`, `lexware_voucher_id`, `lexware_status`, `lexware_synced_at`; bereits übertragen → `409` | Admin, Bauleiter |
+| `DELETE /inbox/:id` | Posteingangs-Beleg löschen (eine bereits erfolgte Lexware-Übertragung bleibt in Lexware Office bestehen) | Admin, Bauleiter |
+| `GET /invoices` | Rechnungsliste (ohne Positionen; optional `status`, `project_id`) inkl. Projekt, Empfänger, Summen, Status, Lexware-Status und Positionsanzahl | Admin, Bauleiter |
+| `GET /invoices/lv-vorschlag?project_id` | Vorschlagspositionen aus dem Leistungsverzeichnis des Projekts `{ items: [{ position_no, description, quantity, unit, unit_price }] }` | Admin, Bauleiter |
+| `GET /invoices/:id` | Rechnung inkl. Positionen `{ invoice }` | Admin, Bauleiter |
+| `POST /invoices` | Rechnungsentwurf anlegen `{ project_id?, address_id?, issue_date?, service_date?, due_date?, payment_term_days?, title?, introduction?, remark?, recipient_name?, recipient_contact?, recipient_street?, recipient_zip?, recipient_city?, recipient_country?, recipient_email?, buyer_reference?, vendor_number?, e_invoice_format?: 'xrechnung'\|'standard', tax_rate?, currency?, items?: [{ position_no?, description, quantity, unit, unit_price }], use_lv? }` – Nummer `RE-<Jahr>-<NNN>`, Summen werden berechnet, `use_lv: true` übernimmt LV-Positionen → `201 { invoice }` | Admin, Bauleiter |
+| `PUT/DELETE /invoices/:id` | Entwurf bearbeiten (gleiche Felder wie `POST`, fehlende Felder bleiben erhalten) / Entwurf löschen; finalisierte Rechnungen → `409` | Admin, Bauleiter |
+| `POST /invoices/:id/finalize` | Rechnung finalisieren (Empfängerpflichtfelder + mind. 1 Position; Status `entwurf` → `offen`, `finalized_at`) → `{ invoice }` | Admin, Bauleiter |
+| `PUT /invoices/:id/status` | Status finalisierter Rechnungen setzen `{ status: 'offen' \| 'bezahlt' \| 'storniert' }` → `{ invoice }` | Admin, Bauleiter |
+| `GET /invoices/:id/pdf` | Rechnungs-PDF (inline; `?download=1` als Download) mit Rechnungssteller, Empfänger, Positionen, Summen, Bank-/Steuerangaben | Admin, Bauleiter |
+| `GET /invoices/:id/einvoice` | E-Rechnung als XRechnung-XML (UBL 2.1, EN 16931) zum Download; nur finalisiert, nicht storniert und Format `xrechnung`; benötigt Rechnungssteller- und Empfängerdaten (sonst `400` bzw. `409`) | Admin, Bauleiter |
+| `POST /invoices/:id/lexware` | Finalisierte Rechnung an Lexware Office übertragen (`POST /v1/invoices?finalize=true`, Kontakt anlegen/verwenden, optional `xRechnung.buyerReference`) → `{ invoice }` mit `lexware_invoice_id`, `lexware_status`, `lexware_synced_at`; doppelt → `409` | Admin, Bauleiter |
+| `GET /invoices/:id/lexware-file?format=pdf\|xml` | Von Lexware Office erzeugte Rechnungsdatei abrufen (PDF oder XRechnung-XML; `Accept` wird an Lexware durchgereicht) | Admin, Bauleiter |
+| `GET /lexware/status` | Lexware-Einstellungen (API-Schlüssel nur maskiert), Rechnungssteller-Daten, Synchronisationszähler und ob KI/OCR konfiguriert ist | Admin, Bauleiter |
+| `PUT /lexware/settings` | Einstellungen speichern `{ company: { name, street, zip, city, country, email, phone, website, vat_id, tax_number, iban, bic, bank }, lexware: { api_key?, base_url? }, clear_api_key? }` → `{ settings }` | Admin |
+| `POST /lexware/test` | Verbindung testen (`GET /v1/profile`) und Ergebnis speichern → `{ ok, message, profile? }` | Admin |
+| `POST /lexware/sync-contacts` | Kunden-/Lieferanten-Adressen als Lexware-Kontakte anlegen/aktualisieren `{ ids?: number[] }` → `{ total, created, updated, failed, results }` | Admin |
 | `GET /dashboard` | Rollenspezifische Dashboard-Daten: Wochenchart; **Admin**: Kennzahlen inkl. Team/Freigaben/geplanter Einsätze heute, `pipeline` (Statusanzahlen der Kalkulationen), `pending_entries`, `projects`, `recent`, `today_planning`; **Bauleiter**: dieselben operativen Daten inkl. `pending_entries` + `my_planning` (ohne `pipeline`); **Mitarbeiter**: nur eigene Kennzahlen, `my_planning`, `today_planning`, `upcoming_planning`, `recent` (ohne `projects`/`pending_entries`/`pipeline`) | angemeldet |
 | `GET /health` | Health-Check | öffentlich |
 
@@ -1183,7 +1301,7 @@ sich dabei nicht überschneiden (Einsätze ohne Zeiten sind „ganztägig“ und
 
 - Datenbank: `galamanager` – einmalig anlegen, falls noch nicht vorhanden:
   `CREATE DATABASE galamanager;` (z. B. mit `psql`). Die Tabellen erzeugt `initDb()` beim Start automatisch.
-- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `bautagebuch_notes`, `bautagebuch_reviews`, `project_files`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache`, `kalkulationen`, `kalkulation_titles`, `kalkulation_positions`, `kalkulation_components`, `kalkulation_stammdaten`, `kalkulation_stammdaten_positionen`, `kalkulation_stammdaten_position_components`, `kalkulation_arbeitsbereiche`, `kalkulation_documents`, `kalkulation_document_counters`, `kalkulation_preisanfragen`, `kalkulation_preisanfrage_positions`, `kalkulation_preisanfrage_suppliers`, `kalkulation_preisanfrage_offers` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `materials.price`, `stock_items.price`, `addresses.phone2`, `addresses.mobile`, `addresses.fax`, `addresses.email2`, `addresses.website`, `kalkulationen.project_name`, `kalkulationen.service_name`, `kalkulationen.tender_date`, `kalkulation_positions.price_override`, `delivery_notes.material_id`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `project_files.latitude`, `project_files.longitude`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
+- Tabellen: `users`, `projects`, `time_entries`, `planning`, `holidays`, `absences`, `materials`, `lv_headers`, `lv_titles`, `lv_items`, `bautagebuch`, `bautagebuch_notes`, `bautagebuch_reviews`, `project_files`, `delivery_notes`, `delivery_note_items`, `stock_items`, `addresses`, `devices`, `project_devices`, `crews`, `crew_members`, `crew_devices`, `planning_devices`, `weather_cache`, `kalkulationen`, `kalkulation_titles`, `kalkulation_positions`, `kalkulation_components`, `kalkulation_stammdaten`, `kalkulation_stammdaten_positionen`, `kalkulation_stammdaten_position_components`, `kalkulation_arbeitsbereiche`, `kalkulation_documents`, `kalkulation_document_counters`, `kalkulation_preisanfragen`, `kalkulation_preisanfrage_positions`, `kalkulation_preisanfrage_suppliers`, `kalkulation_preisanfrage_offers`, `accounting_settings`, `inbox_documents`, `invoices`, `invoice_items`, `invoice_counters` (neue Tabellen/Spalten wie `materials.origin`, `materials.stock_item_id`, `materials.price`, `stock_items.price`, `addresses.phone2`, `addresses.mobile`, `addresses.fax`, `addresses.email2`, `addresses.website`, `addresses.lexware_contact_id`, `addresses.lexware_version`, `addresses.lexware_synced_at`, `kalkulationen.project_name`, `kalkulationen.service_name`, `kalkulationen.tender_date`, `kalkulation_positions.price_override`, `delivery_notes.material_id`, `delivery_notes.is_stock`, `planning.crew_id`, `project_devices.booked_on`, `project_devices.hours`, `project_devices.rapport`, `materials.rapport`, `project_files.latitude`, `project_files.longitude`, `lv_items.unit_price`, `lv_items.total_price`, `lv_items.short_text`, `lv_items.position_type`, `lv_titles.parent_id`, `lv_titles.kind` werden beim Start automatisch nachgerüstet; Demo-Adressen/-Geräte nur bei frischer Datenbank).
 - Komplett zurücksetzen und Demo-Daten neu erzeugen:
 
 ```sql
@@ -1197,6 +1315,7 @@ Danach das Backend neu starten – Schema und Seed werden frisch angelegt.
 
 ## Nächste Ausbauschritte (über den Kern-MVP hinaus)
 
+- Strategischer Roadmap-Punkt 3 ist umgesetzt: **Digitaler Posteingang mit KI/OCR-Unterstützung, Rechnungen inkl. E-Rechnung (XRechnung) und Lexware-Office-Schnittstelle** sowie **mobile PWA für Zeiterfassung, Bautagebuch und Fotos**.
 - Bautagebuch um Fotos, Baustellenberichte und Wetterdokumentation erweitern
 - Fuhrpark- und Wartungsplanung (Gerätefristen, Erinnerungen), Lieferscheine/Bestellungen per KI bzw. OCR auslesen und abgleichen
 - Versionierung und Änderungshistorie für die Bauakte (die Bauakte mit den Dokumentenkategorien Lieferscheine, Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr und Dokumentation ist umgesetzt)

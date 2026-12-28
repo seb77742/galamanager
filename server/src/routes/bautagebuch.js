@@ -339,6 +339,28 @@ router.post('/', async (req, res) => {
 const NOTE_FIELDS = ['behinderungen', 'anordnungen', 'bemerkungen'];
 const NOTE_MAX_LENGTH = 5000;
 
+// Bestehende Eintragungen eines Tages abrufen (z. B. für die mobile PWA-Ansicht)
+router.get('/notes', async (req, res) => {
+  const projectId = Number(req.query.project_id);
+  const date = clean(req.query.date);
+  if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (!isValidDate(date)) throw new HttpError(400, 'Bitte ein gültiges Datum angeben.');
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const { rows } = await pool.query(
+    `SELECT n.behinderungen, n.anordnungen, n.bemerkungen, n.updated_at, u.name AS updated_by_name
+       FROM bautagebuch_notes n
+       LEFT JOIN users u ON u.id = n.updated_by
+      WHERE n.project_id = $1 AND n.date = $2`,
+    [projectId, date]
+  );
+  res.json({
+    notes: rows[0]
+      ? { project_id: projectId, date, ...rows[0] }
+      : { project_id: projectId, date, behinderungen: null, anordnungen: null, bemerkungen: null, updated_at: null, updated_by_name: null },
+  });
+});
+
 router.put('/notes', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);

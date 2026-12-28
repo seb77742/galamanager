@@ -14,6 +14,8 @@ import Planning from './pages/Planning.jsx';
 import Employees from './pages/Employees.jsx';
 import Kalkulation from './pages/Kalkulation.jsx';
 import KalkulationDetail from './pages/KalkulationDetail.jsx';
+import Accounting from './pages/Accounting.jsx';
+import Mobile from './pages/Mobile.jsx';
 
 function Protected({ adminOnly = false, plannerOnly = false, children }) {
   const { user, loading } = useAuth();
@@ -58,6 +60,15 @@ export default function App() {
         <Route path="/adressen" element={<Addresses />} />
         <Route path="/geraete" element={<Devices />} />
         <Route path="/zeiterfassung" element={<TimeTracking />} />
+        <Route
+          path="/buchhaltung"
+          element={
+            <Protected plannerOnly>
+              <Accounting />
+            </Protected>
+          }
+        />
+        <Route path="/mobil" element={<Mobile />} />
         <Route path="/planung" element={<Planning />} />
         <Route
           path="/mitarbeiter"

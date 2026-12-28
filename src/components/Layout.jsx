@@ -16,6 +16,8 @@ import {
   BookUser,
   Wrench,
   Calculator,
+  Landmark,
+  Smartphone,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -29,10 +31,19 @@ const NAV_ITEMS = [
   { to: '/kalkulation', label: 'Kalkulation', icon: Calculator, plannerOnly: true },
   { to: '/material', label: 'Material', icon: Package },
   { to: '/adressen', label: 'Adressen', icon: BookUser },
+  { to: '/buchhaltung', label: 'Buchhaltung', icon: Landmark, plannerOnly: true },
   { to: '/geraete', label: 'Geräte', icon: Wrench },
   { to: '/zeiterfassung', label: 'Zeiterfassung', icon: Clock },
   { to: '/planung', label: 'Einsatzplanung', icon: CalendarDays },
   { to: '/mitarbeiter', label: 'Mitarbeiter', icon: Users, adminOnly: true },
+  { to: '/mobil', label: 'Mobil', icon: Smartphone },
+];
+
+const MOBILE_NAV = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/projekte', label: 'Projekte', icon: FolderKanban },
+  { to: '/mobil', label: 'Mobil', icon: Smartphone },
+  { to: '/zeiterfassung', label: 'Zeiten', icon: Clock },
 ];
 
 const PAGE_META = [
@@ -42,11 +53,13 @@ const PAGE_META = [
   { match: /^\/kalkulation\/[^/]+/, title: 'Vorkalkulation', subtitle: 'Zuschlagskalkulation, Dokumente & Auftrag' },
   { match: /^\/kalkulation/, title: 'Kalkulation', subtitle: 'Vorkalkulation, Stammdaten & Dokumente' },
   { match: /^\/material/, title: 'Material', subtitle: 'Materiallisten für die Baustellen' },
-  { match: /^\/adressen/, title: 'Adressen', subtitle: 'Kunden & Lieferanten verwalten' },
+  { match: /^\/adressen/, title: 'Adressen', subtitle: 'Kunden, Lieferanten & Mitarbeiter verwalten' },
+  { match: /^\/buchhaltung/, title: 'Buchhaltung', subtitle: 'Posteingang, Rechnungen & Lexware Office' },
   { match: /^\/geraete/, title: 'Geräte', subtitle: 'Geräteliste des Betriebs' },
   { match: /^\/zeiterfassung/, title: 'Zeiterfassung', subtitle: 'Arbeitszeiten erfassen, prüfen & freigeben' },
   { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter, Geräte & Baustellen der Woche' },
   { match: /^\/mitarbeiter/, title: 'Mitarbeiter', subtitle: 'Team & Zugänge verwalten' },
+  { match: /^\/mobil/, title: 'Mobil', subtitle: 'Zeiterfassung, Bautagebuch & Fotos unterwegs' },
 ];
 
 function PasswordModal({ onClose }) {
@@ -197,6 +210,20 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
+
+      <nav className="mobile-bottom-nav" aria-label="Schnellnavigation">
+        {MOBILE_NAV.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) => `mobile-bottom-link ${isActive ? 'is-active' : ''}`}
+          >
+            <item.icon size={19} />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       {pwOpen && <PasswordModal onClose={() => setPwOpen(false)} />}
     </div>

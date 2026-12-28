@@ -233,8 +233,8 @@ router.put('/:id/check', requireRole('admin', 'bauleiter'), async (req, res) => 
   res.json({ note: await fetchNoteWithDb(id, req.user) });
 });
 
-// Lieferschein aus Lagermaterial erstellen (Admin/Bauleiter) – bucht den Bestand ab
-router.post('/stock', requireRole('admin', 'bauleiter'), async (req, res) => {
+// Lieferschein aus Lagermaterial erstellen – alle angemeldeten Rollen; bucht den Bestand ab
+router.post('/stock', async (req, res) => {
   const body = req.body || {};
   const projectId = Number(body.project_id);
   if (!projectId) throw new HttpError(400, 'Bitte ein Projekt auswählen.');

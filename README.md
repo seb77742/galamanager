@@ -59,7 +59,7 @@ Die Oberfläche ist durchgängig deutsch.
 | Lohn / Gehalt der Mitarbeiter sehen und eintragen (Mitarbeiter-Seite) | ✔ | – (weder Oberfläche noch API) | – (weder Oberfläche noch API) |
 | Jahresplanung in der Kalkulation (Plankostenrechnung, 12-Monats-Planung) | ✔ | – (kein Reiter, API `403`) | – (kein Reiter, API `403`) |
 | Lieferscheine hochladen / ansehen | ✔ | ✔ | ✔ |
-| Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | – |
+| Lieferschein aus Lagermaterial erstellen (PDF) | ✔ | ✔ | ✔ |
 | Lieferscheine löschen | ✔ (alle) | ✔ (alle) | ✔ (nur eigene) |
 | Lieferschein einer Bestellung zuordnen / Wareneingang prüfen (Menge/Preis, geprüft/beanstandet) | ✔ | ✔ | – (API `403`; Status sichtbar) |
 | Bestellungen / Preisvereinbarungen (Projektdetails) anlegen, stornieren, löschen, PDF | ✔ | ✔ | – (API `403`) |
@@ -208,7 +208,7 @@ Die Oberfläche ist durchgängig deutsch.
   nach den Bestellungen / Preisvereinbarungen) die früheren Einzelbereiche Lieferscheine, Bilder, Aufmaße und Pläne und
   Dateien zusammen und ergänzt die Kategorien **Schriftverkehr** und **Dokumentation**. Die Zusammenfassung zeigt die
   Anzahl der Dokumente und Kategorien (sowie beanstandete/geprüfte Lieferscheine). Im Kopf der Bauakte stehen die
-  Schaltflächen **„Aus Lager erstellen“** (nur Admin/Bauleiter, direkt neben „Lieferschein hinzufügen“; zusätzlich in
+  Schaltflächen **„Aus Lager erstellen“** (für alle Rollen, direkt neben „Lieferschein hinzufügen“; zusätzlich in
   der Kategorie Lieferscheine), **„+ Lieferschein hinzufügen“** und **„+ Datei hinzufügen“**. Die Schaltflächen
   **„+ Datei hinzufügen“** (in allen fünf Datei-Kategorien Bilder, Aufmaße, Pläne und Dateien, Schriftverkehr,
   Dokumentation sowie im Kopf der Bauakte) sehen **alle Rollen** und können dort Dateien hinzufügen.
@@ -377,7 +377,7 @@ Die Oberfläche ist durchgängig deutsch.
   Art „Vom Lager“ oder „Lieferant“ lässt den Lagerbestand unverändert. Hinweis: „Zum Lager“-Einträge, die vor dieser
   Funktion angelegt wurden, werden nicht rückwirkend übertragen – einmal bearbeiten und speichern übernimmt sie.
   (Bestandsabgänge aus Lagermaterial laufen weiterhin über „Lieferschein aus Lager erstellen“ auf der Projektseite.)
-- Auf der Projektseite können Admin/Bauleiter über **„Aus Lager erstellen“** einen eigenen Lieferschein erstellen:
+- Auf der Projektseite können **alle Rollen** (auch Mitarbeiter) über **„Aus Lager erstellen“** einen eigenen Lieferschein erstellen:
   beliebig viele Positionen aus dem Lagermaterial mit Menge wählen (gleiche Artikel werden zusammengefasst),
   optional Bezeichnung, Notiz und **Empfänger** (mit Kunde/Adresse des Projekts vorbelegt).
 - **Bestandsführung:** Beim Erstellen wird der Bestand der gewählten Artikel abgebucht; reicht der Bestand nicht,
@@ -390,7 +390,7 @@ Die Oberfläche ist durchgängig deutsch.
   **Firmenlogo** („abel. – Ihr Landschaftsgärtner“, `server/src/assets/abel-logo.png`) oben links, Nummer (`LS-0001`),
   Datum, Empfänger, Projekt, Positionstabelle (Pos., Menge, Einheit, Bezeichnung), Notiz, Unterschriftszeilen und
   Fußzeile. Bild-Lieferscheine (Upload/Foto) haben kein PDF.
-- Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (erstellte Lieferscheine legen Admin/Bauleiter an).
+- Löschen: Admin/Bauleiter alles, Mitarbeiter nur eigene (auch selbst aus dem Lager erstellte Lieferscheine; die Menge wird dabei dem Lager wieder gutgeschrieben).
 
 **Adressen**
 
@@ -1049,7 +1049,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `GET /delivery-notes?project_id` | Lieferscheinliste eines Projekts (Kategorie „Lieferscheine“ der Bauakte; Metadaten, Positionen; Bilder ohne Bilddaten) inkl. `bestellung_id`, `bestellung_nummer`, `check_status` (`offen` \| `geprueft` \| `beanstandet`), `check_note`, `check_result`, `checked_by_name`, `checked_at`; für Mitarbeiter sind `bestellung_id`, `bestellung_nummer` und `check_result` immer `null` | angemeldet |
 | `POST /delivery-notes` | Lieferschein-Datei hochladen `{ project_id, title, note, filename, data_base64, bestellung_id? }` – Bild (JPG/PNG/WebP) oder PDF, max. 15 MB (Dateisignatur wird geprüft; MIME-Typ wird aus den Magic Bytes erkannt); `bestellung_id` optional nur für Admin/Bauleiter (Bestellung muss zum Projekt gehören, sonst `400`/`403`) | angemeldet (alle Rollen) |
 | `PUT /delivery-notes/:id/check` | Lieferschein prüfen (Wareneingang) `{ status: 'geprueft' \| 'beanstandet' \| 'offen', check_note?, items?: [{ item_id, quantity_delivered?, price_delivered? }] }`; ohne `items` gelten Bestellmenge/-preis; Abweichung bei Menge/Preis + `geprueft` → `400` („beanstandet“ wählen); `offen` setzt Prüfung/Ergebnis zurück; Ergebnis je Position in `check_result` (`items`, `deviations`); aus Lager erstellte Lieferscheine → `400`; Rückgabe `{ note }` | Admin, Bauleiter (Mitarbeiter `403`) |
-| `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab) | Admin, Bauleiter |
+| `POST /delivery-notes/stock` | Lieferschein aus Lagermaterial erstellen `{ project_id, title, recipient, note, items: [{ stock_item_id, quantity }] }` (bucht Bestand ab; nicht genügend Bestand → `409`) | angemeldet (alle Rollen) |
 | `GET /delivery-notes/:id/file` | Datei eines hochgeladenen Lieferscheins (Bild JPG/PNG/WebP oder PDF); PDFs mit `Content-Type: application/pdf` und `Content-Disposition: inline` | angemeldet |
 | `GET /delivery-notes/:id/image` | Bild eines hochgeladenen Lieferscheins (JPG/PNG/WebP; für ältere Verweise, liefert auch PDF-Dateien mit ihrem MIME-Typ aus) | angemeldet |
 | `GET /delivery-notes/:id/pdf` | PDF eines aus dem Lager erstellten Lieferscheins (Download) | angemeldet |

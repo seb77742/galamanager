@@ -3456,11 +3456,9 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
     if (key === 'lieferscheine') {
       return (
         <>
-          {canPlan && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
-              <FileText size={15} /> Aus Lager erstellen
-            </button>
-          )}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
+            <FileText size={15} /> Aus Lager erstellen
+          </button>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
             <Plus size={15} /> Lieferschein hinzufügen
           </button>
@@ -3614,11 +3612,9 @@ function BauakteCard({ notes, projectFiles, canPlan, onOpenNote, onOpenFile, onA
       }
       actions={
         <>
-          {canPlan && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
-              <FileText size={15} /> Aus Lager erstellen
-            </button>
-          )}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onAddStock}>
+            <FileText size={15} /> Aus Lager erstellen
+          </button>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddLieferschein()}>
             <Plus size={15} /> Lieferschein hinzufügen
           </button>

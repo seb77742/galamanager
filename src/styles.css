@@ -7018,6 +7018,21 @@ h4.lv-title-edit {
 }
 
 /* Preisanfragen-Übersicht: Auswahl für Preisspiegel-Vergleich */
+.pf-select-col {
+  width: 34px;
+  text-align: center;
+}
+
+.pf-select-col input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.pf-list-table tr.is-selected td {
+  background: #f2fbf6;
+}
+
 /* Leistungsverzeichnis: auf breiten Fenstern die volle Breite nutzen, kein horizontales Scrollen nötig */
 .content.content-wide {
   max-width: none;

@@ -2914,13 +2914,37 @@ router.get('/preisanfragen/:pfId/eml', async (req, res) => {
   res.send(Buffer.from(eml, 'utf8'));
 });
 
-router.get('/preisanfragen/:pfId/preisspiegel-pdf', async (req, res) => {
-  const pf = await requirePreisanfrage(req.params.pfId);
-  const kalkDetail = await fetchKalkulationDetail(pf.kalkulation_id);
+// Preisspiegel: Vergleich der ausgewählten Preisanfragen einer Vorkalkulation als ein PDF
+router.get('/:id/preisspiegel-pdf', async (req, res) => {
+  const kalkulationId = Number(req.params.id);
+  if (!Number.isInteger(kalkulationId) || kalkulationId <= 0) {
+    throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  }
+  const kalkDetail = await fetchKalkulationDetail(kalkulationId);
   if (!kalkDetail) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
-  const pdf = await generatePreisspiegelPdfBuffer({ kalkulation: kalkDetail.kalkulation, preisanfrage: pf });
+  const ids = [
+    ...new Set(
+      String(req.query.ids || '')
+        .split(',')
+        .map((v) => Number(String(v).trim()))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    ),
+  ];
+  if (ids.length === 0) throw new HttpError(400, 'Bitte mindestens eine Preisanfrage auswählen.');
+  const preisanfragen = [];
+  for (const pfId of ids) {
+    const pf = await fetchPreisanfrageDetail(pfId);
+    if (!pf || pf.kalkulation_id !== kalkulationId) {
+      throw new HttpError(404, 'Preisanfrage nicht gefunden.');
+    }
+    preisanfragen.push(pf);
+  }
+  const pdf = await generatePreisspiegelPdfBuffer({
+    kalkulation: kalkDetail.kalkulation,
+    preisanfragen,
+  });
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${preisspiegelPdfFilename(pf)}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${preisspiegelPdfFilename(kalkDetail.kalkulation)}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(pdf);
 });

@@ -133,6 +133,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [preisanfragen, setPreisanfragen] = useState([]);
+  const [selectedPfIds, setSelectedPfIds] = useState([]);
   const [lieferanten, setLieferanten] = useState([]);
 
   const [mode, setMode] = useState('list');
@@ -175,6 +176,28 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
 
   const kalkPositions = kalk.positions || [];
   const suppliersWithEmail = useMemo(() => lieferanten.filter((l) => l.email && l.email.trim()), [lieferanten]);
+  const selectedExisting = useMemo(
+    () => selectedPfIds.filter((id) => preisanfragen.some((p) => p.id === id)),
+    [selectedPfIds, preisanfragen]
+  );
+  const allSelected = preisanfragen.length > 0 && selectedExisting.length === preisanfragen.length;
+
+  function togglePfSelection(id) {
+    setSelectedPfIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  function toggleAllPfSelection() {
+    setSelectedPfIds(allSelected ? [] : preisanfragen.map((p) => p.id));
+  }
+
+  function openPreisspiegelPdf() {
+    if (selectedExisting.length === 0) {
+      toast('Bitte mindestens eine Preisanfrage für den Preisspiegel auswählen.');
+      return;
+    }
+    const ids = preisanfragen.filter((p) => selectedExisting.includes(p.id)).map((p) => p.id);
+    window.open(`/api/kalkulation/${kalk.id}/preisspiegel-pdf?ids=${ids.join(',')}`, '_blank', 'noopener');
+  }
 
   function reloadList() {
     setReloadKey((k) => k + 1);
@@ -388,6 +411,7 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
       await api(`/kalkulation/preisanfragen/${id}`, { method: 'DELETE' });
       toast('Preisanfrage wurde gelöscht.');
       setPreisanfragen((list) => list.filter((x) => x.id !== id));
+      setSelectedPfIds((ids) => ids.filter((x) => x !== id));
       if (pf?.id === id) {
         setPf(null);
         setMode('list');
@@ -491,6 +515,19 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               Vorkalkulation
             </span>
             <div className="spacer" />
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={openPreisspiegelPdf}
+              disabled={selectedExisting.length === 0}
+              title={
+                selectedExisting.length === 0
+                  ? 'Bitte in der Tabelle eine oder mehrere Preisanfragen auswählen'
+                  : `Preisspiegel für ${selectedExisting.length} ausgewählte Preisanfrage(n) als PDF`
+              }
+            >
+              <Download size={15} /> Preisspiegel
+            </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={startCreate}>
               <Plus size={15} /> Neue Preisanfrage
             </button>
@@ -511,6 +548,15 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               <table className="table pf-list-table">
                 <thead>
                   <tr>
+                    <th className="pf-select-col">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={toggleAllPfSelection}
+                        aria-label="Alle Preisanfragen auswählen"
+                        title="Alle Preisanfragen auswählen / abwählen"
+                      />
+                    </th>
                     <th>Preisanfrage</th>
                     <th>Positionen</th>
                     <th>Lieferanten</th>
@@ -525,8 +571,17 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                     const angebote = (item.suppliers || []).filter((s) => s.status === 'angebot').length;
                     const angefragt = (item.suppliers || []).filter((s) => s.status === 'angefragt').length;
                     const comparison = inquiryOfferComparison(item);
+                    const checked = selectedExisting.includes(item.id);
                     return (
-                      <tr key={item.id}>
+                      <tr key={item.id} className={checked ? 'is-selected' : ''}>
+                        <td className="pf-select-col">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => togglePfSelection(item.id)}
+                            aria-label={`Preisanfrage ${item.title} für Preisspiegel auswählen`}
+                          />
+                        </td>
                         <td>
                           <strong>{item.title}</strong>
                           {item.due_date && <span className="cell-sub cell-block">Frist {fmtDate(item.due_date)}</span>}
@@ -559,15 +614,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
                             <button type="button" className="btn btn-sm btn-ghost" onClick={() => openDetail(item)}>
                               Öffnen
                             </button>
-                            <a
-                              className="btn btn-sm btn-ghost"
-                              href={`/api/kalkulation/preisanfragen/${item.id}/preisspiegel-pdf`}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Preisspiegel (Lieferantenvergleich dieser Preisanfrage) als PDF"
-                            >
-                              <FileText size={14} /> Preisspiegel-PDF
-                            </a>
                             <button
                               type="button"
                               className="icon-btn icon-btn-danger"
@@ -759,15 +805,6 @@ export default function KalkulationPreisanfrage({ kalk, onClose }) {
               <ArrowLeft size={15} /> Zur Übersicht
             </button>
             <div className="spacer" />
-            <a
-              className="btn btn-sm btn-ghost"
-              href={`/api/kalkulation/preisanfragen/${pf.id}/preisspiegel-pdf`}
-              target="_blank"
-              rel="noreferrer"
-              title="Preisspiegel (Lieferantenvergleich dieser Preisanfrage) als PDF"
-            >
-              <FileText size={15} /> Preisspiegel-PDF
-            </a>
             <a
               className="btn btn-sm btn-ghost"
               href={`/api/kalkulation/preisanfragen/${pf.id}/preisanfrage-pdf${pf.suppliers[0] ? `?supplier_id=${pf.suppliers[0].id}` : ''}`}

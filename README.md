@@ -517,8 +517,12 @@ Die Oberfläche ist durchgängig deutsch.
     Meta-Tags in `index.html`, Icons `/icons/icon-192.png` und `/icons/icon-512.png`. Registrierung des Service
     Workers im Produktionsbuild.
   - **Kein Bereich „Mobil“ mehr:** Der frühere Menüpunkt und die Seite `/mobil` sind entfernt; ebenso gibt es
-    keine eigenen Seiten `/bautagebuch` und `/fotos` mehr. Auf kleinen Displays bleibt die feste **untere
-    Schnellnavigation** mit fünf Buttons: **Dashboard**, **Projekte**, **Bautagebuch**, **Fotos** und **Zeiten**.
+    keine eigenen Seiten `/bautagebuch` und `/fotos` mehr. Sämtliche früheren Mobil-Seiten und -Kernkomponenten
+    (Mobilansicht, Bautagebuch-/Fotos-Seiten, Schnellerfassung) sowie ihre Styles sind entfernt; erhalten bleibt
+    ausschließlich die feste **untere Schnellnavigation** mit fünf Buttons: **Dashboard**, **Projekte**,
+    **Bautagebuch**, **Fotos** und **Zeiten**. Bei jedem Wechsel über die untere Leiste (auch erneut auf die aktive
+    Verknüpfung) wird die Seite oben geöffnet; Bautagebuch und Fotos springen anschließend gezielt zu ihrem
+    Bereich in den Projektdetails.
   - **Zugeteiltes Projekt:** `GET /api/planning/active-project` liefert das heute (Europe/Berlin) zugeteilte
     Projekt des angemeldeten Benutzers – bevorzugt der aktuell laufende Einsatz (Zeitfenster bzw. ganztägig),
     sonst der nächste Einsatz heute bzw. der zuletzt beendete. Daraus ergeben sich die Ziele der unteren Leiste:

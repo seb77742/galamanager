@@ -8696,214 +8696,7 @@ h4.lv-title-edit {
   max-width: 76px;
 }
 
-/* Mobile PWA & Mobilbereich */
-
-.mobile-page {
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.mobile-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: var(--shadow-sm);
-}
-
-.mobile-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 60px;
-  padding: 10px 6px;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.mobile-tab.is-active {
-  background: var(--brand-700);
-  color: #ffffff;
-}
-
-.mobile-tab-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.mobile-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-}
-
-.mobile-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.mobile-card-head h3 {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.mobile-card-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  border-radius: 11px;
-  background: var(--brand-50);
-  color: var(--brand-700);
-}
-
-.mobile-time-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: end;
-  gap: 10px;
-}
-
-.mobile-time-buttons {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.mobile-timer-btn {
-  min-height: 44px;
-  justify-content: center;
-}
-
-.mobile-submit {
-  flex: 1;
-  min-height: 46px;
-  justify-content: center;
-}
-
-.mobile-entry-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mobile-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-
-.mobile-entry-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.mobile-entry-side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.mobile-empty {
-  padding: 8px 0;
-}
-
-.mobile-meta {
-  font-size: 12px;
-}
-
-.mobile-photo-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.mobile-photo-btn {
-  min-height: 46px;
-  justify-content: center;
-}
-
-.mobile-photo-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-
-.mobile-photo-preview img {
-  width: 100%;
-  max-height: 320px;
-  border-radius: 8px;
-  background: #e8efe9;
-  object-fit: contain;
-}
-
-.mobile-photo-preview-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.mobile-geo-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.mobile-photo-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.mobile-photo-thumb {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 11px;
-  text-decoration: none;
-}
-
-.mobile-photo-thumb img {
-  width: 100%;
-  aspect-ratio: 1;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-  object-fit: cover;
-}
+/* Mobile PWA: untere Schnellnavigation */
 
 .mobile-bottom-nav {
   display: none;
@@ -9018,9 +8811,6 @@ h4.lv-title-edit {
     justify-content: center;
   }
 
-  .mobile-photo-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 /* ---------- Dashboard (mobile): Karten dürfen die Breite nicht sprengen ---------- */
@@ -9510,11 +9300,6 @@ h4.lv-title-edit {
     line-height: 1.45;
   }
 
-  /* Zeiterfassung: Schnellerfassung wie in der Mobilansicht oben, danach Einträge/Soll/Urlaub */
-  .time-tracking-page .quick-time-card {
-    width: 100%;
-    max-width: 760px;
-  }
 
   .time-tracking-page .page-toolbar {
     gap: 8px;
@@ -9544,11 +9329,5 @@ h4.lv-title-edit {
     justify-content: center;
     height: 42px;
   }
-}
-
-/* Zeiterfassung: Schnellerfassung oben (wie Mobilansicht) */
-.quick-time-card {
-  width: 100%;
-  max-width: 760px;
 }
 

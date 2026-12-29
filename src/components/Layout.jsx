@@ -137,6 +137,11 @@ export default function Layout() {
   const wideContent = /^\/(kalkulation|projekte)\/[^/]+\/?$/.test(location.pathname);
   const navItems = NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.plannerOnly || canPlan));
 
+  // Bei jedem Seitenwechsel (auch Klick auf die aktive Verknüpfung der unteren Leiste) oben beginnen
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.key]);
+
   useEffect(() => {
     let alive = true;
     api('/planning/active-project')
@@ -275,6 +280,7 @@ export default function Layout() {
               to={item.to}
               className={`mobile-bottom-link ${active ? 'is-active' : ''}`}
               title={title}
+              onClick={() => window.scrollTo(0, 0)}
             >
               <item.icon size={19} />
               <span>{item.label}</span>

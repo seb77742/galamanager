@@ -14,7 +14,7 @@ import Planning from './pages/Planning.jsx';
 import Employees from './pages/Employees.jsx';
 import Kalkulation from './pages/Kalkulation.jsx';
 import KalkulationDetail from './pages/KalkulationDetail.jsx';
-import Accounting from './pages/Accounting.jsx';
+import LexwareOffice from './pages/LexwareOffice.jsx';
 
 function Protected({ adminOnly = false, plannerOnly = false, children }) {
   const { user, loading } = useAuth();
@@ -60,13 +60,14 @@ export default function App() {
         <Route path="/geraete" element={<Devices />} />
         <Route path="/zeiterfassung" element={<TimeTracking />} />
         <Route
-          path="/buchhaltung"
+          path="/lexware"
           element={
             <Protected plannerOnly>
-              <Accounting />
+              <LexwareOffice />
             </Protected>
           }
         />
+        <Route path="/buchhaltung" element={<Navigate to="/lexware" replace />} />
         <Route path="/planung" element={<Planning />} />
         <Route
           path="/mitarbeiter"

@@ -223,87 +223,110 @@ export async function syncAddressContact(address, settingsRow) {
   return { action: 'created', contact_id: contactId };
 }
 
-// Lexware-Kontakt für einen Rechnungsempfänger anlegen (ohne bestehende Adressverknüpfung)
-export async function createLexwareContactForInvoice(invoice, settingsRow) {
-  const role = 'customer';
-  const snapshot = {
-    type: 'kunde',
-    name: invoice.recipient_name,
-    contact_name: invoice.recipient_contact,
-    street: invoice.recipient_street,
-    zip: invoice.recipient_zip,
-    city: invoice.recipient_city,
-    email: invoice.recipient_email,
-  };
-  const payload = buildLexwareContactPayload(snapshot, role);
-  const created = await lexwareFetch(settingsRow, '/v1/contacts', { method: 'POST', body: payload });
-  const contactId = created.json?.id || null;
-  if (!contactId) throw new HttpError(502, 'Lexware Office hat keine Kontakt-ID zurückgegeben.');
-  if (invoice.address_id) {
-    await pool.query(
-      `UPDATE addresses SET lexware_contact_id = $1, lexware_version = $2, lexware_synced_at = now() WHERE id = $3 AND lexware_contact_id IS NULL`,
-      [contactId, created.json?.version ?? 1, invoice.address_id]
-    );
-  }
-  return contactId;
+// --- Übergabe des Projekt-Leistungsverzeichnisses an Lexware Office (Rechnungsentwurf) ---
+
+// Permanent-Link zum Bearbeiten eines Lexware-Rechnungsentwurfs (Lexware Office Deeplink)
+export function lexwareInvoiceEditUrl(invoiceId) {
+  return invoiceId ? `https://app.lexware.de/permalink/invoices/edit/${encodeURIComponent(invoiceId)}` : null;
 }
 
-export function buildLexwareInvoicePayload(invoice, items, contactId) {
-  const issueDate = invoice.issue_date;
-  const serviceDate = invoice.service_date || issueDate;
-  const toIsoDateTime = (date) => `${date}T00:00:00.000+01:00`;
-  const lineItems = items.map((it) => ({
+// Datum (YYYY-MM-DD) als Mitternacht in der Zeitzone Europe/Berlin (RFC-3339-Format für Lexware)
+export function lexwareMidnightIso(dateStr) {
+  let offset = '+01:00';
+  try {
+    const noon = new Date(`${dateStr}T12:00:00Z`);
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Europe/Berlin',
+      timeZoneName: 'longOffset',
+    }).formatToParts(noon);
+    const tz = parts.find((p) => p.type === 'timeZoneName')?.value || '';
+    const m = /GMT([+-]\d{2}:\d{2})/.exec(tz);
+    if (m) offset = m[1];
+  } catch {
+    offset = '+01:00';
+  }
+  return `${dateStr}T00:00:00.000${offset}`;
+}
+
+function truncateLexwareText(value, max) {
+  const s = String(value ?? '').trim();
+  if (s.length <= max) return s;
+  return `${s.slice(0, max - 1).trimEnd()}…`;
+}
+
+function singleLineText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+const LV_KIND_TEXT = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
+
+// Gliederungsebene (Los / Titel / Untertitel) als informative Textzeile im Rechnungsentwurf
+export function lexwareLvTitleLine(node) {
+  const kind = LV_KIND_TEXT[node?.kind] || 'Titel';
+  const name = [kind, clean(node?.title_no), clean(node?.name)].filter(Boolean).join(' ');
+  return { type: 'text', name: truncateLexwareText(singleLineText(name), 255) };
+}
+
+// LV-Position als benutzerdefinierte Rechnungsposition (OZ + Kurztext als Name, Langtext als Beschreibung)
+export function lexwareLvItemLine(item, { index = 0, currency = 'EUR', taxRate = 19 } = {}) {
+  const descriptionRaw = String(item?.description ?? '').trim();
+  const firstLine = singleLineText(descriptionRaw.split(/\r?\n/)[0] || '');
+  const shortText = singleLineText(clean(item?.short_text) || firstLine || 'Leistung');
+  const positionNo = clean(item?.position_no) || String(index + 1).padStart(2, '0');
+  const cur = (clean(currency) || 'EUR').toUpperCase().slice(0, 3);
+  const line = {
     type: 'custom',
-    name: it.description,
-    quantity: Number(it.quantity),
-    unitName: it.unit || 'Stück',
+    name: truncateLexwareText(singleLineText(`${positionNo} ${shortText}`), 255),
+    quantity: Math.round(Number(item?.quantity || 0) * 10000) / 10000,
+    unitName: truncateLexwareText(singleLineText(clean(item?.unit) || 'Stück'), 30),
     unitPrice: {
-      currency: invoice.currency || 'EUR',
-      netAmount: Number(it.unit_price),
-      taxRatePercentage: Number(invoice.tax_rate),
+      currency: cur,
+      netAmount: Math.round(Number(item?.unit_price || 0) * 10000) / 10000,
+      taxRatePercentage: Number(taxRate) || 0,
     },
     discountPercentage: 0,
-  }));
-  const payload = {
-    archived: false,
-    voucherDate: toIsoDateTime(issueDate),
-    address: { contactId },
-    lineItems,
-    totalPrice: { currency: invoice.currency || 'EUR' },
-    taxConditions: { taxType: 'net' },
-    paymentConditions: {
-      paymentTermDuration: Number(invoice.payment_term_days) || 0,
-      paymentTermLabel: `Zahlbar innerhalb von ${Number(invoice.payment_term_days) || 0} Tagen`,
-    },
-    shippingConditions: {
-      shippingDate: toIsoDateTime(serviceDate),
-      shippingType: 'delivery',
-    },
-    title: invoice.title || 'Rechnung',
-    introduction: invoice.introduction || '',
-    remark: invoice.remark || '',
   };
-  if (invoice.e_invoice_format === 'xrechnung') {
-    payload.xRechnung = { buyerReference: clean(invoice.buyer_reference) || invoice.invoice_number };
+  if (descriptionRaw) {
+    const desc = truncateLexwareText(descriptionRaw, 2000);
+    if (desc && desc !== shortText) line.description = desc;
   }
-  return payload;
+  return line;
 }
 
-export async function uploadInboxDocumentToLexware(doc, settingsRow) {
-  const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'application/xml', 'text/xml'];
-  if (!allowed.includes(doc.mime_type)) {
-    throw new HttpError(400, 'Lexware Office akzeptiert für Belege nur PDF, JPG, PNG oder XML.');
-  }
-  if (Buffer.byteLength(doc.data) > 5 * 1024 * 1024) {
-    throw new HttpError(400, 'Für die Übertragung an Lexware Office darf der Beleg höchstens 5 MB groß sein.');
-  }
-  const form = new FormData();
-  const blob = new Blob([doc.data], { type: doc.mime_type === 'text/xml' ? 'application/xml' : doc.mime_type });
-  form.append('file', blob, doc.filename || 'beleg.pdf');
-  form.append('type', 'voucher');
-  const res = await lexwareFetch(settingsRow, '/v1/files', { method: 'POST', body: form });
-  const fileId = res.json?.id || null;
-  const voucherId = res.json?.voucherId || null;
-  if (!fileId && !voucherId) throw new HttpError(502, 'Lexware Office hat keine Beleg-ID zurückgegeben.');
-  return { file_id: fileId, voucher_id: voucherId };
+// Request-Body für POST /v1/invoices (Entwurf; Nummerierung und Finalisierung erfolgen in Lexware Office)
+export function buildLexwareLvInvoicePayload({
+  issueDate,
+  serviceDate = null,
+  paymentTermDays = 14,
+  currency = 'EUR',
+  address,
+  lineItems,
+  title = 'Rechnung',
+  introduction = '',
+  remark = '',
+}) {
+  const days = Number.isInteger(Number(paymentTermDays)) && Number(paymentTermDays) >= 0 ? Number(paymentTermDays) : 0;
+  const cur = (clean(currency) || 'EUR').toUpperCase().slice(0, 3);
+  const payload = {
+    archived: false,
+    voucherDate: lexwareMidnightIso(issueDate),
+    address,
+    lineItems,
+    totalPrice: { currency: cur },
+    taxConditions: { taxType: 'net' },
+    paymentConditions: {
+      paymentTermDuration: days,
+      paymentTermLabel: `Zahlbar innerhalb von ${days} Tagen`,
+    },
+    shippingConditions: {
+      shippingDate: lexwareMidnightIso(serviceDate || issueDate),
+      shippingType: 'service',
+    },
+    title: truncateLexwareText(singleLineText(clean(title) || 'Rechnung'), 25),
+  };
+  const intro = clean(introduction);
+  if (intro) payload.introduction = truncateLexwareText(intro, 2000);
+  const rem = clean(remark);
+  if (rem) payload.remark = truncateLexwareText(rem, 2000);
+  return payload;
 }

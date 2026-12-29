@@ -3902,6 +3902,178 @@ button.plan-item:hover {
   overflow-wrap: anywhere;
 }
 
+/* Übergaben an Lexware Office (Projekt-Leistungsverzeichnis & Modal) */
+
+.lv-lexware-handovers {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.lv-lexware-handovers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.lv-lexware-handovers-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lv-lexware-handovers-title svg {
+  color: var(--brand-700);
+}
+
+.lv-lexware-handovers ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lv-lexware-handovers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.lv-lexware-handovers li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.lexware-handover-form {
+  gap: 14px;
+}
+
+.lexware-handover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lexware-handover-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.lexware-handover-items-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.lexware-handover-problem {
+  margin: 0;
+}
+
+.lexware-lv-preview {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.lexware-lv-table {
+  margin: 0;
+}
+
+.lexware-lv-table th,
+.lexware-lv-table td {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+.lexware-lv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #ffffff;
+}
+
+.lexware-lv-title-row td {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.lexware-lv-invalid td {
+  color: #b91c1c;
+}
+
+.lexware-handover-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 300px);
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.lexware-handover-totals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.lexware-handover-totals .is-total {
+  padding-top: 8px;
+  border-top: 2px solid var(--brand-700);
+  font-size: 15px;
+}
+
+.lexware-handover-success {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lexware-handover-success-head {
+  align-items: flex-start;
+  margin: 0;
+}
+
+.lexware-handover-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .lexware-handover-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .lv-node {
   min-width: 0;
 }
@@ -8311,76 +8483,6 @@ h4.lv-title-edit {
   gap: 16px;
 }
 
-.accounting-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.accounting-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #ffffff;
-  color: var(--ink-2);
-  font-size: 13px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.accounting-stat:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-}
-
-.accounting-stat strong {
-  margin-left: 4px;
-  color: var(--ink);
-}
-
-.accounting-stat.is-active {
-  border-color: var(--brand-600);
-  background: var(--brand-50);
-  color: var(--brand-800);
-}
-
-.accounting-stat.is-static {
-  cursor: default;
-  flex: 1 1 180px;
-}
-
-.accounting-stat.is-static strong {
-  margin-left: auto;
-  font-size: 16px;
-}
-
-.accounting-stat-dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: #94a3b8;
-}
-
-.accounting-stat-dot.tone-amber {
-  background: #d97706;
-}
-.accounting-stat-dot.tone-blue {
-  background: #2563eb;
-}
-.accounting-stat-dot.tone-green {
-  background: #16a34a;
-}
-.accounting-stat-dot.tone-red {
-  background: #dc2626;
-}
-.accounting-stat-dot.tone-gray {
-  background: #94a3b8;
-}
-
 .tone-green-text {
   color: var(--brand-700);
 }
@@ -8390,65 +8492,6 @@ h4.lv-title-edit {
 
 .accounting-table td {
   vertical-align: middle;
-}
-
-.accounting-upload-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid #cfe7d9;
-  border-radius: 12px;
-  background: var(--brand-50);
-}
-
-.accounting-upload-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--brand-700);
-}
-
-.accounting-extract-box {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-
-.accounting-extract-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  background: var(--brand-50);
-  color: var(--brand-700);
-}
-
-.accounting-extract-text {
-  flex: 1 1 240px;
-  min-width: 0;
-  font-size: 13px;
-}
-
-.accounting-extract-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.accounting-sync-info {
-  font-size: 13px;
 }
 
 .accounting-lexware-form {
@@ -8542,47 +8585,6 @@ h4.lv-title-edit {
   line-height: 1.5;
 }
 
-/* Rechnungen: Formular & Ansicht */
-
-.invoice-view {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.invoice-view-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.invoice-view-meta,
-.invoice-view-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.invoice-view-grid {
-  display: grid;
-  grid-template-columns: 1fr 1.2fr;
-  gap: 16px;
-}
-
-.invoice-view-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-  font-size: 13px;
-}
-
 .next-step-label {
   display: inline-flex;
   align-items: center;
@@ -8592,108 +8594,6 @@ h4.lv-title-edit {
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
-}
-
-.invoice-view-intro {
-  font-size: 13.5px;
-  color: var(--ink-2);
-}
-
-.invoice-view-totals,
-.invoice-edit-totals {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: min(100%, 320px);
-  margin-left: auto;
-  font-size: 13px;
-}
-
-.invoice-view-totals > div,
-.invoice-edit-totals > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-}
-
-.invoice-view-totals .is-total,
-.invoice-edit-totals .is-total {
-  padding-top: 8px;
-  border-top: 2px solid var(--brand-700);
-  font-size: 15px;
-}
-
-.invoice-view-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.invoice-view-status-actions,
-.invoice-view-end-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.invoice-recipient-box,
-.invoice-dates-box {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-
-.invoice-items-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.invoice-items-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.invoice-items-edit td {
-  vertical-align: middle;
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-
-.invoice-cell-input {
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #ffffff;
-}
-
-.invoice-cell-input.num {
-  max-width: 110px;
-  margin-left: auto;
-  text-align: right;
-}
-
-.invoice-cell-pos {
-  max-width: 76px;
 }
 
 /* Mobile PWA: untere Schnellnavigation */

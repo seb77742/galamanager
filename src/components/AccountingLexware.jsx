@@ -6,31 +6,15 @@ import {
   Send,
   CheckCircle2,
   AlertTriangle,
-  Building2,
   Users,
-  Sparkles,
   ExternalLink,
+  FileText,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
+import { fmtEuro } from '../lib/format.js';
 import { Field, Loading } from './ui.jsx';
-
-const EMPTY_COMPANY = {
-  name: '',
-  street: '',
-  zip: '',
-  city: '',
-  country: 'DE',
-  email: '',
-  phone: '',
-  website: '',
-  vat_id: '',
-  tax_number: '',
-  iban: '',
-  bic: '',
-  bank: '',
-};
 
 function fmtDateTime(value) {
   if (!value) return '–';
@@ -39,6 +23,13 @@ function fmtDateTime(value) {
   return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
 }
 
+const VOUCHER_STATUS = {
+  draft: { label: 'Entwurf', tone: 'gray' },
+  open: { label: 'Offen', tone: 'amber' },
+  paid: { label: 'Bezahlt', tone: 'green' },
+  voided: { label: 'Storniert', tone: 'red' },
+};
+
 export default function AccountingLexware() {
   const { isAdmin } = useAuth();
   const toast = useToast();
@@ -46,9 +37,8 @@ export default function AccountingLexware() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [settings, setSettings] = useState(null);
-  const [counts, setCounts] = useState({ addresses: { total: 0, synced: 0 }, inbox: { total: 0, synced: 0 }, invoices: { total: 0, synced: 0 } });
-  const [aiConfigured, setAiConfigured] = useState(false);
-  const [company, setCompany] = useState(EMPTY_COMPANY);
+  const [counts, setCounts] = useState({ addresses: { total: 0, synced: 0 }, handovers: { total: 0, transferred: 0 } });
+  const [handovers, setHandovers] = useState([]);
   const [baseUrl, setBaseUrl] = useState('https://api.lexware.io');
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
@@ -59,19 +49,12 @@ export default function AccountingLexware() {
 
   useEffect(() => {
     let alive = true;
-    api('/lexware/status')
-      .then((res) => {
+    Promise.all([api('/lexware/status'), api('/lexware/handovers?limit=10')])
+      .then(([res, ho]) => {
         if (!alive) return;
         setSettings(res.settings);
-        setCounts(
-          res.counts || {
-            addresses: { total: 0, synced: 0 },
-            inbox: { total: 0, synced: 0 },
-            invoices: { total: 0, synced: 0 },
-          }
-        );
-        setAiConfigured(Boolean(res.ai_ocr_configured));
-        setCompany({ ...EMPTY_COMPANY, ...(res.settings?.company || {}) });
+        setCounts(res.counts || { addresses: { total: 0, synced: 0 }, handovers: { total: 0, transferred: 0 } });
+        setHandovers(ho.handovers || []);
         setBaseUrl(res.settings?.lexware?.base_url || 'https://api.lexware.io');
         setError('');
       })
@@ -84,15 +67,10 @@ export default function AccountingLexware() {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadKey]);
 
   function reload() {
     setReloadKey((k) => k + 1);
-  }
-
-  function setCompanyField(key) {
-    return (e) => setCompany((c) => ({ ...c, [key]: e.target.value }));
   }
 
   async function save(e) {
@@ -101,10 +79,7 @@ export default function AccountingLexware() {
     setError('');
     setBusy(true);
     try {
-      const body = {
-        company,
-        lexware: { base_url: baseUrl },
-      };
+      const body = { lexware: { base_url: baseUrl } };
       if (apiKey.trim()) body.lexware.api_key = apiKey.trim();
       if (clearKey) body.clear_api_key = true;
       const res = await api('/lexware/settings', { method: 'PUT', body });
@@ -126,11 +101,8 @@ export default function AccountingLexware() {
     setTestBusy(true);
     let savedOk = false;
     try {
-      // Aktuelle Eingaben (Schlüssel/Adresse/Firma) zuerst speichern, damit der Test den sichtbaren Stand prüft
-      const body = {
-        company,
-        lexware: { base_url: baseUrl, ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}) },
-      };
+      // Aktuelle Eingaben (Schlüssel/Adresse) zuerst speichern, damit der Test den sichtbaren Stand prüft
+      const body = { lexware: { base_url: baseUrl, ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}) } };
       if (clearKey) body.clear_api_key = true;
       const saved = await api('/lexware/settings', { method: 'PUT', body });
       savedOk = true;
@@ -179,7 +151,7 @@ export default function AccountingLexware() {
       {error && <div className="alert alert-error">{error}</div>}
       {!isAdmin && (
         <div className="alert alert-info">
-          Die Lexware-Office-Verbindung und die Rechnungssteller-Daten können nur von Administratoren geändert werden.
+          Die Lexware-Office-Verbindung kann nur von Administratoren geändert werden.
         </div>
       )}
 
@@ -238,6 +210,13 @@ export default function AccountingLexware() {
           {isAdmin && (
             <div className="accounting-inline-actions">
               <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || testBusy}
+              >
+                <Save size={15} /> {busy ? 'Speichern …' : 'Einstellungen speichern'}
+              </button>
+              <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={testConnection}
@@ -274,70 +253,6 @@ export default function AccountingLexware() {
             )}
           </div>
         </section>
-
-        <section className="card accounting-setup-card">
-          <div className="accounting-setup-head">
-            <div className="accounting-setup-icon">
-              <Building2 size={20} />
-            </div>
-            <div>
-              <h3>Rechnungssteller (eigene Firma)</h3>
-              <p className="cell-sub">
-                Daten für Rechnungs-PDF und E-Rechnung (XRechnung). Für XRechnung sind Name, Anschrift und USt-IdNr. oder Steuernummer erforderlich.
-              </p>
-            </div>
-          </div>
-          <div className="form-grid form-grid-3">
-            <Field label="Firma / Name" required>
-              <input value={company.name} onChange={setCompanyField('name')} disabled={!isAdmin || busy} required />
-            </Field>
-            <Field label="Straße" required>
-              <input value={company.street} onChange={setCompanyField('street')} disabled={!isAdmin || busy} placeholder="Straße und Hausnummer" />
-            </Field>
-            <div className="form-grid form-grid-2">
-              <Field label="PLZ" required>
-                <input value={company.zip} onChange={setCompanyField('zip')} disabled={!isAdmin || busy} />
-              </Field>
-              <Field label="Ort" required>
-                <input value={company.city} onChange={setCompanyField('city')} disabled={!isAdmin || busy} />
-              </Field>
-            </div>
-            <Field label="Land" hint="ISO-Code">
-              <input value={company.country} onChange={setCompanyField('country')} disabled={!isAdmin || busy} maxLength={2} />
-            </Field>
-            <Field label="E-Mail">
-              <input type="email" value={company.email} onChange={setCompanyField('email')} disabled={!isAdmin || busy} />
-            </Field>
-            <Field label="Telefon">
-              <input value={company.phone} onChange={setCompanyField('phone')} disabled={!isAdmin || busy} />
-            </Field>
-            <Field label="Webseite" hint="optional">
-              <input value={company.website} onChange={setCompanyField('website')} disabled={!isAdmin || busy} />
-            </Field>
-            <Field label="USt-IdNr." hint="z. B. DE123456789">
-              <input value={company.vat_id} onChange={setCompanyField('vat_id')} disabled={!isAdmin || busy} />
-            </Field>
-            <Field label="Steuernummer" hint="Alternative zur USt-IdNr. für XRechnung">
-              <input value={company.tax_number} onChange={setCompanyField('tax_number')} disabled={!isAdmin || busy} />
-            </Field>
-            <Field label="Bank">
-              <input value={company.bank} onChange={setCompanyField('bank')} disabled={!isAdmin || busy} placeholder="z. B. Sparkasse" />
-            </Field>
-            <Field label="IBAN">
-              <input value={company.iban} onChange={setCompanyField('iban')} disabled={!isAdmin || busy} placeholder="DE…" />
-            </Field>
-            <Field label="BIC">
-              <input value={company.bic} onChange={setCompanyField('bic')} disabled={!isAdmin || busy} />
-            </Field>
-          </div>
-          {isAdmin && (
-            <div className="form-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                <Save size={16} /> {busy ? 'Speichern …' : 'Einstellungen speichern'}
-              </button>
-            </div>
-          )}
-        </section>
       </form>
 
       <section className="card accounting-setup-card">
@@ -346,9 +261,10 @@ export default function AccountingLexware() {
             <Users size={20} />
           </div>
           <div>
-            <h3>Synchronisation</h3>
+            <h3>Kontakte &amp; Übergabe</h3>
             <p className="cell-sub">
-              Kunden und Lieferanten aus dem Adressverzeichnis als Lexware-Kontakte anlegen bzw. aktualisieren. Belege und Rechnungen werden in den jeweiligen Bereichen übertragen.
+              Kostenvoranschlag, Angebot und Auftragsbestätigung entstehen in Galamanager. Rechnungen werden in Lexware
+              Office geschrieben: Das Leistungsverzeichnis eines Projekts lässt sich dort als Rechnungsentwurf übergeben.
             </p>
           </div>
           <div className="spacer" />
@@ -364,32 +280,12 @@ export default function AccountingLexware() {
             <strong>
               {counts.addresses.synced} / {counts.addresses.total}
             </strong>
-            <span className="cell-sub">Kunden & Lieferanten mit Lexware-Kontakt</span>
+            <span className="cell-sub">Kunden &amp; Lieferanten mit Lexware-Kontakt</span>
           </div>
           <div className="accounting-sync-card">
-            <span className="next-step-label">Posteingang</span>
-            <strong>
-              {counts.inbox.synced} / {counts.inbox.total}
-            </strong>
-            <span className="cell-sub">Belege an Lexware Office übertragen</span>
-          </div>
-          <div className="accounting-sync-card">
-            <span className="next-step-label">Rechnungen</span>
-            <strong>
-              {counts.invoices.synced} / {counts.invoices.total}
-            </strong>
-            <span className="cell-sub">Rechnungen an Lexware Office übertragen</span>
-          </div>
-          <div className="accounting-sync-card">
-            <span className="next-step-label">
-              <Sparkles size={13} /> KI / OCR
-            </span>
-            <strong>{aiConfigured ? 'Konfiguriert' : 'Optional'}</strong>
-            <span className="cell-sub">
-              {aiConfigured
-                ? 'Bilder und unklare PDFs werden per KI ausgelesen.'
-                : 'Für Bilder optional AI_OCR_API_KEY (OpenAI-kompatible API) setzen; PDFs und E-Rechnungen werden ohne KI gelesen.'}
-            </span>
+            <span className="next-step-label">Übergaben</span>
+            <strong>{counts.handovers.total}</strong>
+            <span className="cell-sub">LV-Übergaben als Rechnungsentwurf an Lexware Office</span>
           </div>
         </div>
         {syncResult && (
@@ -413,9 +309,92 @@ export default function AccountingLexware() {
           </div>
         )}
         <p className="cell-sub accounting-footnote">
-          Hinweis: Die Übertragung von Belegen aus dem Posteingang erfolgt über die Lexware-Dateiablage als Buchhaltungsbeleg („Zu prüfen“). Rechnungen werden mit
-          Status „Offen“ an Lexware Office übergeben; dort werden je nach Kontakt PDF- oder XRechnung-Dokumente erzeugt.
+          Hinweis: Beim Übergeben wird in Lexware Office ein Rechnungsentwurf mit den LV-Positionen (ohne Bedarfspositionen)
+          angelegt. Rechnungsnummer, Finalisierung, E-Rechnung und die GoBD-Ablage erfolgen ausschließlich in Lexware Office.
         </p>
+      </section>
+
+      <section className="card accounting-setup-card">
+        <div className="accounting-setup-head">
+          <div className="accounting-setup-icon">
+            <FileText size={20} />
+          </div>
+          <div>
+            <h3>Übergaben an Lexware Office</h3>
+            <p className="cell-sub">
+              Zuletzt aus dem Leistungsverzeichnis eines Projekts als Rechnungsentwurf übergeben.
+            </p>
+          </div>
+        </div>
+        {handovers.length === 0 ? (
+          <p className="muted accounting-footnote">Noch keine Übergaben. Öffne ein Projekt → Leistungsverzeichnis → „Rechnung in Lexware Office“.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table accounting-table">
+              <thead>
+                <tr>
+                  <th>Übergeben</th>
+                  <th>Projekt</th>
+                  <th>Empfänger</th>
+                  <th className="num">Netto</th>
+                  <th className="num">Brutto</th>
+                  <th>Lexware-Beleg</th>
+                  <th className="actions-col">Aktion</th>
+                </tr>
+              </thead>
+              <tbody>
+                {handovers.map((h) => {
+                  const meta = VOUCHER_STATUS[h.voucher_status] || { label: h.voucher_status || 'Entwurf', tone: 'gray' };
+                  return (
+                    <tr key={h.id}>
+                      <td className="nowrap">
+                        {fmtDateTime(h.created_at)}
+                        {h.created_by_name && <span className="cell-sub cell-block">{h.created_by_name}</span>}
+                      </td>
+                      <td>
+                        {h.project_name ? (
+                          <>
+                            <span>{h.project_name}</span>
+                            <span className="cell-sub cell-block">{h.project_number}</span>
+                          </>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                      <td>{h.recipient_name}</td>
+                      <td className="num nowrap">{fmtEuro(h.net_total)}</td>
+                      <td className="num nowrap">
+                        <strong>{fmtEuro(h.gross_total)}</strong>
+                      </td>
+                      <td>
+                        <span className={`badge badge-${meta.tone}`}>
+                          <span className="badge-dot" />
+                          {meta.label}
+                        </span>
+                        {h.voucher_number && <span className="cell-sub cell-block">{h.voucher_number}</span>}
+                      </td>
+                      <td className="actions-col">
+                        {h.edit_url ? (
+                          <a
+                            className="btn btn-sm btn-ghost"
+                            href={h.edit_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Rechnungsentwurf in Lexware Office öffnen"
+                          >
+                            <ExternalLink size={14} /> Öffnen
+                          </a>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

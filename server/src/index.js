@@ -23,8 +23,6 @@ import projectFileRoutes from './routes/projectFiles.js';
 import kalkulationRoutes from './routes/kalkulation.js';
 import jahresplanungRoutes from './routes/jahresplanung.js';
 import dashboardRoutes from './routes/dashboard.js';
-import inboxRoutes from './routes/inbox.js';
-import invoiceRoutes from './routes/invoices.js';
 import lexwareRoutes from './routes/lexware.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -58,8 +56,6 @@ app.use('/api/project-files', projectFileRoutes);
 app.use('/api/kalkulation/jahresplanungen', jahresplanungRoutes);
 app.use('/api/kalkulation', kalkulationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/inbox', inboxRoutes);
-app.use('/api/invoices', invoiceRoutes);
 app.use('/api/lexware', lexwareRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' }));

@@ -20,7 +20,6 @@
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^11.4.1",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^3.11.174",
     "pdfkit": "^0.21.0",
     "pg": "^8.16.3"
   }

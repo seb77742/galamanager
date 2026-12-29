@@ -36,6 +36,7 @@ import {
   Gauge,
   ClipboardCheck,
   ShoppingCart,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -45,6 +46,7 @@ import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import ProjectCockpit from '../components/ProjectCockpit.jsx';
 import InlinePriceInput from '../components/InlinePriceInput.jsx';
+import LexwareInvoiceModal from '../components/LexwareInvoiceModal.jsx';
 import { MaterialFormModal } from './Materials.jsx';
 import {
   Avatar,
@@ -3633,6 +3635,8 @@ function ProjectDetailInner({ initialSection = '' }) {
   const [projectFiles, setProjectFiles] = useState([]);
   const [lvTitles, setLvTitles] = useState([]);
   const [lvHeader, setLvHeader] = useState(() => emptyLvHeader());
+  const [lexwareHandovers, setLexwareHandovers] = useState([]);
+  const [lexwareModalOpen, setLexwareModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -3737,8 +3741,10 @@ function ProjectDetailInner({ initialSection = '' }) {
       api(`/project-devices${qs({ project_id: id })}`),
       api(`/bautagebuch${qs({ project_id: id })}`),
       api(`/project-files${qs({ project_id: id })}`),
+      // Letzte LV-Übergaben an Lexware Office (nur Admin/Bauleiter)
+      canPlan ? api(`/lexware/handovers${qs({ project_id: id, limit: 3 })}`) : Promise.resolve({ handovers: [] }),
     ])
-      .then(([p, t, m, l, dn, dev, pd, bt, pf]) => {
+      .then(([p, t, m, l, dn, dev, pd, bt, pf, lh]) => {
         if (!alive) return;
         setProject(p.project);
         setEntries(t.entries);
@@ -3746,6 +3752,7 @@ function ProjectDetailInner({ initialSection = '' }) {
         setMaterials(m.materials);
         setLvTitles(l.titles || []);
         setLvHeader(l.header || emptyLvHeader());
+        setLexwareHandovers(lh.handovers || []);
         setNotes(dn.notes);
         setDevices(dev.devices);
         setProjectDevices(pd.items);
@@ -4853,6 +4860,19 @@ function ProjectDetailInner({ initialSection = '' }) {
         actions={
           canPlan ? (
             <>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => setLexwareModalOpen(true)}
+                disabled={lvPositionCount === 0}
+                title={
+                  lvPositionCount === 0
+                    ? 'Zuerst LV-Positionen anlegen – danach als Rechnungsentwurf an Lexware Office übergeben'
+                    : 'LV-Positionen als Rechnungsentwurf an Lexware Office übergeben (finalisiert wird in Lexware Office)'
+                }
+              >
+                <ExternalLink size={15} /> Rechnung in Lexware Office
+              </button>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGaebOpen(true)}>
                 <Upload size={15} /> GAEB importieren
               </button>
@@ -4911,6 +4931,33 @@ function ProjectDetailInner({ initialSection = '' }) {
             </div>
           </dl>
         </div>
+
+        {canPlan && lexwareHandovers.length > 0 && (
+          <div className="lv-lexware-handovers">
+            <div className="lv-lexware-handovers-head">
+              <span className="lv-lexware-handovers-title">
+                <ExternalLink size={14} /> Übergaben an Lexware Office
+              </span>
+              <span className="cell-sub">Rechnungsentwürfe – Finalisierung und Nummerierung in Lexware Office</span>
+            </div>
+            <ul>
+              {lexwareHandovers.map((h) => (
+                <li key={h.id}>
+                  <span>
+                    <strong>{fmtEuro(h.net_total)} netto</strong> · {h.item_count} {h.item_count === 1 ? 'Position' : 'Positionen'} ·{' '}
+                    {fmtDate(h.issue_date)}
+                    {h.created_by_name ? ` · ${h.created_by_name}` : ''}
+                  </span>
+                  {h.edit_url && (
+                    <a className="btn btn-sm btn-ghost" href={h.edit_url} target="_blank" rel="noreferrer">
+                      Entwurf öffnen <ExternalLink size={13} />
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {lvTitleCount === 0 ? (
           <EmptyState
@@ -4996,6 +5043,16 @@ function ProjectDetailInner({ initialSection = '' }) {
           existingPositions={lvPositionCount}
           onClose={() => setGaebOpen(false)}
           onSaved={reload}
+        />
+      )}
+
+      {lexwareModalOpen && (
+        <LexwareInvoiceModal
+          project={project}
+          lvHeader={lvHeader}
+          lvTitles={lvTitles}
+          onClose={() => setLexwareModalOpen(false)}
+          onCreated={reload}
         />
       )}
 

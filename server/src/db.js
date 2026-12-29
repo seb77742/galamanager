@@ -1048,6 +1048,30 @@ CREATE TABLE IF NOT EXISTS invoice_counters (
   year INTEGER PRIMARY KEY,
   last_no INTEGER NOT NULL DEFAULT 0
 );
+
+-- Übergaben des Projekt-Leistungsverzeichnisses als Rechnungsentwurf an Lexware Office.
+-- In Galamanager werden keine Rechnungen geführt; hier wird nur die Übergabe protokolliert.
+CREATE TABLE IF NOT EXISTS lexware_invoice_handovers (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  lexware_invoice_id TEXT,
+  lexware_resource_uri TEXT,
+  voucher_status TEXT,
+  voucher_number TEXT,
+  recipient_name TEXT,
+  issue_date DATE,
+  service_date DATE,
+  payment_term_days INTEGER,
+  tax_rate NUMERIC(5,2),
+  currency TEXT NOT NULL DEFAULT 'EUR',
+  net_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tax_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  gross_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lexware_invoice_handovers_project ON lexware_invoice_handovers(project_id);
 `;
 
 const COLORS = {

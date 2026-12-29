@@ -1,30 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   Clock,
   BookOpen,
   Camera,
   Play,
   Square,
-  Trash2,
   Save,
   MapPin,
   RefreshCw,
   ImagePlus,
-  CheckCircle2,
-  AlertTriangle,
 } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { ACTIVITY_SUGGESTIONS, fmtDate, fmtHours, todayISO } from '../lib/format.js';
-import { ConfirmDialog, Field, Loading } from '../components/ui.jsx';
-
-const TIME_STATUS = {
-  eingereicht: ['Offen', 'amber'],
-  genehmigt: ['Genehmigt', 'green'],
-  abgelehnt: ['Abgelehnt', 'red'],
-};
+import { ACTIVITY_SUGGESTIONS, todayISO } from '../lib/format.js';
+import { Field, Loading } from './ui.jsx';
 
 const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -43,6 +32,13 @@ function fmtTimeStamp(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
   return new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' }).format(d);
+}
+
+function pickProjectId(projects, preferredId) {
+  const pref = preferredId !== null && preferredId !== undefined ? String(preferredId) : '';
+  if (pref && projects.some((p) => String(p.id) === pref)) return pref;
+  const preferred = projects.find((p) => p.status === 'laufend') || projects[0];
+  return preferred ? String(preferred.id) : '';
 }
 
 function readFileDataUrl(file) {
@@ -111,15 +107,14 @@ function ProjectSelect({ projects, value, onChange, id = 'mobile-project' }) {
   );
 }
 
-function defaultProjectId(projects) {
-  const preferred = projects.find((p) => p.status === 'laufend') || projects[0];
-  return preferred ? String(preferred.id) : '';
-}
-
-function TimeMobile({ projects, user }) {
+/**
+ * Kompakte Zeiterfassung wie in der Mobilansicht – wird oben auf der Seite „Zeiterfassung“ verwendet.
+ * Das zugeteilte Projekt (defaultProjectId) ist vorausgewählt, sofern vorhanden.
+ */
+export function QuickTimeCapture({ projects = [], defaultProjectId = '', onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState(() => ({
-    project_id: defaultProjectId(projects),
+    project_id: pickProjectId(projects, defaultProjectId),
     date: todayISO(),
     start_time: currentTime(),
     end_time: '',
@@ -127,33 +122,8 @@ function TimeMobile({ projects, user }) {
     activity: '',
     note: '',
   }));
-  const [entries, setEntries] = useState([]);
-  const [loadingEntries, setLoadingEntries] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    const day = todayISO();
-    api(`/time-entries?from=${day}&to=${day}`)
-      .then((d) => {
-        if (!alive) return;
-        const own = (d.entries || []).filter((e) => e.user_id === user.id);
-        setEntries(own);
-      })
-      .catch((err) => {
-        if (alive) setError(err.message);
-      })
-      .finally(() => {
-        if (alive) setLoadingEntries(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [reloadKey, user.id]);
 
   function set(key) {
     return (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -195,7 +165,7 @@ function TimeMobile({ projects, user }) {
         activity: '',
         note: '',
       }));
-      setReloadKey((k) => k + 1);
+      onSaved?.();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -203,166 +173,74 @@ function TimeMobile({ projects, user }) {
     }
   }
 
-  async function confirmDelete() {
-    if (!deleting) return;
-    setDeleteBusy(true);
-    setError('');
-    try {
-      await api(`/time-entries/${deleting.id}`, { method: 'DELETE' });
-      toast('Zeiteintrag wurde gelöscht.');
-      setDeleting(null);
-      setReloadKey((k) => k + 1);
-    } catch (err) {
-      setError(err.message);
-      setDeleting(null);
-    } finally {
-      setDeleteBusy(false);
-    }
-  }
-
   return (
-    <div className="mobile-tab-body">
-      <form onSubmit={submit} className="card mobile-card form">
-        <div className="mobile-card-head">
-          <div className="mobile-card-icon">
-            <Clock size={20} />
-          </div>
-          <div>
-            <h3>Zeiterfassung</h3>
-            <p className="cell-sub">Arbeitszeit schnell erfassen – Start/Stopp oder Zeiten eintragen.</p>
-          </div>
+    <form onSubmit={submit} className="card mobile-card form quick-time-card">
+      <div className="mobile-card-head">
+        <div className="mobile-card-icon">
+          <Clock size={20} />
         </div>
-        <ProjectSelect projects={projects} value={form.project_id} onChange={(v) => setForm((f) => ({ ...f, project_id: v }))} />
-        <div className="form-grid form-grid-2">
-          <Field label="Datum" required>
-            <input type="date" value={form.date} onChange={set('date')} required />
-          </Field>
-          <Field label="Pause (Min.)">
-            <input type="number" min="0" max="600" step="5" value={form.break_minutes} onChange={set('break_minutes')} inputMode="numeric" />
-          </Field>
+        <div>
+          <h3>Zeiterfassung</h3>
+          <p className="cell-sub">Arbeitszeit schnell erfassen – Start/Stopp oder Zeiten eintragen.</p>
         </div>
-        <div className="mobile-time-row">
-          <Field label="Von" required>
-            <input type="time" value={form.start_time} onChange={set('start_time')} required />
-          </Field>
-          <Field label="Bis" required>
-            <input type="time" value={form.end_time} onChange={set('end_time')} required />
-          </Field>
-          <div className="mobile-time-buttons">
-            <button type="button" className="btn btn-ghost mobile-timer-btn" onClick={startNow}>
-              <Play size={16} /> Start
-            </button>
-            <button type="button" className="btn btn-ghost mobile-timer-btn" onClick={stopNow} disabled={!form.start_time}>
-              <Square size={16} /> Stopp
-            </button>
-          </div>
+      </div>
+      <div className="form-grid form-grid-2">
+        <ProjectSelect
+          projects={projects}
+          value={form.project_id}
+          onChange={(v) => setForm((f) => ({ ...f, project_id: v }))}
+          id="quick-time-project"
+        />
+        <Field label="Datum" required>
+          <input type="date" value={form.date} onChange={set('date')} required />
+        </Field>
+      </div>
+      <div className="mobile-time-row">
+        <Field label="Von" required>
+          <input type="time" value={form.start_time} onChange={set('start_time')} required />
+        </Field>
+        <Field label="Bis" required>
+          <input type="time" value={form.end_time} onChange={set('end_time')} required />
+        </Field>
+        <div className="mobile-time-buttons">
+          <button type="button" className="btn btn-ghost mobile-timer-btn" onClick={startNow}>
+            <Play size={16} /> Start
+          </button>
+          <button type="button" className="btn btn-ghost mobile-timer-btn" onClick={stopNow} disabled={!form.start_time}>
+            <Square size={16} /> Stopp
+          </button>
         </div>
+      </div>
+      <div className="form-grid form-grid-2">
+        <Field label="Pause (Min.)">
+          <input type="number" min="0" max="600" step="5" value={form.break_minutes} onChange={set('break_minutes')} inputMode="numeric" />
+        </Field>
         <Field label="Tätigkeit">
-          <input
-            list="mobile-activities"
-            value={form.activity}
-            onChange={set('activity')}
-            placeholder="z. B. Pflasterarbeiten"
-          />
-          <datalist id="mobile-activities">
+          <input list="quick-time-activities" value={form.activity} onChange={set('activity')} placeholder="z. B. Pflasterarbeiten" />
+          <datalist id="quick-time-activities">
             {ACTIVITY_SUGGESTIONS.map((a) => (
               <option key={a} value={a} />
             ))}
           </datalist>
         </Field>
-        <Field label="Notiz" hint="optional">
-          <input value={form.note} onChange={set('note')} placeholder="z. B. Bereich Einfahrt" />
-        </Field>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary mobile-submit" disabled={busy || projects.length === 0}>
-            <Save size={16} /> {busy ? 'Speichern …' : 'Zeit speichern'}
-          </button>
-        </div>
-      </form>
-
-      <div className="card mobile-card">
-        <div className="mobile-card-head">
-          <div className="mobile-card-icon">
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <h3>Heute erfasst</h3>
-            <p className="cell-sub">{fmtDate(todayISO())} · deine Zeiteinträge</p>
-          </div>
-          <div className="spacer" />
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => setReloadKey((k) => k + 1)}
-            title="Aktualisieren"
-          >
-            <RefreshCw size={15} />
-          </button>
-        </div>
-        {loadingEntries ? (
-          <Loading label="Einträge werden geladen …" />
-        ) : entries.length === 0 ? (
-          <p className="muted mobile-empty">Für heute sind noch keine eigenen Zeiten erfasst.</p>
-        ) : (
-          <ul className="mobile-entry-list">
-            {entries.map((entry) => {
-              const st = TIME_STATUS[entry.status] || [entry.status, 'gray'];
-              const canDelete = user.role !== 'mitarbeiter' || entry.status !== 'genehmigt';
-              return (
-                <li key={entry.id} className="mobile-entry">
-                  <div className="mobile-entry-main">
-                    <strong>{entry.project_name}</strong>
-                    <span className="cell-sub">
-                      {entry.start_time || '–'} – {entry.end_time || '–'} · {fmtHours(entry.hours)}
-                      {entry.activity ? ` · ${entry.activity}` : ''}
-                    </span>
-                    {entry.note && <span className="cell-sub">{entry.note}</span>}
-                  </div>
-                  <div className="mobile-entry-side">
-                    <span className={`badge badge-${st[1]}`}>
-                      <span className="badge-dot" />
-                      {st[0]}
-                    </span>
-                    {canDelete && (
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn-danger"
-                        title="Zeiteintrag löschen"
-                        onClick={() => setDeleting(entry)}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </div>
-
-      {deleting && (
-        <ConfirmDialog
-          title="Zeiteintrag löschen?"
-          confirmLabel="Eintrag löschen"
-          busy={deleteBusy}
-          onCancel={() => setDeleting(null)}
-          onConfirm={confirmDelete}
-        >
-          <p>
-            Soll der Eintrag <strong>{deleting.project_name}</strong> ({deleting.start_time || '–'} – {deleting.end_time || '–'}) gelöscht
-            werden?
-          </p>
-        </ConfirmDialog>
-      )}
-    </div>
+      <Field label="Notiz" hint="optional">
+        <input value={form.note} onChange={set('note')} placeholder="z. B. Bereich Einfahrt" />
+      </Field>
+      {error && <div className="alert alert-error">{error}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn btn-primary mobile-submit" disabled={busy || projects.length === 0}>
+          <Save size={16} /> {busy ? 'Speichern …' : 'Zeit speichern'}
+        </button>
+      </div>
+    </form>
   );
 }
 
-function DiaryMobile({ projects }) {
+/** Bautagebuch-Schnelleingabe (eigene Seite /bautagebuch, früher Teil der Mobilansicht) */
+export function DiaryMobile({ projects = [], defaultProjectId = '' }) {
   const toast = useToast();
-  const [projectId, setProjectId] = useState(() => defaultProjectId(projects));
+  const [projectId, setProjectId] = useState(() => pickProjectId(projects, defaultProjectId));
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState({ behinderungen: '', anordnungen: '', bemerkungen: '' });
   const [meta, setMeta] = useState(null);
@@ -479,9 +357,10 @@ function DiaryMobile({ projects }) {
   );
 }
 
-function PhotosMobile({ projects }) {
+/** Baustellenfotos (eigene Seite /fotos, früher Teil der Mobilansicht) */
+export function PhotosMobile({ projects = [], defaultProjectId = '' }) {
   const toast = useToast();
-  const [projectId, setProjectId] = useState(() => defaultProjectId(projects));
+  const [projectId, setProjectId] = useState(() => pickProjectId(projects, defaultProjectId));
   const [picked, setPicked] = useState(null);
   const [note, setNote] = useState('');
   const [coords, setCoords] = useState(null);
@@ -489,7 +368,7 @@ function PhotosMobile({ projects }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [recent, setRecent] = useState([]);
-  const [recentLoading, setRecentLoading] = useState(false);
+  const [recentLoading, setRecentLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
@@ -693,110 +572,6 @@ function PhotosMobile({ projects }) {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-const TABS = [
-  ['zeit', 'Zeiterfassung', Clock],
-  ['tagebuch', 'Bautagebuch', BookOpen],
-  ['fotos', 'Fotos', Camera],
-];
-
-export default function Mobile() {
-  const { user } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const raw = searchParams.get('tab');
-  const tab = TABS.some(([key]) => key === raw) ? raw : 'zeit';
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
-  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
-
-  useEffect(() => {
-    let alive = true;
-    api('/projects')
-      .then((res) => {
-        if (!alive) return;
-        setProjects(res.projects || []);
-        setError('');
-      })
-      .catch((err) => {
-        if (alive) setError(err.message);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [reloadKey]);
-
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-
-  function selectTab(key) {
-    setSearchParams(key === 'zeit' ? {} : { tab: key }, { replace: true });
-  }
-
-  if (loading) return <Loading label="Mobile Ansicht wird geladen …" />;
-
-  return (
-    <div className="page mobile-page">
-      {!online && (
-        <div className="alert alert-warn alert-row">
-          <span>
-            <AlertTriangle size={15} /> Du bist offline – Einträge können erst nach Wiederherstellung der Verbindung gespeichert werden.
-          </span>
-        </div>
-      )}
-      {error && (
-        <div className="alert alert-error alert-row">
-          <span>Mobile Ansicht konnte nicht geladen werden: {error}</span>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => {
-              setLoading(true);
-              setReloadKey((k) => k + 1);
-            }}
-          >
-            <RefreshCw size={15} /> Erneut versuchen
-          </button>
-        </div>
-      )}
-
-      <div className="mobile-tabs" role="tablist" aria-label="Mobilbereich wählen">
-        {TABS.map(([key, label, Icon]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            className={`mobile-tab ${tab === key ? 'is-active' : ''}`}
-            onClick={() => selectTab(key)}
-          >
-            <Icon size={19} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-
-      {projects.length === 0 && (
-        <div className="alert alert-info">Es sind noch keine Projekte vorhanden. Bitte zuerst in der Verwaltung ein Projekt anlegen.</div>
-      )}
-      {tab === 'zeit' && <TimeMobile projects={projects} user={user} />}
-      {tab === 'tagebuch' && <DiaryMobile projects={projects} />}
-      {tab === 'fotos' && <PhotosMobile projects={projects} />}
     </div>
   );
 }

@@ -21,11 +21,11 @@ Die Oberfläche ist durchgängig deutsch.
 | **Adressen** (Navigation) | Adressverzeichnis mit Unterscheidung **Kunde** / **Lieferant** / **Mitarbeiter**: Firma/Name, Ansprechpartner, Straße, PLZ/Ort, **Telefon (geschäftlich), Telefon 2 (geschäftlich), Mobiltelefon, Fax (geschäftlich), E-Mail 1, E-Mail 2, Webseite/Homepage**, Notiz; Suche und Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt. Adressen der Art **Mitarbeiter** lassen sich im Bereich **Mitarbeiter** mit einer Person verknüpfen |
 | **Geräte** (Navigation) | **Geräteliste des Betriebs** mit Unterscheidung **Gerät** (mit **Preis / Zeitwert** in €/h, optional) und **Kleingerät** (wird pauschal erfasst – ohne Preis/Zeitwert); Suche, Art-Filter; erfassen, bearbeiten, löschen (Admin/Bauleiter); für Mitarbeiter schreibgeschützt; in den Projektdetails können alle Rollen über „+ Gerät hinzufügen“ Geräte verbuchen (auch mehrfach). **Preis/Zeitwert (€/h) sehen nur Admin und Bauleiter** – Mitarbeiter bekommen ihn weder in der Oberfläche noch über die API (`hourly_rate: null`); in der Projekt-Geräteliste wird er niemandem angezeigt. Geräte mit Preis werden in den Kalkulations-Stammdaten (Kostenart Gerät) angeboten. Geräte erscheinen in der Geräteliste der Projekte und können in der Einsatzplanung zugeordnet werden |
 | **Mitarbeiter** | Team-Karten mit Rolle, Kontakt, Wochenstunden und Ist-Stunden der Woche; Anlegen, Bearbeiten, Deaktivieren, Löschen (nur Admin); Felder **Eintritt** und **Austritt** (optional) für anteiliges Soll und Urlaub; **Lohn oder Gehalt** (nur für Administratoren sichtbar und bearbeitbar); **Adresse (Mitarbeiter)** (optional mit einer Adresse der Art „Mitarbeiter“ verknüpfbar, auf der Team-Karte als Link zu den Adressen sichtbar) |
-| **Zeiterfassung** | Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
+| **Zeiterfassung** | **Aufbau:** ganz oben die kompakte **Zeiterfassung** wie in der Mobilansicht (Projekt, Datum, Von/Bis mit Start/Stopp, Pause, Tätigkeit, Notiz; das heute zugeteilte Projekt ist vorausgewählt), danach **Zeiteinträge**, **Soll & Saldo** und **Urlaubsübersicht**. Wochen-, Monats- und Jahresansicht mit Summen (erfasst / genehmigt / offen / abgelehnt), Filtern, Erfassen mit Von/Bis/Pause oder direkter Stundeneingabe, Prüfung auf zeitliche Überschneidungen, Soll-/Ist-Vergleich mit Über- und Minusstunden (Feiertage mindern das Soll, Urlaub und Krankheit werden auf die erfassten Stunden angerechnet), Urlaubsübersicht (genommen / verblieben), Genehmigen/Ablehnen mit Begründung (Admin/Bauleiter) |
 | **Einsatzplanung** | Wochenraster (Mo–So) mit **mehreren Projekten pro Mitarbeiter und Tag** („Weiterer Einsatz“), farbige Projektkarten, Klick auf freie Zelle zum Planen, Klick auf Einsatz zum Bearbeiten/Entfernen; **Gerätezuordnung** zu einzelnen Einsätzen und **Kolonnen** aus mehreren Mitarbeitern und Geräten; Geräte und Kolonnen-Namen erscheinen auf den Karten; für Mitarbeiter schreibgeschützt |
 
 | **Buchhaltung** (Navigation, nur Admin/Bauleiter) | Drei Reiter: **Posteingang** (digitaler Belegeingang mit automatischer Erkennung: PDF-Text, E-Rechnung XML (XRechnung/ZUGFeRD) und optional KI/OCR für Bilder; Workflow Neu / Geprüft / Freigegeben / Abgelehnt; Zuordnung zu Projekt und Adresse; Originaldatei; Übertragung an Lexware Office), **Rechnungen** (Entwurf, Positionen manuell oder aus dem Projekt-LV, Kunden-Adresse, Finalisierung, Status Offen / Bezahlt / Storniert, PDF, **E-Rechnung als XRechnung-XML**, Übertragung an Lexware Office, Lexware-Dateiabruf) und **Lexware Office** (API-Schlüssel, Verbindungstest, Rechnungssteller-Stammdaten für PDF/XRechnung, Kontaktesynchronisation Kunden/Lieferanten). Mitarbeiter haben keinen Zugriff (kein Menüpunkt, API `403`) |
-| **Mobil & PWA** (`/mobil`) | Installierbare **Progressive Web App** (Manifest, Service Worker, Icons, Theme-Farbe, mobile Schnellnavigation): Schnellzugriff auf **Zeiterfassung** (Start/Stopp, Von/Bis, Pause, Tätigkeit, eigene Tageseinträge), **Bautagebuch** (Behinderungen, Anordnungen, Bemerkungen je Tag) und **Baustellenfotos** (Kamera/Galerie, optionale Verkleinerung großer Fotos, GPS/EXIF, direkt in die Bauakte Kategorie „Bilder“). Start-URL der installierten App ist `/mobil` |
+| **PWA & mobile Schnellnavigation** | Installierbare **Progressive Web App** (Manifest, Service Worker, Icons, Theme-Farbe; Start-URL `/`). Kein eigener Menüpunkt/keine Seite „Mobil“ mehr. Auf kleinen Displays erscheint eine feste **untere Leiste** mit **Dashboard**, **Projekte** (öffnet automatisch das heute zugeteilte Projekt aus der Einsatzplanung, sonst die Projektliste), **Bautagebuch** (`/bautagebuch`), **Fotos** (`/fotos`) und **Zeiten** (`/zeiterfassung`). Die Bereiche Bautagebuch (Behinderungen, Anordnungen, Bemerkungen je Tag) und Fotos (Kamera/Galerie, optionale Verkleinerung großer Fotos, GPS/EXIF, Upload in die Bauakte Kategorie „Bilder“) behalten Layout und Inhalt der früheren Mobilansicht. In **Zeiterfassung**, **Bautagebuch** und **Fotos** ist das heute zugeteilte Projekt vorausgewählt, sofern vorhanden |
 
 ### Rollen & Rechte
 
@@ -117,6 +117,8 @@ Die Oberfläche ist durchgängig deutsch.
 
 **Ansichten & Sollarbeitszeit**
 
+- **Seitenaufbau:** Ganz oben steht die **Zeiterfassung** als Schnellerfassung (wie in der Mobilansicht, mit
+  vorausgewähltem zugeteiltem Projekt), danach folgen **Zeiteinträge**, **Soll & Saldo** und **Urlaubsübersicht**.
 - Die Zeiterfassung hat drei Ansichten: **Woche**, **Monat** und **Jahr** (umschaltbar oben links, Navigation mit
   Pfeilen und „Heute“). Die Jahresansicht zeigt zusätzlich eine Monatsaufstellung für einen wählbaren Mitarbeiter.
 - Die **Sollarbeitszeit** (Wochenstunden, z. B. 40 Std.) und die **vertraglich vereinbarten Urlaubstage pro Jahr**
@@ -505,25 +507,35 @@ Die Oberfläche ist durchgängig deutsch.
   - **Hinweis:** E-Rechnungen (XRechnung/ZUGFeRD) für den Versand über Lexware setzen in Lexware einen
     entsprechend eingerichteten Kontakt (Leitweg-ID/Lieferantennummer) voraus; für die lokale XRechnung-XML gilt
     die oben beschriebene Prüfung der Stammdaten.
-- **Mobile PWA (Zeiterfassung, Bautagebuch & Fotos):**
+- **PWA & mobile Schnellnavigation (Zeiterfassung, Bautagebuch & Fotos):**
   - **Installierbar:** `public/manifest.webmanifest` (Name, Icons 192/512, Theme-Farbe, `display: standalone`,
-    Start `/mobil`, Shortcuts für Zeit/Bautagebuch/Fotos), Service Worker `public/sw.js` (App-Shell-Cache,
-    Offline-Fallback für Navigationen, API-Aufrufe werden nie gecacht), Meta-Tags in `index.html`, Icons
-    `/icons/icon-192.png` und `/icons/icon-512.png`. Registrierung des Service Workers im Produktionsbuild;
-    auf kleinen Displays erscheint eine feste Schnellnavigation (Dashboard, Projekte, Mobil, Zeiten).
-  - **Bereich `/mobil`** (alle Rollen, Menüpunkt „Mobil“): drei Reiter **Zeiterfassung**, **Bautagebuch**, **Fotos**.
-    - **Zeiterfassung:** Projekt, Datum, Von/Bis (Start/Stopp-Buttons setzen die aktuelle Uhrzeit), Pause,
-      Tätigkeit, Notiz; Speichern über die bestehende Zeiterfassung (`POST /api/time-entries`, Überschneidungs- und
-      Rollenprüfung bleibt erhalten); Liste der eigenen Tageseinträge inkl. Löschen (Mitarbeiter nur eigene, nicht
-      genehmigte).
-    - **Bautagebuch:** Projekt und Datum wählen, bestehende Eintragungen laden (`GET /api/bautagebuch/notes`) und
-      Behinderungen/Bedenken, Anordnungen durch den Auftraggeber sowie Bemerkungen speichern
-      (`PUT /api/bautagebuch/notes`; genehmigte Tage bleiben gesperrt).
-    - **Fotos:** Foto aufnehmen (`capture="environment"`) oder aus der Galerie wählen; große Bilder (> 6 MB oder
-      > 2600 px) werden im Browser auf max. 2000 px verkleinert, kleinere Originale inkl. EXIF-GPS unverändert
-      gesendet. Optional Gerätestandort per Standortabfrage (`latitude`/`longitude`). Upload in die Bauakte
-      (Kategorie **Bilder**, `POST /api/project-files`) für alle Rollen, danach Anzeige der letzten Projektfotos.
-      Offline-Hinweis bei fehlender Verbindung; gespeichert wird erst online.
+    Start `/`, Shortcuts für `/zeiterfassung`, `/bautagebuch` und `/fotos`), Service Worker `public/sw.js`
+    (App-Shell-Cache `galamanager-shell-v2`, Offline-Fallback für Navigationen, API-Aufrufe werden nie gecacht),
+    Meta-Tags in `index.html`, Icons `/icons/icon-192.png` und `/icons/icon-512.png`. Registrierung des Service
+    Workers im Produktionsbuild.
+  - **Kein Bereich „Mobil“ mehr:** Der frühere Menüpunkt und die Seite `/mobil` sind entfernt. Auf kleinen
+    Displays bleibt die feste **untere Schnellnavigation** mit fünf Buttons: **Dashboard**, **Projekte**,
+    **Bautagebuch**, **Fotos** und **Zeiten**.
+  - **Projekte-Button öffnet das zugeteilte Projekt:** `GET /api/planning/active-project` liefert das heute
+    (Europe/Berlin) zugeteilte Projekt des angemeldeten Benutzers – bevorzugt der aktuell laufende Einsatz
+    (Zeitfenster bzw. ganztägig), sonst der nächste Einsatz heute bzw. der zuletzt beendete. Die untere Leiste
+    verlinkt dann direkt auf `/projekte/<id>`; ohne heutige Zuteilung auf die Projektliste `/projekte`.
+  - **Bautagebuch (`/bautagebuch`, alle Rollen):** eigene Seite mit dem Layout und Inhalt der früheren
+    Mobilansicht – Projekt (zugeteiltes Projekt vorausgewählt) und Datum, bestehende Eintragungen laden
+    (`GET /api/bautagebuch/notes`), Behinderungen/Bedenken, Anordnungen durch den Auftraggeber sowie Bemerkungen
+    speichern (`PUT /api/bautagebuch/notes`; genehmigte Tage bleiben gesperrt).
+  - **Fotos (`/fotos`, alle Rollen):** eigene Seite mit dem Layout und Inhalt der früheren Mobilansicht – Foto
+    aufnehmen (`capture="environment"`) oder aus der Galerie wählen; große Bilder (> 6 MB oder > 2600 px) werden
+    im Browser auf max. 2000 px verkleinert, kleinere Originale inkl. EXIF-GPS unverändert gesendet. Optional
+    Gerätestandort per Standortabfrage (`latitude`/`longitude`). Upload in die Bauakte (Kategorie **Bilder**,
+    `POST /api/project-files`) für alle Rollen, danach Anzeige der letzten Projektfotos des vorausgewählten
+    Projekts. Offline-Hinweis bei fehlender Verbindung; gespeichert wird erst online.
+  - **Zeiterfassung:** Die Seite `/zeiterfassung` beginnt ganz oben mit der kompakten **Schnellerfassung** wie in
+    der Mobilansicht (Projekt, Datum, Von/Bis mit Start/Stopp-Buttons, Pause, Tätigkeit, Notiz; Speichern über
+    `POST /api/time-entries` mit Überschneidungs- und Rollenprüfung). Danach folgen die Bereiche **Zeiteinträge**
+    (mit Zeitraum-/Ansichtsumschaltung, Filtern und Aktionen), **Soll & Saldo** und **Urlaubsübersicht** (in der
+    Jahresansicht zusätzlich die Monatsaufstellung). Das heute zugeteilte Projekt ist in der Schnellerfassung
+    vorausgewählt, sofern vorhanden, sonst das erste laufende bzw. erste Projekt.
 
 **Adressen**
 
@@ -1173,6 +1185,7 @@ Alle Endpunkte unter `/api`, Authentifizierung per Cookie `gm_token`.
 | `POST /bautagebuch/review` | Bautagebuch-Tag prüfen: `{ project_id, date, decision: 'genehmigt' \| 'abgelehnt' \| 'offen', review_note? }` („offen“ = Genehmigung/Ablehnung zurücksetzen; Vermerk max. 2.000 Zeichen) → `{ review: { project_id, date, status, review_note, reviewed_by_name, reviewed_at } }` | Admin, Bauleiter |
 | `POST/PUT/DELETE /bautagebuch[/:id]` | Zuordnungen anlegen/ändern/löschen – bei genehmigtem Tag `409` (gesperrt); Änderungen an abgelehntem Tag setzen ihn auf „offen“ zurück | angemeldet |
 | `GET /planning?from&to` | Einsatzplanung im Zeitraum inkl. `crew_id`, `crew_name` und `devices` (Mitarbeiter: nur eigene; `hourly_rate` dort immer `null`); zusätzlich `absences: [{ id, user_id, user_name, type, date_from, date_to }]` (nur genehmigte Abwesenheiten im Zeitraum; Mitarbeiter nur eigene) für Anzeige und Konfliktprüfung | angemeldet |
+| `GET /planning/active-project` | Heute (Europe/Berlin) zugeteiltes Projekt des angemeldeten Benutzers: bevorzugt aktuell laufender Einsatz (Zeitfenster oder ganztägig), sonst nächster Einsatz heute bzw. zuletzt beendeter → `{ date, project: { id, name, project_number, color, start_time, end_time } \| null }`; Grundlage für die Vorauswahl in Zeiterfassung/Bautagebuch/Fotos und den Projekte-Button der unteren Leiste | angemeldet |
 | `POST/PUT/DELETE /planning[/:id]` | Einsätze planen/ändern/löschen `{ project_id, user_id, date, start_time, end_time, note, device_ids?: [...] }`; Geräte werden dem Projekt zugeordnet; Kolonnen-Einsätze einzeln gesperrt (`409`) | Admin, Bauleiter |
 | `POST /planning/crews` | Kolonne planen `{ name, project_id, date, start_time, end_time, note, user_ids: [...], device_ids?: [...] }` (legt je Mitglied einen Einsatz an, ordnet Geräte der Kolonne + dem Projekt zu) | Admin, Bauleiter |
 | `PUT/DELETE /planning/crews/:id` | Kolonne ändern (Mitglieder/Geräte/Zeiten; Einsätze werden neu aufgebaut) / entfernen (samt Kolonnen-Einsätzen) | Admin, Bauleiter |

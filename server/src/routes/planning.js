@@ -146,6 +146,67 @@ async function assertNoOverlap(client, userId, date, startTime, endTime, { exclu
   }
 }
 
+// Aktuell zugeteiltes Projekt des angemeldeten Benutzers für heute (Europe/Berlin).
+// Grundlage für die automatische Projektauswahl in der Zeiterfassung, im Bautagebuch, bei Fotos
+// und für den Projekte-Button der unteren Navigationsleiste.
+router.get('/active-project', async (req, res) => {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const pick = (type) => parts.find((p) => p.type === type)?.value;
+  const today = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  const nowMinutes = Number(pick('hour')) * 60 + Number(pick('minute'));
+  const toMin = (t) => {
+    const [h, m] = String(t).split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  const { rows } = await pool.query(
+    `SELECT pl.id, pl.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
+            to_char(pl.start_time, 'HH24:MI') AS start_time,
+            to_char(pl.end_time, 'HH24:MI') AS end_time
+       FROM planning pl
+       JOIN projects p ON p.id = pl.project_id
+      WHERE pl.user_id = $1 AND pl.date = $2
+      ORDER BY pl.start_time NULLS FIRST, pl.id`,
+    [req.user.id, today]
+  );
+
+  let selected =
+    rows.find(
+      (r) =>
+        !r.start_time ||
+        (r.end_time && toMin(r.start_time) <= nowMinutes && nowMinutes < toMin(r.end_time))
+    ) ||
+    rows.find((r) => r.start_time && toMin(r.start_time) > nowMinutes) ||
+    rows
+      .filter((r) => r.end_time)
+      .sort((a, b) => toMin(b.end_time) - toMin(a.end_time))[0] ||
+    rows[rows.length - 1] ||
+    null;
+
+  res.json({
+    date: today,
+    project: selected
+      ? {
+          id: selected.project_id,
+          name: selected.project_name,
+          project_number: selected.project_number,
+          color: selected.project_color,
+          start_time: selected.start_time,
+          end_time: selected.end_time,
+        }
+      : null,
+  });
+});
+
 router.get('/', async (req, res) => {
   const def = currentWeekRange();
   const from = req.query.from || def.from;

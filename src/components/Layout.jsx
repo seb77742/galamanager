@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -17,7 +17,8 @@ import {
   Wrench,
   Calculator,
   Landmark,
-  Smartphone,
+  BookOpen,
+  Camera,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -36,14 +37,15 @@ const NAV_ITEMS = [
   { to: '/zeiterfassung', label: 'Zeiterfassung', icon: Clock },
   { to: '/planung', label: 'Einsatzplanung', icon: CalendarDays },
   { to: '/mitarbeiter', label: 'Mitarbeiter', icon: Users, adminOnly: true },
-  { to: '/mobil', label: 'Mobil', icon: Smartphone },
 ];
 
+// Untere Schnellnavigation auf Smartphones (ohne eigenen Bereich „Mobil“)
 const MOBILE_NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/projekte', label: 'Projekte', icon: FolderKanban },
-  { to: '/mobil', label: 'Mobil', icon: Smartphone },
-  { to: '/zeiterfassung', label: 'Zeiten', icon: Clock },
+  { key: 'dashboard', to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { key: 'projects', to: '/projekte', label: 'Projekte', icon: FolderKanban, activeMatch: /^\/projekte/ },
+  { key: 'diary', to: '/bautagebuch', label: 'Bautagebuch', icon: BookOpen },
+  { key: 'photos', to: '/fotos', label: 'Fotos', icon: Camera },
+  { key: 'time', to: '/zeiterfassung', label: 'Zeiten', icon: Clock },
 ];
 
 const PAGE_META = [
@@ -59,7 +61,8 @@ const PAGE_META = [
   { match: /^\/zeiterfassung/, title: 'Zeiterfassung', subtitle: 'Arbeitszeiten erfassen, prüfen & freigeben' },
   { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter, Geräte & Baustellen der Woche' },
   { match: /^\/mitarbeiter/, title: 'Mitarbeiter', subtitle: 'Team & Zugänge verwalten' },
-  { match: /^\/mobil/, title: 'Mobil', subtitle: 'Zeiterfassung, Bautagebuch & Fotos unterwegs' },
+  { match: /^\/bautagebuch/, title: 'Bautagebuch', subtitle: 'Tages-Eintragungen für die Baustelle' },
+  { match: /^\/fotos/, title: 'Fotos', subtitle: 'Baustellenfotos direkt in die Bauakte' },
 ];
 
 function PasswordModal({ onClose }) {
@@ -128,10 +131,32 @@ export default function Layout() {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  // Heutiges zugeteiltes Projekt für den Projekte-Button der unteren Leiste
+  const [activeProject, setActiveProject] = useState(null);
 
   const meta = PAGE_META.find((m) => m.match.test(location.pathname)) || PAGE_META[0];
   const wideContent = /^\/(kalkulation|projekte)\/[^/]+\/?$/.test(location.pathname);
   const navItems = NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.plannerOnly || canPlan));
+
+  useEffect(() => {
+    let alive = true;
+    api('/planning/active-project')
+      .then((d) => {
+        if (alive) setActiveProject(d.project || null);
+      })
+      .catch(() => {
+        if (alive) setActiveProject(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [location.pathname, user?.id]);
+
+  const mobileNavItems = MOBILE_NAV.map((item) =>
+    item.key === 'projects'
+      ? { ...item, to: activeProject ? `/projekte/${activeProject.id}` : '/projekte' }
+      : item
+  );
 
   async function handleLogout() {
     await logout();
@@ -212,17 +237,24 @@ export default function Layout() {
       </main>
 
       <nav className="mobile-bottom-nav" aria-label="Schnellnavigation">
-        {MOBILE_NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `mobile-bottom-link ${isActive ? 'is-active' : ''}`}
-          >
-            <item.icon size={19} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
+        {mobileNavItems.map((item) => {
+          const active = item.activeMatch
+            ? item.activeMatch.test(location.pathname)
+            : item.end
+              ? location.pathname === item.to
+              : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+          return (
+            <Link
+              key={item.key}
+              to={item.to}
+              className={`mobile-bottom-link ${active ? 'is-active' : ''}`}
+              title={item.key === 'projects' && activeProject ? `Projekt „${activeProject.name}“ öffnen` : undefined}
+            >
+              <item.icon size={19} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
       {pwOpen && <PasswordModal onClose={() => setPwOpen(false)} />}

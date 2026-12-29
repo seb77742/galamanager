@@ -8897,8 +8897,8 @@ h4.lv-title-edit {
     left: 0;
     z-index: 35;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: rgba(255, 255, 255, 0.96);
     box-shadow: 0 -6px 20px -12px rgba(16, 42, 29, 0.25);
@@ -8911,12 +8911,22 @@ h4.lv-title-edit {
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 6px 4px;
+    min-width: 0;
+    padding: 6px 2px;
     border-radius: 10px;
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
+    line-height: 1.1;
+    text-align: center;
     text-decoration: none;
+  }
+
+  .mobile-bottom-link span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mobile-bottom-link.is-active {
@@ -9479,4 +9489,46 @@ h4.lv-title-edit {
     font-size: 11.5px;
     line-height: 1.45;
   }
+
+  /* Zeiterfassung: Schnellerfassung wie in der Mobilansicht oben, danach Einträge/Soll/Urlaub */
+  .time-tracking-page .quick-time-card {
+    width: 100%;
+    max-width: 760px;
+  }
+
+  .time-tracking-page .page-toolbar {
+    gap: 8px;
+  }
+
+  .time-tracking-page .page-toolbar .spacer {
+    display: none;
+  }
+
+  .time-tracking-page .page-toolbar .view-switch {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .time-tracking-page .page-toolbar .week-nav {
+    flex: 1 1 100%;
+  }
+
+  .time-tracking-page .page-toolbar .week-nav-label {
+    min-width: 0;
+    flex: 1;
+    text-align: center;
+  }
+
+  .time-tracking-page .page-toolbar > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    height: 42px;
+  }
 }
+
+/* Zeiterfassung: Schnellerfassung oben (wie Mobilansicht) */
+.quick-time-card {
+  width: 100%;
+  max-width: 760px;
+}
+

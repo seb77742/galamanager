@@ -15,7 +15,7 @@ import Employees from './pages/Employees.jsx';
 import Kalkulation from './pages/Kalkulation.jsx';
 import KalkulationDetail from './pages/KalkulationDetail.jsx';
 import Accounting from './pages/Accounting.jsx';
-import Mobile from './pages/Mobile.jsx';
+import { DiaryCapturePage, PhotosCapturePage } from './pages/CapturePages.jsx';
 
 function Protected({ adminOnly = false, plannerOnly = false, children }) {
   const { user, loading } = useAuth();
@@ -68,7 +68,8 @@ export default function App() {
             </Protected>
           }
         />
-        <Route path="/mobil" element={<Mobile />} />
+        <Route path="/bautagebuch" element={<DiaryCapturePage />} />
+        <Route path="/fotos" element={<PhotosCapturePage />} />
         <Route path="/planung" element={<Planning />} />
         <Route
           path="/mitarbeiter"

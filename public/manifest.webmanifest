@@ -4,7 +4,7 @@
   "description": "Zeiterfassung, Bautagebuch, Baustellenfotos, Projekte, Kalkulation und Buchhaltung für Garten- und Landschaftsbaubetriebe.",
   "lang": "de",
   "dir": "ltr",
-  "start_url": "/mobil",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
@@ -30,21 +30,21 @@
       "name": "Zeiterfassung",
       "short_name": "Zeit",
       "description": "Arbeitszeit unterwegs erfassen",
-      "url": "/mobil?tab=zeit",
+      "url": "/zeiterfassung",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Bautagebuch",
       "short_name": "Bautagebuch",
       "description": "Bautagebuch-Eintragungen erfassen",
-      "url": "/mobil?tab=tagebuch",
+      "url": "/bautagebuch",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Baustellenfotos",
       "short_name": "Fotos",
       "description": "Foto aufnehmen und in der Bauakte ablegen",
-      "url": "/mobil?tab=fotos",
+      "url": "/fotos",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

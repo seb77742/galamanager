@@ -42,6 +42,7 @@ import {
   Modal,
   StatusBadge,
 } from '../components/ui.jsx';
+import { QuickTimeCapture } from '../components/MobileCapture.jsx';
 
 const STATUS_FILTERS = [
   ['', 'Alle Status'],
@@ -1172,6 +1173,8 @@ export default function TimeTracking() {
   const [absences, setAbsences] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [projects, setProjects] = useState([]);
+  // Heutiges zugeteiltes Projekt (für die Vorauswahl in der Schnellerfassung); null = noch nicht geladen
+  const [assignedProjectId, setAssignedProjectId] = useState(null);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1247,14 +1250,25 @@ export default function TimeTracking() {
   }
 
   useEffect(() => {
-    api('/projects')
-      .then((d) => setProjects(d.projects))
-      .catch(() => {});
+    let alive = true;
+    Promise.all([
+      api('/projects').catch(() => ({ projects: [] })),
+      api('/planning/active-project').catch(() => ({ project: null })),
+    ]).then(([projectsRes, activeRes]) => {
+      if (!alive) return;
+      setProjects(projectsRes.projects || []);
+      setAssignedProjectId(activeRes.project?.id ? String(activeRes.project.id) : '');
+    });
     if (isApprover) {
       api('/users')
-        .then((d) => setUsers(d.users))
+        .then((d) => {
+          if (alive) setUsers(d.users);
+        })
         .catch(() => {});
     }
+    return () => {
+      alive = false;
+    };
   }, [isApprover]);
 
   const entries = useMemo(() => {
@@ -1450,7 +1464,11 @@ export default function TimeTracking() {
   const periodFuer = view === 'month' ? 'diesen Monat' : 'diese Woche';
 
   return (
-    <div className="page">
+    <div className="page time-tracking-page">
+      {assignedProjectId !== null && projects.length > 0 && (
+        <QuickTimeCapture projects={projects} defaultProjectId={assignedProjectId} onSaved={reload} />
+      )}
+
       <div className="page-toolbar">
         <div className="view-switch" role="group" aria-label="Zeitraum wählen">
           {VIEWS.map(([value, label]) => (
@@ -1554,6 +1572,220 @@ export default function TimeTracking() {
           <span className="summary-unit">Std.</span>
         </div>
       </div>
+
+      {view !== 'year' && (
+      <div className="card">
+        <div className="card-head card-head-wrap">
+          <div>
+            <h3>Zeiteinträge</h3>
+            <p>
+              {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
+              {isApprover ? (view === 'month' ? ' in diesem Monat' : ' in dieser Woche') : ' · deine eigenen Einträge'}
+            </p>
+          </div>
+          {isApprover && (
+            <div className="filter-row">
+              <select
+                className="toolbar-select"
+                value={filters.user_id}
+                onChange={(e) => setFilters((f) => ({ ...f, user_id: e.target.value }))}
+                aria-label="Nach Mitarbeiter filtern"
+              >
+                <option value="">Alle Mitarbeiter</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="toolbar-select"
+                value={filters.project_id}
+                onChange={(e) => setFilters((f) => ({ ...f, project_id: e.target.value }))}
+                aria-label="Nach Projekt filtern"
+              >
+                <option value="">Alle Projekte</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.project_name || p.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="toolbar-select"
+                value={filters.status}
+                onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
+                aria-label="Nach Status filtern"
+              >
+                {STATUS_FILTERS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              {activeFilters && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFilters({ user_id: '', project_id: '', status: '' })}>
+                  <FilterX size={15} /> Zurücksetzen
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="alert alert-error alert-row">
+            <span>Zeiteinträge konnten nicht geladen werden: {error}</span>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={retry}>
+              <RefreshCw size={15} /> Erneut versuchen
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <Loading label="Zeiteinträge werden geladen …" />
+        ) : entries.length === 0 ? (
+          <EmptyState
+            icon={Clock}
+            title={allEntries.length === 0 ? `Keine Zeiteinträge in ${periodIn}` : 'Keine Einträge für diese Filter'}
+            text={
+              allEntries.length === 0
+                ? `Erfasse deine erste Arbeitszeit für ${periodFuer}.`
+                : `Setze die Filter zurück, um alle Einträge ${periodIn} zu sehen.`
+            }
+            action={
+              allEntries.length === 0 ? (
+                <button type="button" className="btn btn-primary" onClick={openCreate}>
+                  <Plus size={17} /> Zeit erfassen
+                </button>
+              ) : (
+                <button type="button" className="btn btn-ghost" onClick={() => setFilters({ user_id: '', project_id: '', status: '' })}>
+                  <FilterX size={16} /> Filter zurücksetzen
+                </button>
+              )
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="table table-times">
+              <thead>
+                <tr>
+                  <th>Datum</th>
+                  {isApprover && <th>Mitarbeiter</th>}
+                  <th>Projekt</th>
+                  <th>Zeit</th>
+                  <th className="num">Stunden</th>
+                  <th>Tätigkeit</th>
+                  <th>Status</th>
+                  <th className="actions-col">Aktionen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={e.id} className={e.status === 'abgelehnt' ? 'row-rejected' : ''}>
+                    <td className="nowrap">
+                      <span className="cell-date">{fmtDateShort(e.date)}</span>
+                    </td>
+                    {isApprover && (
+                      <td>
+                        <span className="cell-user">
+                          <Avatar name={e.user_name} color={e.user_color} size={28} />
+                          {e.user_name}
+                        </span>
+                      </td>
+                    )}
+                    <td>
+                      <span className="cell-project">
+                        <i style={{ background: e.project_color }} />
+                        <span>{e.project_name}</span>
+                      </span>
+                    </td>
+                    <td className="nowrap">
+                      {e.start_time && e.end_time ? (
+                        <>
+                          <span className="cell-time">
+                            {e.start_time}–{e.end_time}
+                          </span>
+                          {e.break_minutes > 0 && <span className="cell-sub"> · {e.break_minutes} Min. Pause</span>}
+                        </>
+                      ) : (
+                        <span className="muted">–</span>
+                      )}
+                    </td>
+                    <td className="num nowrap">
+                      <strong>{fmtNum(e.hours, 2)} h</strong>
+                    </td>
+                    <td>
+                      <span className="cell-activity">{e.activity || '–'}</span>
+                      {e.note && <span className="cell-sub cell-block">{e.note}</span>}
+                    </td>
+                    <td>
+                      <StatusBadge status={e.status} />
+                      {e.status === 'abgelehnt' && e.review_note && (
+                        <span className="cell-sub cell-block" title={e.review_note}>
+                          {e.review_note}
+                        </span>
+                      )}
+                    </td>
+                    <td className="actions-col">
+                      <div className="row-actions">
+                        {isApprover && e.status !== 'genehmigt' && (
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-success"
+                            title="Genehmigen"
+                            disabled={reviewingId === e.id}
+                            onClick={() => approve(e)}
+                          >
+                            <Check size={17} />
+                          </button>
+                        )}
+                        {isApprover && e.status === 'eingereicht' && (
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Ablehnen"
+                            onClick={() => {
+                              setRejectNote('');
+                              setRejectError('');
+                              setRejecting(e);
+                            }}
+                          >
+                            <X size={17} />
+                          </button>
+                        )}
+                        {canModify(e) && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Bearbeiten"
+                            onClick={() => setModal({ entry: e, defaultDate: e.date })}
+                          >
+                            <Pencil size={16} />
+                          </button>
+                        )}
+                        {canModify(e) && (
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-danger"
+                            title="Löschen"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleting(e);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      )}
 
       <div className="card">
         <div className="card-head card-head-wrap">
@@ -1802,220 +2034,6 @@ export default function TimeTracking() {
             </table>
           </div>
         </div>
-      )}
-
-      {view !== 'year' && (
-      <div className="card">
-        <div className="card-head card-head-wrap">
-          <div>
-            <h3>Zeiteinträge</h3>
-            <p>
-              {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
-              {isApprover ? (view === 'month' ? ' in diesem Monat' : ' in dieser Woche') : ' · deine eigenen Einträge'}
-            </p>
-          </div>
-          {isApprover && (
-            <div className="filter-row">
-              <select
-                className="toolbar-select"
-                value={filters.user_id}
-                onChange={(e) => setFilters((f) => ({ ...f, user_id: e.target.value }))}
-                aria-label="Nach Mitarbeiter filtern"
-              >
-                <option value="">Alle Mitarbeiter</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="toolbar-select"
-                value={filters.project_id}
-                onChange={(e) => setFilters((f) => ({ ...f, project_id: e.target.value }))}
-                aria-label="Nach Projekt filtern"
-              >
-                <option value="">Alle Projekte</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.project_name || p.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="toolbar-select"
-                value={filters.status}
-                onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-                aria-label="Nach Status filtern"
-              >
-                {STATUS_FILTERS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              {activeFilters && (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFilters({ user_id: '', project_id: '', status: '' })}>
-                  <FilterX size={15} /> Zurücksetzen
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div className="alert alert-error alert-row">
-            <span>Zeiteinträge konnten nicht geladen werden: {error}</span>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={retry}>
-              <RefreshCw size={15} /> Erneut versuchen
-            </button>
-          </div>
-        )}
-
-        {loading ? (
-          <Loading label="Zeiteinträge werden geladen …" />
-        ) : entries.length === 0 ? (
-          <EmptyState
-            icon={Clock}
-            title={allEntries.length === 0 ? `Keine Zeiteinträge in ${periodIn}` : 'Keine Einträge für diese Filter'}
-            text={
-              allEntries.length === 0
-                ? `Erfasse deine erste Arbeitszeit für ${periodFuer}.`
-                : `Setze die Filter zurück, um alle Einträge ${periodIn} zu sehen.`
-            }
-            action={
-              allEntries.length === 0 ? (
-                <button type="button" className="btn btn-primary" onClick={openCreate}>
-                  <Plus size={17} /> Zeit erfassen
-                </button>
-              ) : (
-                <button type="button" className="btn btn-ghost" onClick={() => setFilters({ user_id: '', project_id: '', status: '' })}>
-                  <FilterX size={16} /> Filter zurücksetzen
-                </button>
-              )
-            }
-          />
-        ) : (
-          <div className="table-wrap">
-            <table className="table table-times">
-              <thead>
-                <tr>
-                  <th>Datum</th>
-                  {isApprover && <th>Mitarbeiter</th>}
-                  <th>Projekt</th>
-                  <th>Zeit</th>
-                  <th className="num">Stunden</th>
-                  <th>Tätigkeit</th>
-                  <th>Status</th>
-                  <th className="actions-col">Aktionen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((e) => (
-                  <tr key={e.id} className={e.status === 'abgelehnt' ? 'row-rejected' : ''}>
-                    <td className="nowrap">
-                      <span className="cell-date">{fmtDateShort(e.date)}</span>
-                    </td>
-                    {isApprover && (
-                      <td>
-                        <span className="cell-user">
-                          <Avatar name={e.user_name} color={e.user_color} size={28} />
-                          {e.user_name}
-                        </span>
-                      </td>
-                    )}
-                    <td>
-                      <span className="cell-project">
-                        <i style={{ background: e.project_color }} />
-                        <span>{e.project_name}</span>
-                      </span>
-                    </td>
-                    <td className="nowrap">
-                      {e.start_time && e.end_time ? (
-                        <>
-                          <span className="cell-time">
-                            {e.start_time}–{e.end_time}
-                          </span>
-                          {e.break_minutes > 0 && <span className="cell-sub"> · {e.break_minutes} Min. Pause</span>}
-                        </>
-                      ) : (
-                        <span className="muted">–</span>
-                      )}
-                    </td>
-                    <td className="num nowrap">
-                      <strong>{fmtNum(e.hours, 2)} h</strong>
-                    </td>
-                    <td>
-                      <span className="cell-activity">{e.activity || '–'}</span>
-                      {e.note && <span className="cell-sub cell-block">{e.note}</span>}
-                    </td>
-                    <td>
-                      <StatusBadge status={e.status} />
-                      {e.status === 'abgelehnt' && e.review_note && (
-                        <span className="cell-sub cell-block" title={e.review_note}>
-                          {e.review_note}
-                        </span>
-                      )}
-                    </td>
-                    <td className="actions-col">
-                      <div className="row-actions">
-                        {isApprover && e.status !== 'genehmigt' && (
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-success"
-                            title="Genehmigen"
-                            disabled={reviewingId === e.id}
-                            onClick={() => approve(e)}
-                          >
-                            <Check size={17} />
-                          </button>
-                        )}
-                        {isApprover && e.status === 'eingereicht' && (
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Ablehnen"
-                            onClick={() => {
-                              setRejectNote('');
-                              setRejectError('');
-                              setRejecting(e);
-                            }}
-                          >
-                            <X size={17} />
-                          </button>
-                        )}
-                        {canModify(e) && (
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Bearbeiten"
-                            onClick={() => setModal({ entry: e, defaultDate: e.date })}
-                          >
-                            <Pencil size={16} />
-                          </button>
-                        )}
-                        {canModify(e) && (
-                          <button
-                            type="button"
-                            className="icon-btn icon-btn-danger"
-                            title="Löschen"
-                            onClick={() => {
-                              setDeleteError('');
-                              setDeleting(e);
-                            }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
       )}
 
       {absenceModal && isApprover && (

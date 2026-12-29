@@ -1,5 +1,5 @@
 /* Galamanager – Service Worker für die installierbare PWA (App-Shell, Offline-Fallback) */
-const CACHE = 'galamanager-shell-v1';
+const CACHE = 'galamanager-shell-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

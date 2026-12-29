@@ -1806,7 +1806,7 @@ export default function KalkulationDetail() {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       toast(
         kalk.documents?.some((x) => x.doc_type === docType)
-          ? 'Neue Version wurde erstellt und heruntergeladen.'
+          ? 'Neues Dokument wurde erstellt und heruntergeladen.'
           : 'PDF wurde erstellt und heruntergeladen.'
       );
       reload();
@@ -2228,10 +2228,10 @@ export default function KalkulationDetail() {
               <div>
                 <h3>Dokumente</h3>
                 <p>
-                  Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF-Datei ausgeben. Jedes erneute Ausgeben erzeugt eine
-                  neue Version (neue Datei, der Inhalt kann sich geändert haben). Ist die Vorkalkulation mit einem Projekt
-                  verknüpft, wird jede Version automatisch in der Bauakte unter „Pläne und Dateien“ gespeichert (nur Admin &amp;
-                  Bauleiter).
+                  Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF-Datei ausgeben. Jedes Ausgeben erzeugt ein neues
+                  Dokument mit der nächsten Nummer (z. B. AN-2026-0002) und einer neuen Datei. Ist die Vorkalkulation mit einem
+                  Projekt verknüpft, wird jedes Dokument automatisch in der Bauakte unter „Pläne und Dateien“ gespeichert (nur
+                  Admin &amp; Bauleiter).
                 </p>
               </div>
             </div>
@@ -2242,7 +2242,8 @@ export default function KalkulationDetail() {
             )}
             <div className="kalk-doc-grid">
               {KALK_DOCS.map((d) => {
-                const existing = kalk.documents?.find((x) => x.doc_type === d.key);
+                const docsOfType = (kalk.documents || []).filter((x) => x.doc_type === d.key);
+                const existing = docsOfType.length ? docsOfType[docsOfType.length - 1] : null;
                 const busy = docBusy === d.key;
                 return (
                   <div key={d.key} className="kalk-doc-card">
@@ -2252,9 +2253,7 @@ export default function KalkulationDetail() {
                     <div className="kalk-doc-info">
                       <strong>{d.label}</strong>
                       <span className="cell-sub">
-                        {existing
-                          ? `${existing.doc_number} · Version ${existing.version ?? 1} · ${fmtDate(existing.doc_date)}`
-                          : 'Noch nicht ausgegeben'}
+                        {existing ? `${existing.doc_number} · ${fmtDate(existing.doc_date)}` : 'Noch nicht ausgegeben'}
                       </span>
                     </div>
                     <button
@@ -2264,12 +2263,12 @@ export default function KalkulationDetail() {
                       disabled={Boolean(docBusy) || positionCount === 0}
                       title={
                         existing
-                          ? 'Erzeugt eine neue Version als neue Datei (der Inhalt kann sich geändert haben)'
+                          ? 'Erzeugt ein neues Dokument mit der nächsten Nummer als neue Datei'
                           : 'Dokument als PDF ausgeben'
                       }
                     >
                       {busy ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}
-                      {existing ? 'Neue Version ausgeben' : 'Als PDF'}
+                      {existing ? 'Erneut ausgeben' : 'Als PDF'}
                     </button>
                   </div>
                 );

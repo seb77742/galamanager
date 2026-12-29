@@ -241,7 +241,7 @@ async function fetchKalkulationDetail(id, db = pool) {
   calc = { ...calc, positions: orderedPositions };
   const documents = (
     await db.query(
-      `SELECT id, doc_type, doc_number, version, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at
+      `SELECT id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at
          FROM kalkulation_documents WHERE kalkulation_id = $1 ORDER BY id`,
       [id]
     )
@@ -2146,29 +2146,11 @@ router.get('/:id/gaeb-export', async (req, res) => {
 
 // --- Dokumente als PDF (Kostenvoranschlag, Angebot, Auftragsbestätigung) ---
 
-// Dokumentnummer/Datum/Version sicherstellen – läuft innerhalb einer bestehenden Transaktion (db = Client).
-// newVersion=true erhöht bei bereits vorhandenem Dokument die Version und aktualisiert das Ausgabedatum
-// (jedes erneute Ausgeben ist eine neue Version, da sich der Inhalt geändert haben kann).
-async function ensureKalkulationDocumentWithDb(db, kalkulationId, docType, { newVersion = false } = {}) {
-  const DOC_COLS = `id, doc_type, doc_number, version, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at`;
-  let doc = (
-    await db.query(
-      `SELECT ${DOC_COLS} FROM kalkulation_documents WHERE kalkulation_id = $1 AND doc_type = $2`,
-      [kalkulationId, docType]
-    )
-  ).rows[0];
-  if (doc) {
-    if (!newVersion) return doc;
-    return (
-      await db.query(
-        `UPDATE kalkulation_documents
-            SET version = version + 1, doc_date = (now() AT TIME ZONE 'Europe/Berlin')::date
-          WHERE id = $1
-          RETURNING ${DOC_COLS}`,
-        [doc.id]
-      )
-    ).rows[0];
-  }
+const KALK_DOC_COLUMNS = `id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date, created_at`;
+
+// Neues Dokument mit der nächsten freien Nummer anlegen – läuft innerhalb einer bestehenden Transaktion (db = Client).
+// Jedes Ausgeben erzeugt ein neues Dokument (z. B. AN-2026-0002), auch wenn der Inhalt sich nur wenig ändert.
+async function createKalkulationDocumentWithDb(db, kalkulationId, docType) {
   const year = await berlinYear(db);
   const prefix = KALK_DOC_PREFIX[docType];
   // Bereits vergebene Nummern (z. B. vorhandene Dokumente ohne Zählerstand) berücksichtigen
@@ -2186,23 +2168,36 @@ async function ensureKalkulationDocumentWithDb(db, kalkulationId, docType, { new
     [docType, year, nextFromDocs]
   );
   const docNumber = `${prefix}-${year}-${String(counter.rows[0].last_no).padStart(4, '0')}`;
-  doc = (
+  return (
     await db.query(
-      `INSERT INTO kalkulation_documents (kalkulation_id, doc_type, doc_number, doc_date, version)
-       VALUES ($1, $2, $3, (now() AT TIME ZONE 'Europe/Berlin')::date, 1)
-       ON CONFLICT (kalkulation_id, doc_type) DO UPDATE SET doc_type = EXCLUDED.doc_type
-       RETURNING ${DOC_COLS}`,
+      `INSERT INTO kalkulation_documents (kalkulation_id, doc_type, doc_number, doc_date)
+       VALUES ($1, $2, $3, (now() AT TIME ZONE 'Europe/Berlin')::date)
+       RETURNING ${KALK_DOC_COLUMNS}`,
       [kalkulationId, docType, docNumber]
     )
   ).rows[0];
-  return doc;
 }
 
-async function ensureKalkulationDocument(kalkulationId, docType, options = {}) {
+// Für die automatische Ablage beim „Auftrag anlegen“: letztes vorhandenes Dokument der Art verwenden, sonst neu anlegen
+// (so wird z. B. ein zuvor ausgegebenes Angebot mit seiner bestehenden Nummer archiviert, ohne eine neue Nummer zu ziehen).
+async function getOrCreateKalkulationDocumentWithDb(db, kalkulationId, docType) {
+  const existing = (
+    await db.query(
+      `SELECT ${KALK_DOC_COLUMNS} FROM kalkulation_documents
+        WHERE kalkulation_id = $1 AND doc_type = $2
+        ORDER BY id DESC LIMIT 1`,
+      [kalkulationId, docType]
+    )
+  ).rows[0];
+  if (existing) return existing;
+  return createKalkulationDocumentWithDb(db, kalkulationId, docType);
+}
+
+async function createKalkulationDocument(kalkulationId, docType) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const doc = await ensureKalkulationDocumentWithDb(client, kalkulationId, docType, options);
+    const doc = await createKalkulationDocumentWithDb(client, kalkulationId, docType);
     await client.query('COMMIT');
     return doc;
   } catch (err) {
@@ -2221,11 +2216,10 @@ async function archiveKalkulationDocumentInBauakte(
   { projectId, kalkulationId, docType, document, pdfBuf, userId, note }
 ) {
   const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
-  const version = Math.max(1, Number(document.version) || 1);
-  const title = `${docLabel} ${document.doc_number}${version > 1 ? ` – Version ${version}` : ''}`.slice(0, 200);
-  const filename = kalkulationPdfFilename(docType, document.doc_number, version);
+  const title = `${docLabel} ${document.doc_number}`.slice(0, 200);
+  const filename = kalkulationPdfFilename(docType, document.doc_number);
   const finalNote = clean(note) ? String(note).slice(0, 1000) : null;
-  // Jede Ausgabe ist eine eigene Datei (Version); vorhandene Dateien werden nicht überschrieben.
+  // Jede Ausgabe ist eine eigene Datei (mit eigener Dokumentnummer); vorhandene Dateien werden nicht überschrieben.
   const inserted = await db.query(
     `INSERT INTO project_files (
        project_id, kind, title, note, filename, mime_type, size_bytes, data, visible_to_employees,
@@ -2249,8 +2243,8 @@ router.get('/:id/pdf', async (req, res) => {
   if (detail.kalkulation.positions.length === 0) {
     throw new HttpError(409, 'Bitte zuerst Positionen im Leistungsverzeichnis anlegen, bevor ein PDF ausgegeben wird.');
   }
-  const document = await ensureKalkulationDocument(id, docType, { newVersion: true });
-  const docVersion = Math.max(1, Number(document.version) || 1);
+  // Jedes Ausgeben erzeugt ein neues Dokument mit der nächsten Nummer (z. B. AN-2026-0002)
+  const document = await createKalkulationDocument(id, docType);
   const calc = { ...detail.kalkulation.calc, positions: detail.kalkulation.positions };
   const pdfBuf = await generateKalkulationPdfBuffer({
     kalkulation: detail.kalkulation,
@@ -2258,7 +2252,7 @@ router.get('/:id/pdf', async (req, res) => {
     document,
     docType,
   });
-  // Bei verknüpftem Projekt (Auftrag bereits angelegt) jede Version als eigene Datei in der Bauakte ablegen
+  // Bei verknüpftem Projekt (Auftrag bereits angelegt) das Dokument als eigene Datei in der Bauakte ablegen
   if (detail.kalkulation.project_id) {
     await archiveKalkulationDocumentInBauakte(pool, {
       projectId: detail.kalkulation.project_id,
@@ -2267,10 +2261,10 @@ router.get('/:id/pdf', async (req, res) => {
       document,
       pdfBuf,
       userId: req.user.id,
-      note: `Aus Vorkalkulation ${detail.kalkulation.kalkulation_number} als PDF ausgegeben (Version ${docVersion}).`,
+      note: `Aus Vorkalkulation ${detail.kalkulation.kalkulation_number} als PDF ausgegeben (${document.doc_number}).`,
     });
   }
-  const filename = kalkulationPdfFilename(docType, document.doc_number, docVersion);
+  const filename = kalkulationPdfFilename(docType, document.doc_number);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Cache-Control', 'no-store');
@@ -2444,7 +2438,7 @@ router.post('/:id/auftrag', async (req, res) => {
       ? ['kostenvoranschlag', 'angebot', 'auftragsbestaetigung']
       : ['angebot', 'auftragsbestaetigung'];
     for (const docType of archiveTypes) {
-      const docMeta = await ensureKalkulationDocumentWithDb(client, id, docType);
+      const docMeta = await getOrCreateKalkulationDocumentWithDb(client, id, docType);
       const pdfBuf = await generateKalkulationPdfBuffer({
         kalkulation: detailTx.kalkulation,
         calc: calcPdf,
@@ -2458,7 +2452,7 @@ router.post('/:id/auftrag', async (req, res) => {
         document: docMeta,
         pdfBuf,
         userId: req.user.id,
-        note: `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen (Version ${Math.max(1, Number(docMeta.version) || 1)}).`,
+        note: `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
       });
     }
     await client.query('COMMIT');

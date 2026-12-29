@@ -655,9 +655,10 @@ CREATE TABLE IF NOT EXISTS kalkulation_documents (
   doc_type TEXT NOT NULL CHECK (doc_type IN ('kostenvoranschlag','angebot','auftragsbestaetigung','rechnung')),
   doc_number TEXT NOT NULL UNIQUE,
   doc_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (kalkulation_id, doc_type)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Jedes Ausgeben erzeugt ein neues Dokument mit neuer Nummer (mehrere Dokumente je Art und Vorkalkulation)
+ALTER TABLE kalkulation_documents DROP CONSTRAINT IF EXISTS kalkulation_documents_kalkulation_id_doc_type_key;
 CREATE TABLE IF NOT EXISTS kalkulation_document_counters (
   doc_type TEXT NOT NULL,
   year INTEGER NOT NULL,
@@ -965,8 +966,8 @@ DROP TABLE IF EXISTS invoice_counters CASCADE;
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_id INTEGER;
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_doc_type TEXT;
 
--- Version je Kalkulations-Dokument: jedes erneute Ausgeben erzeugt eine neue Version (und eine neue Datei in der Bauakte)
-ALTER TABLE kalkulation_documents ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+-- Frühere Versionsspalte entfernen (Dokumente werden stattdessen über neue Nummern unterschieden)
+ALTER TABLE kalkulation_documents DROP COLUMN IF EXISTS version;
 
 -- Übergaben des Projekt-Leistungsverzeichnisses als Rechnungsentwurf an Lexware Office.
 -- In Galamanager werden keine Rechnungen geführt; hier wird nur die Übergabe protokolliert.

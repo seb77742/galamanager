@@ -2867,7 +2867,10 @@ function ProjectFileViewer({
               ? 'Für Mitarbeiter sichtbar'
               : 'Nicht für Mitarbeiter sichtbar (nur Admin & Bauleiter)'}
           </span>
-          {canManage && (
+          {file.kalkulation_doc_type && (
+            <span className="cell-sub">Aus der Vorkalkulation – bleibt für Mitarbeiter ausgeblendet.</span>
+          )}
+          {canManage && !file.kalkulation_doc_type && (
             <button
               type="button"
               className="btn btn-sm btn-ghost"

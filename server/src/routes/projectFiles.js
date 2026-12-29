@@ -62,7 +62,8 @@ const MIME_EXT = {
 const FILE_SELECT = `
   SELECT f.id, f.project_id, p.name AS project_name, p.project_number, p.color AS project_color,
          f.kind, f.title, f.note, f.filename, f.mime_type, f.size_bytes, f.latitude, f.longitude,
-         f.visible_to_employees, f.created_by, u.name AS created_by_name, f.created_at
+         f.visible_to_employees, f.created_by, u.name AS created_by_name, f.created_at,
+         f.kalkulation_id, f.kalkulation_doc_type
     FROM project_files f
     JOIN projects p ON p.id = f.project_id
     LEFT JOIN users u ON u.id = f.created_by
@@ -115,7 +116,8 @@ router.get('/', async (req, res) => {
     where += ` AND f.kind = $${params.length}`;
   }
   if (req.user.role === 'mitarbeiter') {
-    where += ' AND f.visible_to_employees = TRUE';
+    // Dokumente aus der Vorkalkulation (Kostenvoranschlag, Angebot, Auftragsbestätigung) sind nie für Mitarbeiter sichtbar
+    where += ' AND f.visible_to_employees = TRUE AND f.kalkulation_doc_type IS NULL';
   }
   const { rows } = await pool.query(`${FILE_SELECT} ${where} ORDER BY f.created_at DESC, f.id DESC`, params);
   res.json({
@@ -187,11 +189,17 @@ router.post('/', async (req, res) => {
 router.get('/:id/file', async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await pool.query(
-    'SELECT filename, mime_type, kind, visible_to_employees, data FROM project_files WHERE id = $1',
+    'SELECT filename, mime_type, kind, visible_to_employees, kalkulation_doc_type, data FROM project_files WHERE id = $1',
     [id]
   );
   const file = rows[0];
   if (!file) throw new HttpError(404, 'Datei nicht gefunden.');
+  if (
+    req.user.role === 'mitarbeiter' &&
+    file.kalkulation_doc_type
+  ) {
+    throw new HttpError(403, 'Diese Datei ist für Mitarbeiter nicht freigegeben.');
+  }
   if (req.user.role === 'mitarbeiter' && isDocumentCategory(file.kind) && !file.visible_to_employees) {
     throw new HttpError(403, 'Diese Datei ist für Mitarbeiter nicht freigegeben.');
   }
@@ -218,7 +226,7 @@ router.patch('/:id/visibility', async (req, res) => {
     throw new HttpError(403, 'Nur Admin und Bauleiter können festlegen, welche Dateien Mitarbeiter einsehen dürfen.');
   }
   const id = Number(req.params.id);
-  const { rows } = await pool.query('SELECT id, kind FROM project_files WHERE id = $1', [id]);
+  const { rows } = await pool.query('SELECT id, kind, kalkulation_doc_type FROM project_files WHERE id = $1', [id]);
   if (!rows[0]) throw new HttpError(404, 'Datei nicht gefunden.');
   if (!isDocumentCategory(rows[0].kind)) {
     throw new HttpError(
@@ -229,6 +237,12 @@ router.patch('/:id/visibility', async (req, res) => {
   const visible = req.body?.visible_to_employees;
   if (typeof visible !== 'boolean') {
     throw new HttpError(400, 'Bitte visible_to_employees (true oder false) angeben.');
+  }
+  if (rows[0].kalkulation_doc_type && visible) {
+    throw new HttpError(
+      400,
+      'Kostenvoranschlag, Angebot und Auftragsbestätigung aus der Vorkalkulation sind für Mitarbeiter nicht freigebbar.'
+    );
   }
   await pool.query('UPDATE project_files SET visible_to_employees = $1 WHERE id = $2', [visible, id]);
   const updated = await pool.query(`${FILE_SELECT} WHERE f.id = $1`, [id]);

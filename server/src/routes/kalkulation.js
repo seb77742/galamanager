@@ -21,7 +21,7 @@ import {
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
-import { sendKalkulationPdf, generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
+import { generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
 import { sendEfb221Pdf, sendEfb223Pdf } from '../efbPdf.js';
 import { isMailConfigured, sendMail } from '../mailer.js';
 import {
@@ -2200,6 +2200,50 @@ async function ensureKalkulationDocument(kalkulationId, docType) {
   }
 }
 
+// Archiviert ein ausgegebenes Kalkulations-Dokument (KV, Angebot, Auftragsbestätigung) in der Bauakte
+// des verknüpften Projekts (Kategorie „Pläne und Dateien“, immer für Mitarbeiter ausgeblendet).
+// Bei erneutem Ausgeben wird die vorhandene Datei aktualisiert (kein Duplikat).
+async function archiveKalkulationDocumentInBauakte(
+  db,
+  { projectId, kalkulationId, docType, document, pdfBuf, userId, note }
+) {
+  const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
+  const title = `${docLabel} ${document.doc_number}`.slice(0, 200);
+  const filename = kalkulationPdfFilename(docType, document.doc_number);
+  const finalNote = clean(note) ? String(note).slice(0, 1000) : null;
+  const existing = (
+    await db.query(
+      `SELECT id FROM project_files
+        WHERE project_id = $1 AND kind = 'plan'
+          AND ((kalkulation_id = $2 AND kalkulation_doc_type = $3) OR filename = $4)
+        ORDER BY CASE WHEN kalkulation_id = $2 AND kalkulation_doc_type = $3 THEN 0 ELSE 1 END,
+                 created_at DESC, id DESC
+        LIMIT 1`,
+      [projectId, kalkulationId, docType, filename]
+    )
+  ).rows[0];
+  if (existing) {
+    await db.query(
+      `UPDATE project_files
+          SET title = $1, note = $2, filename = $3, mime_type = 'application/pdf', size_bytes = $4, data = $5,
+              visible_to_employees = FALSE, created_by = $6, kalkulation_id = $7, kalkulation_doc_type = $8,
+              created_at = now()
+        WHERE id = $9`,
+      [title, finalNote, filename, pdfBuf.length, pdfBuf, userId, kalkulationId, docType, existing.id]
+    );
+    return existing.id;
+  }
+  const inserted = await db.query(
+    `INSERT INTO project_files (
+       project_id, kind, title, note, filename, mime_type, size_bytes, data, visible_to_employees,
+       created_by, kalkulation_id, kalkulation_doc_type)
+     VALUES ($1, 'plan', $2, $3, $4, 'application/pdf', $5, $6, FALSE, $7, $8, $9)
+     RETURNING id`,
+    [projectId, title, finalNote, filename, pdfBuf.length, pdfBuf, userId, kalkulationId, docType]
+  );
+  return inserted.rows[0].id;
+}
+
 router.get('/:id/pdf', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
@@ -2214,7 +2258,29 @@ router.get('/:id/pdf', async (req, res) => {
   }
   const document = await ensureKalkulationDocument(id, docType);
   const calc = { ...detail.kalkulation.calc, positions: detail.kalkulation.positions };
-  sendKalkulationPdf(res, { kalkulation: detail.kalkulation, calc, document, docType });
+  const pdfBuf = await generateKalkulationPdfBuffer({
+    kalkulation: detail.kalkulation,
+    calc,
+    document,
+    docType,
+  });
+  // Bei verknüpftem Projekt (Auftrag bereits angelegt) das Dokument direkt in der Bauakte ablegen
+  if (detail.kalkulation.project_id) {
+    await archiveKalkulationDocumentInBauakte(pool, {
+      projectId: detail.kalkulation.project_id,
+      kalkulationId: id,
+      docType,
+      document,
+      pdfBuf,
+      userId: req.user.id,
+      note: `Aus Vorkalkulation ${detail.kalkulation.kalkulation_number} als PDF ausgegeben.`,
+    });
+  }
+  const filename = kalkulationPdfFilename(docType, document.doc_number);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdfBuf);
 });
 
 // --- EFB-Formblätter (221 Preisermittlung bei Zuschlagskalkulation, 223 Aufgliederung der Einheitspreise) ---
@@ -2391,23 +2457,15 @@ router.post('/:id/auftrag', async (req, res) => {
         document: docMeta,
         docType,
       });
-      const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
-      const title = `${docLabel} ${docMeta.doc_number}`.slice(0, 200);
-      const filename = kalkulationPdfFilename(docType, docMeta.doc_number);
-      await client.query(
-        `INSERT INTO project_files (
-           project_id, kind, title, note, filename, mime_type, size_bytes, data, visible_to_employees, created_by)
-         VALUES ($1, 'plan', $2, $3, $4, 'application/pdf', $5, $6, FALSE, $7)`,
-        [
-          projectId,
-          title,
-          `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
-          filename,
-          pdfBuf.length,
-          pdfBuf,
-          req.user.id,
-        ]
-      );
+      await archiveKalkulationDocumentInBauakte(client, {
+        projectId,
+        kalkulationId: id,
+        docType,
+        document: docMeta,
+        pdfBuf,
+        userId: req.user.id,
+        note: `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
+      });
     }
     await client.query('COMMIT');
     const detail = await fetchKalkulationDetail(id);

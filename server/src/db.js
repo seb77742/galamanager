@@ -954,100 +954,16 @@ INSERT INTO accounting_settings (id, company_name, company_street, company_zip, 
 VALUES (1, 'Sebastian Abel', 'In der Clamm 14', '68766', 'Hockenheim', 'DE')
 ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE IF NOT EXISTS inbox_documents (
-  id SERIAL PRIMARY KEY,
-  filename TEXT NOT NULL,
-  mime_type TEXT NOT NULL,
-  size_bytes INTEGER NOT NULL,
-  data BYTEA NOT NULL,
-  title TEXT,
-  note TEXT,
-  document_type TEXT NOT NULL DEFAULT 'rechnung' CHECK (document_type IN ('rechnung', 'gutschrift', 'sonstiges')),
-  status TEXT NOT NULL DEFAULT 'neu' CHECK (status IN ('neu', 'geprueft', 'freigegeben', 'abgelehnt')),
-  supplier_name TEXT,
-  invoice_number TEXT,
-  invoice_date DATE,
-  due_date DATE,
-  service_date DATE,
-  net_amount NUMERIC(14,2),
-  tax_amount NUMERIC(14,2),
-  gross_amount NUMERIC(14,2),
-  tax_rate NUMERIC(5,2),
-  currency TEXT NOT NULL DEFAULT 'EUR',
-  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
-  address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL,
-  extraction_source TEXT,
-  extraction_confidence NUMERIC(4,2),
-  extraction_note TEXT,
-  extracted_at TIMESTAMPTZ,
-  lexware_file_id TEXT,
-  lexware_voucher_id TEXT,
-  lexware_status TEXT,
-  lexware_synced_at TIMESTAMPTZ,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_inbox_documents_status ON inbox_documents(status);
-CREATE INDEX IF NOT EXISTS idx_inbox_documents_project ON inbox_documents(project_id);
+-- Nicht mehr genutzte Tabellen aus dem früheren Bereich „Buchhaltung“ (Posteingang, lokale Rechnungen) entfernen
+DROP TABLE IF EXISTS invoice_items CASCADE;
+DROP TABLE IF EXISTS invoices CASCADE;
+DROP TABLE IF EXISTS inbox_documents CASCADE;
+DROP TABLE IF EXISTS invoice_counters CASCADE;
 
-CREATE TABLE IF NOT EXISTS invoices (
-  id SERIAL PRIMARY KEY,
-  invoice_number TEXT NOT NULL UNIQUE,
-  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
-  address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL,
-  status TEXT NOT NULL DEFAULT 'entwurf' CHECK (status IN ('entwurf', 'offen', 'bezahlt', 'storniert')),
-  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  service_date DATE,
-  due_date DATE,
-  title TEXT NOT NULL DEFAULT 'Rechnung',
-  introduction TEXT,
-  remark TEXT,
-  recipient_name TEXT NOT NULL,
-  recipient_contact TEXT,
-  recipient_street TEXT,
-  recipient_zip TEXT,
-  recipient_city TEXT,
-  recipient_country TEXT NOT NULL DEFAULT 'DE',
-  recipient_email TEXT,
-  buyer_reference TEXT,
-  vendor_number TEXT,
-  e_invoice_format TEXT NOT NULL DEFAULT 'xrechnung' CHECK (e_invoice_format IN ('xrechnung', 'standard')),
-  tax_rate NUMERIC(5,2) NOT NULL DEFAULT 19 CHECK (tax_rate >= 0 AND tax_rate <= 100),
-  currency TEXT NOT NULL DEFAULT 'EUR',
-  net_total NUMERIC(14,2) NOT NULL DEFAULT 0,
-  tax_total NUMERIC(14,2) NOT NULL DEFAULT 0,
-  gross_total NUMERIC(14,2) NOT NULL DEFAULT 0,
-  payment_term_days INTEGER NOT NULL DEFAULT 14 CHECK (payment_term_days >= 0),
-  lexware_invoice_id TEXT,
-  lexware_status TEXT,
-  lexware_synced_at TIMESTAMPTZ,
-  lexware_error TEXT,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  finalized_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_invoices_project ON invoices(project_id);
-CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
-
-CREATE TABLE IF NOT EXISTS invoice_items (
-  id SERIAL PRIMARY KEY,
-  invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
-  position_no TEXT,
-  description TEXT NOT NULL,
-  quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
-  unit TEXT NOT NULL DEFAULT 'Stück',
-  unit_price NUMERIC(14,4) NOT NULL CHECK (unit_price >= 0),
-  total_net NUMERIC(14,2) NOT NULL DEFAULT 0,
-  sort_order INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id);
-
-CREATE TABLE IF NOT EXISTS invoice_counters (
-  year INTEGER PRIMARY KEY,
-  last_no INTEGER NOT NULL DEFAULT 0
-);
+-- Herkunft automatisch archivierter Kalkulations-Dokumente (Kostenvoranschlag, Angebot, Auftragsbestätigung):
+-- landen in der Bauakte unter „Pläne und Dateien“ und sind für Mitarbeiter nicht sichtbar
+ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_id INTEGER;
+ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_doc_type TEXT;
 
 -- Übergaben des Projekt-Leistungsverzeichnisses als Rechnungsentwurf an Lexware Office.
 -- In Galamanager werden keine Rechnungen geführt; hier wird nur die Übergabe protokolliert.

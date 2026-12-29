@@ -297,15 +297,3 @@ export function generateKalkulationPdfBuffer(input) {
   });
 }
 
-/**
- * Erzeugt ein Kunden-Dokument und sendet es als PDF-Download.
- */
-export function sendKalkulationPdf(res, input) {
-  const filename = kalkulationPdfFilename(input.docType, input.document.doc_number);
-  const doc = createDocument(input);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Cache-Control', 'no-store');
-  doc.pipe(res);
-  doc.end();
-}

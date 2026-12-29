@@ -1804,7 +1804,11 @@ export default function KalkulationDetail() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast('PDF wurde erstellt und heruntergeladen.');
+      toast(
+        kalk.documents?.some((x) => x.doc_type === docType)
+          ? 'Neue Version wurde erstellt und heruntergeladen.'
+          : 'PDF wurde erstellt und heruntergeladen.'
+      );
       reload();
     } catch (err) {
       setDocError(err.message);
@@ -2224,9 +2228,10 @@ export default function KalkulationDetail() {
               <div>
                 <h3>Dokumente</h3>
                 <p>
-                  Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF-Datei ausgeben. Ist die Vorkalkulation mit einem
-                  Projekt verknüpft, wird das Dokument automatisch in der Bauakte unter „Pläne und Dateien“ gespeichert (nur
-                  Admin &amp; Bauleiter).
+                  Kostenvoranschlag, Angebot und Auftragsbestätigung als PDF-Datei ausgeben. Jedes erneute Ausgeben erzeugt eine
+                  neue Version (neue Datei, der Inhalt kann sich geändert haben). Ist die Vorkalkulation mit einem Projekt
+                  verknüpft, wird jede Version automatisch in der Bauakte unter „Pläne und Dateien“ gespeichert (nur Admin &amp;
+                  Bauleiter).
                 </p>
               </div>
             </div>
@@ -2247,7 +2252,9 @@ export default function KalkulationDetail() {
                     <div className="kalk-doc-info">
                       <strong>{d.label}</strong>
                       <span className="cell-sub">
-                        {existing ? `${existing.doc_number} · ${fmtDate(existing.doc_date)}` : 'Noch nicht ausgegeben'}
+                        {existing
+                          ? `${existing.doc_number} · Version ${existing.version ?? 1} · ${fmtDate(existing.doc_date)}`
+                          : 'Noch nicht ausgegeben'}
                       </span>
                     </div>
                     <button
@@ -2255,9 +2262,14 @@ export default function KalkulationDetail() {
                       className="btn btn-sm btn-ghost"
                       onClick={() => downloadDocument(d.key)}
                       disabled={Boolean(docBusy) || positionCount === 0}
+                      title={
+                        existing
+                          ? 'Erzeugt eine neue Version als neue Datei (der Inhalt kann sich geändert haben)'
+                          : 'Dokument als PDF ausgeben'
+                      }
                     >
                       {busy ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}
-                      {existing ? 'Erneut laden' : 'Als PDF'}
+                      {existing ? 'Neue Version ausgeben' : 'Als PDF'}
                     </button>
                   </div>
                 );

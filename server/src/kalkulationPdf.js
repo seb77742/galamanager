@@ -82,17 +82,19 @@ const DOC_FILENAMES = {
   auftragsbestaetigung: 'Auftragsbestaetigung',
 };
 
-export function kalkulationPdfFilename(docType, docNumber) {
+export function kalkulationPdfFilename(docType, docNumber, version = 1) {
   const base = DOC_FILENAMES[docType] || 'Dokument';
   const safe = String(docNumber || '').replace(/[^A-Za-z0-9_-]/g, '_');
-  return `${base}_${safe}.pdf`;
+  const v = Math.max(1, Number(version) || 1);
+  return `${base}_${safe}${v > 1 ? `_V${v}` : ''}.pdf`;
 }
 
 // Zeichnet ein Kunden-Dokument (Kostenvoranschlag, Angebot oder Auftragsbestätigung) in ein PDFDocument
 function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType }) {
   const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
+  const docVersion = Math.max(1, Number(docMeta.version) || 1);
 
-  // Kopf: Logo links, Dokumenttyp + Nummer/Datum rechts
+  // Kopf: Logo links, Dokumenttyp + Nummer/Datum/Version rechts
   doc.image(LOGO_PATH, LEFT, 42, { width: 150 });
   let titleSize = 22;
   doc.font('Helvetica-Bold');
@@ -100,7 +102,10 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
   doc.fillColor(GREEN).fontSize(titleSize).text(docLabel.toUpperCase(), 313, 46, { width: 232, align: 'right' });
   doc.fillColor(INK).font('Helvetica').fontSize(10);
   doc.text(`Nr. ${docMeta.doc_number}`, 313, 78, { width: 232, align: 'right' });
-  doc.text(`Datum: ${fmtDate(docMeta.doc_date)}`, 313, 92, { width: 232, align: 'right' });
+  doc.text(`Datum: ${fmtDate(docMeta.doc_date)}${docVersion > 1 ? ` · Version ${docVersion}` : ''}`, 313, 92, {
+    width: 232,
+    align: 'right',
+  });
   doc.moveTo(LEFT, 120).lineTo(RIGHT, 120).lineWidth(1.5).strokeColor(GREEN).stroke();
 
   // Empfänger links
@@ -272,11 +277,15 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
 
 function createDocument(input) {
   const docLabel = KALK_DOC_LABELS[input.docType] || 'Dokument';
+  const docVersion = Math.max(1, Number(input.document.version) || 1);
   const doc = new PDFDocument({
     size: 'A4',
     margin: 50,
     bufferPages: true,
-    info: { Title: `${docLabel} ${input.document.doc_number}`, Author: 'Galamanager' },
+    info: {
+      Title: `${docLabel} ${input.document.doc_number}${docVersion > 1 ? ` (Version ${docVersion})` : ''}`,
+      Author: 'Galamanager',
+    },
   });
   drawKalkulationPdf(doc, input);
   return doc;

@@ -965,6 +965,9 @@ DROP TABLE IF EXISTS invoice_counters CASCADE;
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_id INTEGER;
 ALTER TABLE project_files ADD COLUMN IF NOT EXISTS kalkulation_doc_type TEXT;
 
+-- Version je Kalkulations-Dokument: jedes erneute Ausgeben erzeugt eine neue Version (und eine neue Datei in der Bauakte)
+ALTER TABLE kalkulation_documents ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+
 -- Übergaben des Projekt-Leistungsverzeichnisses als Rechnungsentwurf an Lexware Office.
 -- In Galamanager werden keine Rechnungen geführt; hier wird nur die Übergabe protokolliert.
 CREATE TABLE IF NOT EXISTS lexware_invoice_handovers (

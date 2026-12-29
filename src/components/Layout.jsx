@@ -39,12 +39,13 @@ const NAV_ITEMS = [
   { to: '/mitarbeiter', label: 'Mitarbeiter', icon: Users, adminOnly: true },
 ];
 
-// Untere Schnellnavigation auf Smartphones (ohne eigenen Bereich „Mobil“)
+// Untere Schnellnavigation auf Smartphones (ohne eigenen Bereich „Mobil“).
+// Bautagebuch und Fotos verlinken direkt in die Projektdetails des heute zugeteilten Projekts.
 const MOBILE_NAV = [
   { key: 'dashboard', to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { key: 'projects', to: '/projekte', label: 'Projekte', icon: FolderKanban, activeMatch: /^\/projekte/ },
-  { key: 'diary', to: '/bautagebuch', label: 'Bautagebuch', icon: BookOpen },
-  { key: 'photos', to: '/fotos', label: 'Fotos', icon: Camera },
+  { key: 'projects', to: '/projekte', label: 'Projekte', icon: FolderKanban },
+  { key: 'diary', to: '/projekte', label: 'Bautagebuch', icon: BookOpen },
+  { key: 'photos', to: '/projekte', label: 'Fotos', icon: Camera },
   { key: 'time', to: '/zeiterfassung', label: 'Zeiten', icon: Clock },
 ];
 
@@ -61,8 +62,6 @@ const PAGE_META = [
   { match: /^\/zeiterfassung/, title: 'Zeiterfassung', subtitle: 'Arbeitszeiten erfassen, prüfen & freigeben' },
   { match: /^\/planung/, title: 'Einsatzplanung', subtitle: 'Mitarbeiter, Geräte & Baustellen der Woche' },
   { match: /^\/mitarbeiter/, title: 'Mitarbeiter', subtitle: 'Team & Zugänge verwalten' },
-  { match: /^\/bautagebuch/, title: 'Bautagebuch', subtitle: 'Tages-Eintragungen für die Baustelle' },
-  { match: /^\/fotos/, title: 'Fotos', subtitle: 'Baustellenfotos direkt in die Bauakte' },
 ];
 
 function PasswordModal({ onClose }) {
@@ -152,11 +151,24 @@ export default function Layout() {
     };
   }, [location.pathname, user?.id]);
 
-  const mobileNavItems = MOBILE_NAV.map((item) =>
-    item.key === 'projects'
-      ? { ...item, to: activeProject ? `/projekte/${activeProject.id}` : '/projekte' }
-      : item
-  );
+  const sectionParam = new URLSearchParams(location.search).get('section') || '';
+  const projectTarget = activeProject ? `/projekte/${activeProject.id}` : '/projekte';
+  const mobileNavItems = MOBILE_NAV.map((item) => {
+    if (item.key === 'projects') return { ...item, to: projectTarget };
+    if (item.key === 'diary') {
+      return {
+        ...item,
+        to: activeProject ? `/projekte/${activeProject.id}?section=bautagebuch` : '/projekte',
+      };
+    }
+    if (item.key === 'photos') {
+      return {
+        ...item,
+        to: activeProject ? `/projekte/${activeProject.id}?section=fotos` : '/projekte',
+      };
+    }
+    return item;
+  });
 
   async function handleLogout() {
     await logout();
@@ -238,17 +250,31 @@ export default function Layout() {
 
       <nav className="mobile-bottom-nav" aria-label="Schnellnavigation">
         {mobileNavItems.map((item) => {
-          const active = item.activeMatch
-            ? item.activeMatch.test(location.pathname)
-            : item.end
-              ? location.pathname === item.to
-              : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+          const onProjects = location.pathname === '/projekte' || location.pathname.startsWith('/projekte/');
+          const active =
+            item.key === 'diary'
+              ? onProjects && sectionParam === 'bautagebuch'
+              : item.key === 'photos'
+                ? onProjects && sectionParam === 'fotos'
+                : item.key === 'projects'
+                  ? onProjects && sectionParam !== 'bautagebuch' && sectionParam !== 'fotos'
+                  : item.end
+                    ? location.pathname === item.to
+                    : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+          const title =
+            activeProject && item.key === 'projects'
+              ? `Projekt „${activeProject.name}“ öffnen`
+              : activeProject && item.key === 'diary'
+                ? `Bautagebuch im Projekt „${activeProject.name}“ öffnen`
+                : activeProject && item.key === 'photos'
+                  ? `Fotos im Projekt „${activeProject.name}“ öffnen`
+                  : undefined;
           return (
             <Link
               key={item.key}
               to={item.to}
               className={`mobile-bottom-link ${active ? 'is-active' : ''}`}
-              title={item.key === 'projects' && activeProject ? `Projekt „${activeProject.name}“ öffnen` : undefined}
+              title={title}
             >
               <item.icon size={19} />
               <span>{item.label}</span>

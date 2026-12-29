@@ -4666,6 +4666,26 @@ button.plan-item:hover {
   font-size: 13px;
 }
 
+/* Inline-Eingabe im Bautagebuch (Projektdetails) – wie in der früheren Mobilansicht */
+.bt-notes-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bt-notes-form textarea {
+  min-height: 84px;
+}
+
+.bt-notes-form .form-actions {
+  margin-top: 2px;
+}
+
+.bt-notes-meta {
+  margin: 0;
+  font-size: 12px;
+}
+
 /* ---------- Bautagebuch: Prüfung & Genehmigung ---------- */
 
 .bt-review {

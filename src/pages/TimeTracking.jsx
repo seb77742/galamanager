@@ -42,7 +42,6 @@ import {
   Modal,
   StatusBadge,
 } from '../components/ui.jsx';
-import { QuickTimeCapture } from '../components/MobileCapture.jsx';
 
 const STATUS_FILTERS = [
   ['', 'Alle Status'],
@@ -940,7 +939,7 @@ function VacationRequestModal({ user, absences = [], holidays = [], onClose, onC
   );
 }
 
-function EntryFormModal({ entry, projects, users, entries, isApprover, me, defaultDate, onClose, onSaved }) {
+function EntryFormModal({ entry, projects, users, entries, isApprover, me, defaultDate, defaultProjectId = '', onClose, onSaved }) {
   const toast = useToast();
   const isEdit = Boolean(entry);
 
@@ -958,7 +957,10 @@ function EntryFormModal({ entry, projects, users, entries, isApprover, me, defau
         note: entry.note || '',
       };
     }
-    const preferred = projects.find((p) => p.status === 'laufend') || projects[0];
+    const preferred =
+      (defaultProjectId && projects.find((p) => String(p.id) === String(defaultProjectId))) ||
+      projects.find((p) => p.status === 'laufend') ||
+      projects[0];
     return {
       user_id: me.id,
       project_id: preferred?.id ?? '',
@@ -1465,10 +1467,6 @@ export default function TimeTracking() {
 
   return (
     <div className="page time-tracking-page">
-      {assignedProjectId !== null && projects.length > 0 && (
-        <QuickTimeCapture projects={projects} defaultProjectId={assignedProjectId} onSaved={reload} />
-      )}
-
       <div className="page-toolbar">
         <div className="view-switch" role="group" aria-label="Zeitraum wählen">
           {VIEWS.map(([value, label]) => (
@@ -2068,6 +2066,7 @@ export default function TimeTracking() {
           isApprover={isApprover}
           me={user}
           defaultDate={modal.defaultDate}
+          defaultProjectId={assignedProjectId || ''}
           onClose={() => setModal(null)}
           onSaved={reload}
         />

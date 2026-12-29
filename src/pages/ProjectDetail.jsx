@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Building2,
@@ -29,6 +29,7 @@ import {
   Eye,
   EyeOff,
   Check,
+  Save,
   X,
   RotateCcw,
   LoaderCircle,
@@ -403,17 +404,27 @@ function berlinISODate(value) {
   }).format(d);
 }
 
-// Einklappbare Bereiche auf der Projektseite: beim Aufrufen der Projektseite sind alle Bereiche eingeklappt.
-function CollapsibleCard({ section, icon, title, summary, actions, children }) {
-  const [open, setOpen] = useState(false);
+// Einklappbare Bereiche auf der Projektseite: standardmäßig eingeklappt; per Deep-Link (z. B. aus der
+// unteren Navigationsleiste) kann ein Bereich direkt geöffnet und in den Blick gescrollt werden.
+function CollapsibleCard({ section, icon, title, summary, actions, children, initialOpen = false }) {
+  const [open, setOpen] = useState(initialOpen);
+  const sectionRef = useRef(null);
   const bodyId = `pd-section-${section}`;
+
+  useEffect(() => {
+    if (!initialOpen) return undefined;
+    const timer = setTimeout(() => {
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [initialOpen]);
 
   function toggle() {
     setOpen((prev) => !prev);
   }
 
   return (
-    <section className={`card pd-section ${open ? '' : 'is-collapsed'}`} data-section={section}>
+    <section ref={sectionRef} className={`card pd-section ${open ? '' : 'is-collapsed'}`} data-section={section}>
       <div className="card-head card-head-wrap pd-section-head">
         <button
           type="button"
@@ -514,7 +525,7 @@ function readBtDayOpen(projectId, date) {
   }
 }
 
-function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit, onDelete, onEditNotes, onReview }) {
+function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit, onDelete, onNotesSaved, onReview }) {
   const [open, setOpen] = useState(() => readBtDayOpen(projectId, day.date));
   const hasNotes = Boolean(day.behinderungen || day.anordnungen || day.bemerkungen);
   const reviewStatus = day.review_status || 'offen';
@@ -736,31 +747,30 @@ function BautagebuchDay({ projectId, day, hasRapport, canPlan, onAssign, onEdit,
           <div className="bt-notes">
             <div className="bt-notes-head">
               <span className="bt-notes-title">Behinderungen, Anordnungen &amp; Bemerkungen</span>
-              {!locked && (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEditNotes(day)}>
-                  <Pencil size={14} /> {hasNotes ? 'Bearbeiten' : 'Eintragen'}
-                </button>
-              )}
             </div>
-            {hasNotes ? (
-              <dl className="bt-notes-list">
-                <div>
-                  <dt>Behinderungen / Bedenken</dt>
-                  <dd>{day.behinderungen || <span className="muted">–</span>}</dd>
-                </div>
-                <div>
-                  <dt>Anordnungen durch den Auftraggeber</dt>
-                  <dd>{day.anordnungen || <span className="muted">–</span>}</dd>
-                </div>
-                <div>
-                  <dt>Bemerkungen</dt>
-                  <dd>{day.bemerkungen || <span className="muted">–</span>}</dd>
-                </div>
-              </dl>
+            {locked ? (
+              hasNotes ? (
+                <dl className="bt-notes-list">
+                  <div>
+                    <dt>Behinderungen / Bedenken</dt>
+                    <dd>{day.behinderungen || <span className="muted">–</span>}</dd>
+                  </div>
+                  <div>
+                    <dt>Anordnungen durch den Auftraggeber</dt>
+                    <dd>{day.anordnungen || <span className="muted">–</span>}</dd>
+                  </div>
+                  <div>
+                    <dt>Bemerkungen</dt>
+                    <dd>{day.bemerkungen || <span className="muted">–</span>}</dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="muted bt-notes-empty">
+                  Noch keine Eintragungen zu Behinderungen/Bedenken, Anordnungen oder Bemerkungen.
+                </p>
+              )
             ) : (
-              <p className="muted bt-notes-empty">
-                Noch keine Eintragungen zu Behinderungen/Bedenken, Anordnungen oder Bemerkungen.
-              </p>
+              <BautagebuchNotesForm projectId={projectId} day={day} onSaved={onNotesSaved} />
             )}
           </div>
 
@@ -1453,13 +1463,18 @@ function BautagebuchRejectModal({ projectId, day, onClose, onSaved }) {
   );
 }
 
-function BautagebuchNotizenModal({ projectId, day, onClose, onSaved }) {
+// Inline-Eingabe für Behinderungen/Bedenken, Anordnungen und Bemerkungen je Bautagebuch-Tag –
+// Layout und Texte wie in der früheren mobilen Bautagebuch-Eingabe.
+function BautagebuchNotesForm({ projectId, day, onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState(() => ({
     behinderungen: day.behinderungen || '',
     anordnungen: day.anordnungen || '',
     bemerkungen: day.bemerkungen || '',
   }));
+  const [meta, setMeta] = useState(() =>
+    day.notes_updated_at ? { updated_at: day.notes_updated_at, updated_by_name: day.notes_updated_by_name } : null
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1473,13 +1488,14 @@ function BautagebuchNotizenModal({ projectId, day, onClose, onSaved }) {
     }
     setBusy(true);
     try {
-      await api('/bautagebuch/notes', {
+      const res = await api('/bautagebuch/notes', {
         method: 'PUT',
         body: { project_id: projectId, date: day.date, ...form },
       });
-      toast('Eintragungen wurden gespeichert.');
-      onSaved();
-      onClose();
+      const n = res.notes || {};
+      setMeta({ updated_at: n.updated_at, updated_by_name: n.updated_by_name });
+      toast('Bautagebuch-Eintragungen wurden gespeichert.');
+      onSaved?.();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -1488,33 +1504,44 @@ function BautagebuchNotizenModal({ projectId, day, onClose, onSaved }) {
   }
 
   return (
-    <Modal
-      title="Behinderungen, Anordnungen & Bemerkungen"
-      subtitle={fmtDateLong(day.date)}
-      onClose={busy ? undefined : onClose}
-      size="md"
-    >
-      <form onSubmit={submit} className="form">
-        <Field label="Behinderungen / Bedenken" hint="z. B. Witterung, fehlende Zufahrt, Bedenken zur Ausführung">
-          <textarea rows={3} value={form.behinderungen} onChange={set('behinderungen')} placeholder="Beschreibung …" />
-        </Field>
-        <Field label="Anordnungen durch den Auftraggeber" hint="z. B. mündliche oder schriftliche Anweisungen">
-          <textarea rows={3} value={form.anordnungen} onChange={set('anordnungen')} placeholder="Beschreibung …" />
-        </Field>
-        <Field label="Bemerkungen" hint="z. B. Besprechungen, sonstige Hinweise">
-          <textarea rows={3} value={form.bemerkungen} onChange={set('bemerkungen')} placeholder="Beschreibung …" />
-        </Field>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : 'Eintragungen speichern'}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <form onSubmit={submit} className="form bt-notes-form">
+      <Field label="Behinderungen / Bedenken">
+        <textarea
+          rows={3}
+          value={form.behinderungen}
+          onChange={set('behinderungen')}
+          placeholder="z. B. Regen, Lieferverzug, Zufahrt blockiert"
+        />
+      </Field>
+      <Field label="Anordnungen durch den Auftraggeber">
+        <textarea
+          rows={3}
+          value={form.anordnungen}
+          onChange={set('anordnungen')}
+          placeholder="z. B. zusätzliche Pflanzfläche"
+        />
+      </Field>
+      <Field label="Bemerkungen">
+        <textarea
+          rows={3}
+          value={form.bemerkungen}
+          onChange={set('bemerkungen')}
+          placeholder="z. B. Besprechung mit Bauherr"
+        />
+      </Field>
+      {meta?.updated_at && (
+        <p className="cell-sub bt-notes-meta">
+          Zuletzt gespeichert: {fmtDateTime(meta.updated_at)}
+          {meta.updated_by_name ? ` · ${meta.updated_by_name}` : ''}
+        </p>
+      )}
+      {error && <div className="alert alert-error">{error}</div>}
+      <div className="form-actions">
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          <Save size={16} /> {busy ? 'Speichern …' : 'Eintragungen speichern'}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -3220,13 +3247,14 @@ function BauakteCard({
   projectFiles,
   canPlan,
   canDeleteNote,
+  initialCategory = 'alle',
   onOpenNote,
   onOpenFile,
   onAddFile,
   onDeleteNote,
 }) {
   const toast = useToast();
-  const [category, setCategory] = useState('alle');
+  const [category, setCategory] = useState(initialCategory);
   // Drag & Drop: Dateien aus dem Datei-Explorer in die Bauakte ziehen und ablegen
   const [dragActive, setDragActive] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
@@ -3490,6 +3518,7 @@ function BauakteCard({
       section="bauakte"
       icon={<FolderArchive size={18} />}
       title="Bauakte"
+      initialOpen={initialCategory !== 'alle'}
       summary={
         <>
           {total} {total === 1 ? 'Dokument' : 'Dokumente'} in {BAUAKTE_CATEGORIES.length} Kategorien
@@ -3583,6 +3612,13 @@ function BauakteCard({
 }
 
 export default function ProjectDetail() {
+  // Deep-Links aus der unteren Navigationsleiste: ?section=bautagebuch bzw. ?section=fotos
+  const [searchParams] = useSearchParams();
+  const section = searchParams.get('section') || '';
+  return <ProjectDetailInner key={section} initialSection={section} />;
+}
+
+function ProjectDetailInner({ initialSection = '' }) {
   const { id } = useParams();
   const { user, canPlan } = useAuth();
   const toast = useToast();
@@ -3606,7 +3642,6 @@ export default function ProjectDetail() {
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
   const [btModal, setBtModal] = useState(null);
-  const [btNotesModal, setBtNotesModal] = useState(null);
   const [btRejectDay, setBtRejectDay] = useState(null);
   const [btReview, setBtReview] = useState(null);
   const [btReviewBusy, setBtReviewBusy] = useState(false);
@@ -4335,6 +4370,7 @@ export default function ProjectDetail() {
         section="bautagebuch"
         icon={<BookOpen size={18} />}
         title="Bautagebuch"
+        initialOpen={initialSection === 'bautagebuch'}
         summary={
           <>
             {btDays.length} {btDays.length === 1 ? 'Tag' : 'Tage'} · {fmtNum(btTotals.recorded, 2)} h erfasst ·{' '}
@@ -4368,7 +4404,7 @@ export default function ProjectDetail() {
                   setBtDeleteError('');
                   setBtDeleting({ day, allocation });
                 }}
-                onEditNotes={(d) => setBtNotesModal(d)}
+                onNotesSaved={reload}
                 onReview={(kind, d) => {
                   if (kind === 'reject') {
                     setBtRejectDay(d);
@@ -4779,6 +4815,7 @@ export default function ProjectDetail() {
         projectFiles={projectFiles}
         canPlan={canPlan}
         canDeleteNote={canDeleteNote}
+        initialCategory={initialSection === 'fotos' ? 'bild' : 'alle'}
         onOpenNote={(n) => setViewer(n)}
         onDeleteNote={(n) => {
           setDeleteError('');
@@ -4969,15 +5006,6 @@ export default function ProjectDetail() {
           allocation={btModal.allocation}
           lvTitles={lvTitles}
           onClose={() => setBtModal(null)}
-          onSaved={reload}
-        />
-      )}
-
-      {btNotesModal && (
-        <BautagebuchNotizenModal
-          projectId={project.id}
-          day={btNotesModal}
-          onClose={() => setBtNotesModal(null)}
           onSaved={reload}
         />
       )}

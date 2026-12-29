@@ -1,25 +1,27 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import {
+  C,
+  F,
+  PAGE,
+  registerBriefpapierFonts,
+  finishFormDocument,
+} from './briefpapier.js';
 
 // PDFs für die Baudurchführung: Zeitvorgabeliste (Stundenansatz je LV-Position) und
 // Bedarfsliste (Material, Pflanzen, Geräte, Fremdleistungen, Entsorgung, Sonstiges).
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
+const GREEN = C.forest;
+const INK = C.ink;
+const MUTED = C.muted;
+const LINE = C.line;
+const HEAD_BG = C.tableHead;
+const GROUP_BG = C.soft;
+const LABEL = C.label;
 
-const GREEN = '#14532d';
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#cfd9d2';
-const HEAD_BG = '#edf5ef';
-const GROUP_BG = '#f4f8f5';
-
-const LEFT = 50;
-const RIGHT = 545;
-const WIDTH = RIGHT - LEFT;
-const PAGE_BOTTOM = 752;
+const LEFT = PAGE.left;
+const RIGHT = PAGE.right;
+const WIDTH = PAGE.contentWidth;
+const PAGE_BOTTOM = PAGE.formBottom;
 
 const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 const hf = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -55,10 +57,10 @@ function measureRow(doc, cells, columns) {
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font('Helvetica').fontSize(9);
+    doc.font(F.body).fontSize(9);
     let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
     if (sub) {
-      doc.font('Helvetica').fontSize(8);
+      doc.font(F.body).fontSize(8);
       h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
     }
     if (h > max) max = h;
@@ -68,9 +70,14 @@ function measureRow(doc, cells, columns) {
 
 function drawHeaderRow(doc, y, columns) {
   doc.rect(LEFT, y, WIDTH, 20).fill(HEAD_BG);
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5);
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.1);
   for (const col of columns) {
-    doc.text(col.label, col.x, y + 6.5, { width: col.w, align: col.align || 'left', lineBreak: false });
+    doc.text(col.label, col.x, y + 6.8, {
+      width: col.w,
+      align: col.align || 'left',
+      lineBreak: false,
+      characterSpacing: 0.45,
+    });
   }
   return y + 20;
 }
@@ -80,11 +87,11 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font('Helvetica').fontSize(9).fillColor(col.color || INK);
+    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
     doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
     if (sub) {
       const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+      doc.font(F.body).fontSize(8).fillColor(MUTED);
       doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
     }
   });
@@ -93,9 +100,9 @@ function drawCells(doc, y, cells, columns) {
 function emptyBlock(doc, y, text) {
   if (y + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Oblique').fontSize(9).text(text, LEFT + 2, y + 2, { width: WIDTH - 4 });
+  doc.fillColor(MUTED).font(F.italic).fontSize(9).text(text, LEFT + 2, y + 2, { width: WIDTH - 4 });
   return y + 22;
 }
 
@@ -104,21 +111,21 @@ function drawTable(doc, y, columns, rows, emptyText) {
   if (!rows.length) return emptyBlock(doc, y, emptyText);
   if (y + 20 + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
   y = drawHeaderRow(doc, y, columns);
   for (const row of rows) {
     if (row && row.group !== undefined) {
       if (y + 24 > PAGE_BOTTOM) {
         doc.addPage();
-        y = 60;
+        y = PAGE.followTop;
         y = drawHeaderRow(doc, y, columns);
       }
       doc.rect(LEFT, y, WIDTH, 24).fill(GROUP_BG);
-      doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(9.5);
+      doc.fillColor(GREEN).font(F.heading).fontSize(9.1);
       doc.text(String(row.group), LEFT + 6, y + 7, { width: WIDTH - 124, lineBreak: false, ellipsis: true });
       if (row.right) {
-        doc.fillColor(INK).font('Helvetica-Bold').fontSize(9);
+        doc.fillColor(INK).font(F.semibold).fontSize(9);
         doc.text(String(row.right), RIGHT - 114, y + 7.5, { width: 108, align: 'right', lineBreak: false });
       }
       doc.moveTo(LEFT, y + 24).lineTo(RIGHT, y + 24).lineWidth(0.5).strokeColor(LINE).stroke();
@@ -128,7 +135,7 @@ function drawTable(doc, y, columns, rows, emptyText) {
     const h = measureRow(doc, row, columns);
     if (y + h > PAGE_BOTTOM) {
       doc.addPage();
-      y = 60;
+      y = PAGE.followTop;
       y = drawHeaderRow(doc, y, columns);
     }
     drawCells(doc, y, row, columns);
@@ -141,9 +148,9 @@ function drawTable(doc, y, columns, rows, emptyText) {
 function totalLine(doc, y, text) {
   if (y + 28 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -154,18 +161,18 @@ function drawBoxes(doc, y, items) {
   items.forEach((it, i) => {
     const x = LEFT + i * (boxW + gap);
     doc.lineWidth(0.8);
-    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke('#fbfdfb', LINE);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7).text(it.label, x + 9, y + 8, {
+    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke(C.soft, LINE);
+    doc.fillColor(LABEL).font(F.heading).fontSize(6.9).text(it.label, x + 9, y + 8, {
       width: boxW - 16,
-      characterSpacing: 0.5,
+      characterSpacing: 0.6,
       lineBreak: false,
     });
-    doc.fillColor(it.color || INK).font('Helvetica-Bold').fontSize(13).text(it.value, x + 9, y + 20, {
+    doc.fillColor(it.color || INK).font(F.headingBold).fontSize(12.8).text(it.value, x + 9, y + 20, {
       width: boxW - 16,
       lineBreak: false,
     });
     if (it.sub) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(it.sub, x + 9, y + 38, {
+      doc.fillColor(MUTED).font(F.body).fontSize(7.5).text(it.sub, x + 9, y + 38, {
         width: boxW - 16,
         lineBreak: false,
       });
@@ -177,79 +184,66 @@ function drawBoxes(doc, y, items) {
 function drawNote(doc, y, text) {
   if (y + 44 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Oblique').fontSize(8.5).text(text, LEFT, y, { width: WIDTH, lineGap: 1.5 });
+  doc.fillColor(MUTED).font(F.italic).fontSize(8.5).text(text, LEFT, y, { width: WIDTH, lineGap: 1.5 });
   return doc.y;
 }
 
-// Dokumentkopf: Logo links, Titel rechts, Projektinfos links, Stand/Metadaten rechts
+// Dokumentkopf: Titel links, Projektinfos links, Stand/Metadaten rechts
 function drawDocHeader(doc, { title, docLabel, project, metaLines = [], generatedAt }) {
-  if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text(title, 280, 44, { width: 265, align: 'right' });
-  doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
+  doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text(title, LEFT, PAGE.titleTop, { lineBreak: false });
+  doc.rect(LEFT, PAGE.ruleTop, WIDTH, 0.6).fill(C.line);
 
-  let y = 122;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', LEFT, y, { characterSpacing: 1 });
-  y += 13;
+  let y = PAGE.firstTop;
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('PROJEKT', LEFT, y, { characterSpacing: 1.2 });
+  y += 12.5;
   const projectTitle = [project.project_number, project.name].filter(Boolean).join(' · ') || 'Projekt';
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(12.5).text(projectTitle, LEFT, y, { width: 300 });
+  doc.fillColor(INK).font(F.heading).fontSize(11.8).text(projectTitle, LEFT, y, { width: 295, lineGap: 1.5 });
   y = doc.y + 2;
   if (project.client) {
-    doc.fillColor(INK).font('Helvetica').fontSize(10).text(project.client, LEFT, y, { width: 300 });
+    doc.fillColor(INK).font(F.body).fontSize(9.6).text(project.client, LEFT, y, { width: 295 });
     y = doc.y + 1;
   }
   if (project.address) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(project.address, LEFT, y, { width: 300, lineGap: 1 });
+    doc.fillColor(MUTED).font(F.body).fontSize(9).text(project.address, LEFT, y, { width: 295, lineGap: 1.5 });
     y = doc.y;
   }
 
-  let ry = 122;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text(docLabel, 330, ry, {
+  const rx = RIGHT - 215;
+  let ry = PAGE.firstTop;
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text(docLabel, rx, ry, {
     width: 215,
     align: 'right',
-    characterSpacing: 1,
+    characterSpacing: 1.2,
   });
-  ry += 14;
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(12).text(`Stand: ${generatedAt || fmtDate(new Date())}`, 310, ry, {
-    width: 235,
+  ry += 13;
+  doc.fillColor(GREEN).font(F.heading).fontSize(11.8).text(`Stand: ${generatedAt || fmtDate(new Date())}`, rx, ry, {
+    width: 215,
     align: 'right',
   });
   ry = doc.y + 3;
+  doc.fillColor(MUTED).font(F.body).fontSize(8.6);
   for (const line of metaLines) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(line, 300, ry, { width: 245, align: 'right' });
-    ry = doc.y + 1;
+    doc.text(line, rx, ry, { width: 215, align: 'right', lineGap: 1.4 });
+    ry = doc.y + 1.5;
   }
   return Math.max(y, ry) + 12;
 }
 
-function drawFooters(doc, leftParts) {
-  const range = doc.bufferedPageRange();
-  for (let i = 0; i < range.count; i++) {
-    doc.switchToPage(range.start + i);
-    const oldBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-    const leftText = leftParts.filter(Boolean).join(' · ');
-    doc.text(leftText, LEFT, 806, { width: 360, lineBreak: false });
-    doc.text(`Seite ${i + 1} von ${range.count}`, RIGHT - 120, 806, { width: 120, align: 'right', lineBreak: false });
-    doc.page.margins.bottom = oldBottom;
-  }
-}
-
 const ZV_COLS = [
-  { label: 'POS.', x: LEFT + 6, w: 38 },
-  { label: 'KURZTEXT / BESCHREIBUNG', x: LEFT + 48, w: 240 },
-  { label: 'MENGE', x: LEFT + 296, w: 48, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 350, w: 42 },
-  { label: 'h / EINHEIT', x: LEFT + 396, w: 46, align: 'right' },
-  { label: 'STUNDEN', x: LEFT + 446, w: 49, align: 'right' },
+  { label: 'POS.', x: LEFT + 4, w: 34 },
+  { label: 'KURZTEXT / BESCHREIBUNG', x: LEFT + 42, w: 220 },
+  { label: 'MENGE', x: LEFT + 270, w: 44, align: 'right' },
+  { label: 'EINHEIT', x: LEFT + 322, w: 36 },
+  { label: 'h / EINHEIT', x: LEFT + 364, w: 46, align: 'right' },
+  { label: 'STUNDEN', x: LEFT + 416, w: 50, align: 'right' },
 ];
 
 const BL_COLS = [
-  { label: 'BESCHREIBUNG', x: LEFT + 6, w: 330 },
-  { label: 'MENGE', x: LEFT + 340, w: 70, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 416, w: 79 },
+  { label: 'BESCHREIBUNG', x: LEFT + 4, w: 304 },
+  { label: 'MENGE', x: LEFT + 312, w: 68, align: 'right' },
+  { label: 'EINHEIT', x: LEFT + 386, w: 80 },
 ];
 
 /**
@@ -269,6 +263,7 @@ export function sendZeitvorgabePdf(
       Subject: `Zeitvorgabeliste ${project.name || ''}`.trim(),
     },
   });
+  registerBriefpapierFonts(doc);
 
   const safeNo = String(project.project_number || 'Projekt').replace(/[^A-Za-z0-9._-]+/g, '_');
   const filename = `Zeitvorgabeliste_${safeNo}.pdf`;
@@ -339,7 +334,11 @@ export function sendZeitvorgabePdf(
     'Hinweis: Der Zeitansatz je Einheit und die Soll-Stunden stammen aus der Vorkalkulation. Die Zeitvorgabe dient als Orientierung für die Baudurchführung; tatsächlich geleistete Stunden werden im Bautagebuch erfasst.'
   );
 
-  drawFooters(doc, ['Zeitvorgabeliste', project.project_number, 'Galamanager']);
+  finishFormDocument(doc, {
+    title: 'ZEITVORGABELISTE',
+    meta: [project.project_number, generatedAt ? `Stand: ${generatedAt}` : ''].filter(Boolean).join(' · '),
+    footerLeft: ['Zeitvorgabeliste', project.project_number, 'Galamanager'].filter(Boolean).join(' · '),
+  });
   doc.end();
 }
 
@@ -360,6 +359,7 @@ export function sendBedarfslistePdf(
       Subject: `Bedarfsliste ${project.name || ''}`.trim(),
     },
   });
+  registerBriefpapierFonts(doc);
 
   const safeNo = String(project.project_number || 'Projekt').replace(/[^A-Za-z0-9._-]+/g, '_');
   const filename = `Bedarfsliste_${safeNo}.pdf`;
@@ -424,6 +424,10 @@ export function sendBedarfslistePdf(
     'Hinweis: Die Mengen ergeben sich aus den Bestandteilen der Vorkalkulation × LV-Menge, ohne Verluste, Verschnitt und Zuschläge. Lohnansätze und Zeitvorgaben enthält die Zeitvorgabeliste.'
   );
 
-  drawFooters(doc, ['Bedarfsliste', project.project_number, 'Galamanager']);
+  finishFormDocument(doc, {
+    title: 'BEDARFSLISTE',
+    meta: [project.project_number, generatedAt ? `Stand: ${generatedAt}` : ''].filter(Boolean).join(' · '),
+    footerLeft: ['Bedarfsliste', project.project_number, 'Galamanager'].filter(Boolean).join(' · '),
+  });
   doc.end();
 }

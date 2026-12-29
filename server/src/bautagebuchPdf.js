@@ -1,23 +1,25 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import {
+  C,
+  F,
+  PAGE,
+  registerBriefpapierFonts,
+  finishFormDocument,
+} from './briefpapier.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
+const GREEN = C.forest;
+const INK = C.ink;
+const MUTED = C.muted;
+const LINE = C.line;
+const HEAD_BG = C.tableHead;
+const WEATHER_BORDER = C.line;
+const WEATHER_BG = '#F8FBF8';
+const LABEL = C.label;
 
-const GREEN = '#14532d';
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#cfd9d2';
-const HEAD_BG = '#edf5ef';
-const WEATHER_BORDER = '#cfe0ef';
-const WEATHER_BG = '#f8fbfe';
-
-const LEFT = 50;
-const RIGHT = 545;
-const WIDTH = RIGHT - LEFT;
-const PAGE_BOTTOM = 752;
+const LEFT = PAGE.left;
+const RIGHT = PAGE.right;
+const WIDTH = PAGE.contentWidth;
+const PAGE_BOTTOM = PAGE.formBottom;
 
 const ORIGIN_LABEL = {
   vom_lager: 'Vom Lager',
@@ -73,10 +75,10 @@ function measureRow(doc, cells, columns) {
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font('Helvetica').fontSize(9);
+    doc.font(F.body).fontSize(9);
     let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
     if (sub) {
-      doc.font('Helvetica').fontSize(8);
+      doc.font(F.body).fontSize(8);
       h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
     }
     if (h > max) max = h;
@@ -86,9 +88,14 @@ function measureRow(doc, cells, columns) {
 
 function drawHeaderRow(doc, y, columns) {
   doc.rect(LEFT, y, WIDTH, 20).fill(HEAD_BG);
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5);
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.1);
   for (const col of columns) {
-    doc.text(col.label, col.x, y + 6.5, { width: col.w, align: col.align || 'left', lineBreak: false });
+    doc.text(col.label, col.x, y + 6.8, {
+      width: col.w,
+      align: col.align || 'left',
+      lineBreak: false,
+      characterSpacing: 0.45,
+    });
   }
   return y + 20;
 }
@@ -98,11 +105,11 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font('Helvetica').fontSize(9).fillColor(col.color || INK);
+    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
     doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
     if (sub) {
       const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+      doc.font(F.body).fontSize(8).fillColor(MUTED);
       doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
     }
   });
@@ -112,11 +119,11 @@ function sectionHeading(doc, y, title, subtitle) {
   // Platz für Überschrift + Tabellenkopf + mindestens eine Zeile
   if (y + 112 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(12.5).text(title, LEFT, y);
+  doc.fillColor(GREEN).font(F.heading).fontSize(12.3).text(title, LEFT, y);
   if (subtitle) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(subtitle, LEFT, y + 16, { width: WIDTH });
+    doc.fillColor(MUTED).font(F.body).fontSize(8.5).text(subtitle, LEFT, y + 16, { width: WIDTH });
   }
   y += subtitle ? 31 : 20;
   doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.8).strokeColor(LINE).stroke();
@@ -126,9 +133,9 @@ function sectionHeading(doc, y, title, subtitle) {
 function emptyBlock(doc, y, text) {
   if (y + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Oblique').fontSize(9).text(text, LEFT + 2, y + 2, { width: WIDTH - 4 });
+  doc.fillColor(MUTED).font(F.italic).fontSize(9).text(text, LEFT + 2, y + 2, { width: WIDTH - 4 });
   return y + 22;
 }
 
@@ -136,14 +143,14 @@ function drawTable(doc, y, columns, rows, emptyText) {
   if (!rows.length) return emptyBlock(doc, y, emptyText);
   if (y + 20 + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
   y = drawHeaderRow(doc, y, columns);
   for (const cells of rows) {
     const h = measureRow(doc, cells, columns);
     if (y + h > PAGE_BOTTOM) {
       doc.addPage();
-      y = 60;
+      y = PAGE.followTop;
       y = drawHeaderRow(doc, y, columns);
     }
     drawCells(doc, y, cells, columns);
@@ -156,9 +163,9 @@ function drawTable(doc, y, columns, rows, emptyText) {
 function totalLine(doc, y, text) {
   if (y + 28 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -169,18 +176,18 @@ function drawBoxes(doc, y, items) {
   items.forEach((it, i) => {
     const x = LEFT + i * (boxW + gap);
     doc.lineWidth(0.8);
-    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke('#fbfdfb', LINE);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7).text(it.label, x + 9, y + 8, {
+    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke(C.soft, LINE);
+    doc.fillColor(LABEL).font(F.heading).fontSize(6.9).text(it.label, x + 9, y + 8, {
       width: boxW - 16,
-      characterSpacing: 0.5,
+      characterSpacing: 0.6,
       lineBreak: false,
     });
-    doc.fillColor(it.color || INK).font('Helvetica-Bold').fontSize(13).text(it.value, x + 9, y + 20, {
+    doc.fillColor(it.color || INK).font(F.headingBold).fontSize(12.8).text(it.value, x + 9, y + 20, {
       width: boxW - 16,
       lineBreak: false,
     });
     if (it.sub) {
-      doc.fillColor(it.subColor || MUTED).font('Helvetica').fontSize(7.5).text(it.sub, x + 9, y + 38, {
+      doc.fillColor(it.subColor || MUTED).font(F.body).fontSize(7.5).text(it.sub, x + 9, y + 38, {
         width: boxW - 16,
         lineBreak: false,
       });
@@ -222,24 +229,24 @@ function drawWeatherBox(doc, y, weather, city) {
   const boxH = 60;
   if (y + boxH > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
   doc.lineWidth(0.8);
   doc.roundedRect(LEFT, y, WIDTH, boxH, 6).fillAndStroke(WEATHER_BG, WEATHER_BORDER);
 
   const loc = weather?.location || city || '';
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5).text(`WETTER${loc ? ` · ${loc}` : ''}`, LEFT + 10, y + 8, {
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.1).text(`WETTER${loc ? ` · ${loc}` : ''}`, LEFT + 10, y + 8, {
     width: WIDTH - 160,
-    characterSpacing: 0.6,
+    characterSpacing: 0.7,
     lineBreak: false,
   });
 
   if (!weather) {
-    doc.fillColor(INK).font('Helvetica').fontSize(9.5).text('Keine Wetterdaten für diesen Tag verfügbar.', LEFT + 10, y + 30);
+    doc.fillColor(INK).font(F.body).fontSize(9.5).text('Keine Wetterdaten für diesen Tag verfügbar.', LEFT + 10, y + 30);
     return y + boxH;
   }
 
-  doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('Quelle: Open-Meteo', LEFT + WIDTH - 180, y + 8, {
+  doc.fillColor(MUTED).font(F.body).fontSize(8).text('Quelle: Open-Meteo', LEFT + WIDTH - 180, y + 8, {
     width: 170,
     align: 'right',
     lineBreak: false,
@@ -253,12 +260,12 @@ function drawWeatherBox(doc, y, weather, city) {
   ];
   items.forEach(([label, value], i) => {
     const x = LEFT + 10 + i * colW;
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7).text(label, x, y + 24, {
+    doc.fillColor(LABEL).font(F.heading).fontSize(6.9).text(label, x, y + 24, {
       width: colW - 8,
-      characterSpacing: 0.5,
+      characterSpacing: 0.6,
       lineBreak: false,
     });
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(11).text(value, x, y + 37, {
+    doc.fillColor(INK).font(F.heading).fontSize(10.6).text(value, x, y + 37, {
       width: colW - 8,
       lineBreak: false,
     });
@@ -271,14 +278,14 @@ function drawSignatures(doc, y) {
   const sigW = 220;
   if (y + 112 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
+  doc.fillColor(MUTED).font(F.semibold).fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
   doc.moveTo(LEFT, y + 26).lineTo(LEFT + sigW, y + 26).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
   const sy = y + 58;
   doc.moveTo(LEFT, sy).lineTo(LEFT + sigW, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
   doc.moveTo(RIGHT - sigW, sy).lineTo(RIGHT, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
-  doc.fillColor(INK).font('Helvetica').fontSize(9);
+  doc.fillColor(INK).font(F.body).fontSize(9);
   doc.text('Auftraggeber', LEFT, sy + 5, { width: sigW });
   doc.text('Auftragnehmer', RIGHT - sigW, sy + 5, { width: sigW });
   return sy + 24;
@@ -295,18 +302,18 @@ function drawNotesSection(doc, y, notes) {
   for (const [label, raw] of items) {
     const value = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
     const text = value || '–';
-    doc.font(value ? 'Helvetica' : 'Helvetica-Oblique').fontSize(9.5);
+    doc.font(value ? F.body : F.italic).fontSize(9.5);
     const bodyH = doc.heightOfString(text, { width: WIDTH, lineGap: 1.5 });
     // Überschrift und mindestens die erste Zeile zusammenhalten
     if (ty + 14 + Math.min(bodyH, 30) > PAGE_BOTTOM) {
       doc.addPage();
-      ty = 60;
+      ty = PAGE.followTop;
     }
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5).text(label, LEFT, ty, { characterSpacing: 0.5 });
+    doc.fillColor(MUTED).font(F.semibold).fontSize(7.5).text(label, LEFT, ty, { characterSpacing: 0.5 });
     ty += 13;
     doc
       .fillColor(value ? INK : MUTED)
-      .font(value ? 'Helvetica' : 'Helvetica-Oblique')
+      .font(value ? F.body : F.italic)
       .fontSize(9.5)
       .text(text, LEFT, ty, { width: WIDTH, lineGap: 1.5 });
     ty = doc.y + 9;
@@ -315,34 +322,34 @@ function drawNotesSection(doc, y, notes) {
 }
 
 const EMP_COLS = [
-  { label: 'MITARBEITER', x: LEFT + 6, w: 95 },
-  { label: 'ZEIT', x: LEFT + 106, w: 82 },
-  { label: 'PAUSE', x: LEFT + 192, w: 38 },
-  { label: 'STUNDEN', x: LEFT + 234, w: 46, align: 'right' },
-  { label: 'TÄTIGKEIT', x: LEFT + 290, w: 199 },
+  { label: 'MITARBEITER', x: LEFT + 4, w: 92 },
+  { label: 'ZEIT', x: LEFT + 100, w: 80 },
+  { label: 'PAUSE', x: LEFT + 184, w: 36 },
+  { label: 'STUNDEN', x: LEFT + 224, w: 46, align: 'right' },
+  { label: 'TÄTIGKEIT', x: LEFT + 276, w: 190 },
 ];
 const ALLOC_COLS = [
-  { label: 'ART', x: LEFT + 6, w: 72 },
-  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 82, w: 216 },
-  { label: 'ERFASST VON', x: LEFT + 302, w: 74 },
-  { label: 'STUNDEN', x: LEFT + 380, w: 46, align: 'right' },
-  { label: 'RAPPORT', x: LEFT + 436, w: 53 },
+  { label: 'ART', x: LEFT + 4, w: 70 },
+  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 78, w: 206 },
+  { label: 'ERFASST VON', x: LEFT + 288, w: 72 },
+  { label: 'STUNDEN', x: LEFT + 364, w: 46, align: 'right' },
+  { label: 'RAPPORT', x: LEFT + 418, w: 48 },
 ];
 const MAT_COLS = [
-  { label: 'POS.', x: LEFT + 6, w: 24 },
-  { label: 'MATERIAL', x: LEFT + 34, w: 200 },
-  { label: 'MENGE', x: LEFT + 238, w: 46, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 288, w: 42 },
-  { label: 'ART', x: LEFT + 334, w: 84 },
-  { label: 'RAPPORT', x: LEFT + 422, w: 67 },
+  { label: 'POS.', x: LEFT + 4, w: 24 },
+  { label: 'MATERIAL', x: LEFT + 32, w: 186 },
+  { label: 'MENGE', x: LEFT + 222, w: 42, align: 'right' },
+  { label: 'EINHEIT', x: LEFT + 268, w: 38 },
+  { label: 'ART', x: LEFT + 310, w: 80 },
+  { label: 'RAPPORT', x: LEFT + 394, w: 72 },
 ];
 const DEV_COLS = [
-  { label: 'POS.', x: LEFT + 6, w: 24 },
-  { label: 'GERÄT', x: LEFT + 34, w: 130 },
-  { label: 'ART', x: LEFT + 168, w: 52 },
-  { label: 'EINSATZZEIT', x: LEFT + 224, w: 58, align: 'right' },
-  { label: 'RAPPORT', x: LEFT + 294, w: 46 },
-  { label: 'NOTIZ', x: LEFT + 346, w: 143 },
+  { label: 'POS.', x: LEFT + 4, w: 24 },
+  { label: 'GERÄT', x: LEFT + 32, w: 124 },
+  { label: 'ART', x: LEFT + 160, w: 50 },
+  { label: 'EINSATZZEIT', x: LEFT + 216, w: 58, align: 'right' },
+  { label: 'RAPPORT', x: LEFT + 280, w: 46 },
+  { label: 'NOTIZ', x: LEFT + 332, w: 134 },
 ];
 
 /**
@@ -379,6 +386,7 @@ export function sendBautagebuchPdf(
       Subject: `Bautagebuch ${project.name || ''} – ${fmtDateParts(date)}`.trim(),
     },
   });
+  registerBriefpapierFonts(doc);
 
   const safeNo = String(project.project_number || 'Projekt').replace(/[^A-Za-z0-9._-]+/g, '_');
   const filename = `Bautagebuch_${safeNo}_${date}.pdf`;
@@ -390,44 +398,44 @@ export function sendBautagebuchPdf(
   res.setHeader('Cache-Control', 'no-store');
   doc.pipe(res);
 
-  // Kopf: Logo links, Titel rechts
-  if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text('BAUTAGEBUCH', 300, 44, { width: 245, align: 'right' });
-  doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
+  // Titelzeile unter dem Briefpapier-Kopf
+  doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text('BAUTAGEBUCH', LEFT, PAGE.titleTop, { lineBreak: false });
+  doc.rect(LEFT, PAGE.ruleTop, WIDTH, 0.6).fill(C.line);
 
   // Projekt (links)
-  let y = 122;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', LEFT, y, { characterSpacing: 1 });
-  y += 13;
+  let y = PAGE.firstTop;
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('PROJEKT', LEFT, y, { characterSpacing: 1.2 });
+  y += 12.5;
   const projectTitle = [project.project_number, project.name].filter(Boolean).join(' · ') || 'Projekt';
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(12.5).text(projectTitle, LEFT, y, { width: 300 });
+  doc.fillColor(INK).font(F.heading).fontSize(11.8).text(projectTitle, LEFT, y, { width: 295, lineGap: 1.5 });
   y = doc.y + 2;
   if (project.client) {
-    doc.fillColor(INK).font('Helvetica').fontSize(10).text(project.client, LEFT, y, { width: 300 });
+    doc.fillColor(INK).font(F.body).fontSize(9.6).text(project.client, LEFT, y, { width: 295 });
     y = doc.y + 1;
   }
   if (project.address) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(project.address, LEFT, y, { width: 300, lineGap: 1 });
+    doc.fillColor(MUTED).font(F.body).fontSize(9).text(project.address, LEFT, y, { width: 295, lineGap: 1.5 });
     y = doc.y;
   }
 
   // Rechts: Tagesbericht mit Datum
-  let ry = 122;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('TAGESBERICHT', 330, ry, {
+  const rx = RIGHT - 215;
+  let ry = PAGE.firstTop;
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('TAGESBERICHT', rx, ry, {
     width: 215,
     align: 'right',
-    characterSpacing: 1,
+    characterSpacing: 1.2,
   });
-  ry += 14;
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(13).text(fmtDateLong(date), 310, ry, { width: 235, align: 'right' });
+  ry += 13;
+  doc.fillColor(GREEN).font(F.heading).fontSize(12.6).text(fmtDateLong(date), rx, ry, { width: 215, align: 'right' });
   ry = doc.y + 3;
-  doc.fillColor(MUTED).font('Helvetica').fontSize(9).text(`Erstellt von: ${generatedBy || '–'}`, 330, ry, {
+  doc.fillColor(MUTED).font(F.body).fontSize(8.6).text(`Erstellt von: ${generatedBy || '–'}`, rx, ry, {
     width: 215,
     align: 'right',
   });
   ry = doc.y;
 
-  let ty = Math.max(y, ry) + 12;
+  let ty = Math.max(y, ry) + 14;
 
   // Wetter für den Tag
   ty = drawWeatherBox(doc, ty, weather, city) + 12;
@@ -529,18 +537,11 @@ export function sendBautagebuchPdf(
   // Unterschriftenfelder am Ende des Dokuments
   drawSignatures(doc, ty + 14);
 
-  // Fußzeile mit Seitenzahlen auf jeder Seite
-  const range = doc.bufferedPageRange();
-  for (let i = 0; i < range.count; i++) {
-    doc.switchToPage(range.start + i);
-    const oldBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-    const leftText = ['Bautagebuch', project.project_number, fmtDateParts(date), 'Galamanager'].filter(Boolean).join(' · ');
-    doc.text(leftText, LEFT, 806, { width: 360, lineBreak: false });
-    doc.text(`Seite ${i + 1} von ${range.count}`, RIGHT - 120, 806, { width: 120, align: 'right', lineBreak: false });
-    doc.page.margins.bottom = oldBottom;
-  }
+  finishFormDocument(doc, {
+    title: 'BAUTAGEBUCH',
+    meta: [project.project_number, fmtDateParts(date)].filter(Boolean).join(' · '),
+    footerLeft: ['Bautagebuch', project.project_number, fmtDateParts(date), 'Galamanager'].filter(Boolean).join(' · '),
+  });
 
   doc.end();
 }

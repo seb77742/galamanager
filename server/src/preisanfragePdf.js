@@ -1,21 +1,22 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { DEFAULT_BIDDER } from './kalkulationCalc.js';
+import {
+  C,
+  F,
+  PAGE,
+  registerBriefpapierFonts,
+  finishLetterDocument,
+} from './briefpapier.js';
 
 // PDFs für Preisanfragen (Blankett ohne Preise) und Preisspiegel (Lieferantenvergleich)
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
-
-const GREEN = '#14532d';
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#cfd9d2';
-const HEAD_BG = '#edf5ef';
-const LIGHT_BG = '#f6faf7';
-const RED = '#b91c1c';
-const COMPANY = 'abel. – Ihr Landschaftsgärtner';
+const GREEN = C.forest;
+const INK = C.ink;
+const MUTED = C.muted;
+const LINE = C.line;
+const HEAD_BG = C.tableHead;
+const LIGHT_BG = '#F7FAF5';
+const RED = C.danger;
 
 const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfQty = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
@@ -91,80 +92,85 @@ export function preisanfrageEmailSubject(kalkulation, preisanfrage) {
 }
 
 function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
-  const LEFT = 50;
-  const RIGHT = 545;
-  const WIDTH = RIGHT - LEFT;
-  const PAGE_BOTTOM = 760;
+  const LEFT = PAGE.left;
+  const RIGHT = PAGE.right;
+  const WIDTH = PAGE.contentWidth;
+  const PAGE_BOTTOM = PAGE.letterBottom;
 
-  // Kopf wie beim Angebot: Logo links (groß, ohne Namen), Titel + Datum/Vorgang rechts
-  try {
-    doc.image(LOGO_PATH, LEFT, 42, { width: 150 });
-  } catch {
-    // Logo-Datei nicht verfügbar
-  }
-  let titleSize = 22;
-  doc.font('Helvetica-Bold');
-  while (titleSize > 12 && doc.fontSize(titleSize).widthOfString('PREISANFRAGE') > 232) titleSize -= 1;
-  doc.fillColor(GREEN).fontSize(titleSize).text('PREISANFRAGE', 313, 46, { width: 232, align: 'right' });
-  doc.fillColor(INK).font('Helvetica').fontSize(10);
-  doc.text(`Datum: ${todayDe()}`, 313, 78, { width: 232, align: 'right' });
+  // Titelzeile unter dem Briefpapier-Kopf
+  doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text('PREISANFRAGE', LEFT, PAGE.titleTop, { lineBreak: false });
+  const metaX = RIGHT - 180;
+  doc.fillColor(C.ink).font(F.semibold).fontSize(8.6).text(`Datum: ${todayDe()}`, metaX, PAGE.titleTop + 2, {
+    width: 180,
+    align: 'right',
+    lineBreak: false,
+  });
   if (kalkulation.kalkulation_number) {
-    doc.text(`Vorgang: ${kalkulation.kalkulation_number}`, 313, 92, { width: 232, align: 'right' });
+    doc.fillColor(C.muted).font(F.body).fontSize(8.4).text(`Vorgang: ${kalkulation.kalkulation_number}`, metaX, PAGE.titleTop + 15.5, {
+      width: 180,
+      align: 'right',
+      lineBreak: false,
+    });
   }
-  doc.moveTo(LEFT, 120).lineTo(RIGHT, 120).lineWidth(1.5).strokeColor(GREEN).stroke();
+  doc.rect(LEFT, PAGE.ruleTop, WIDTH, 0.6).fill(C.line);
 
   // Empfänger (Lieferant) links
-  let y = 136;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('AN', LEFT, y, { characterSpacing: 1 });
-  y += 14;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(11);
-  doc.text(supplier?.supplier_name || 'Lieferant', LEFT, y, { width: 260 });
+  let y = PAGE.firstTop;
+  doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('AN', LEFT, y, { characterSpacing: 1.2 });
+  y += 12.5;
+  doc.fillColor(C.ink).font(F.heading).fontSize(10.6);
+  doc.text(supplier?.supplier_name || 'Lieferant', LEFT, y, { width: 250, lineGap: 1.5 });
   y = doc.y + 2;
-  doc.font('Helvetica').fontSize(10);
+  doc.font(F.body).fontSize(9.5);
   const recLines = [];
   if (supplier?.contact_name) recLines.push(supplier.contact_name);
   if (supplier?.street) recLines.push(supplier.street);
   if (supplier?.zip || supplier?.city) recLines.push([supplier.zip, supplier.city].filter(Boolean).join(' '));
   if (recLines.length) {
-    doc.fillColor(INK).text(recLines.join('\n'), LEFT, y, { width: 260, lineGap: 2 });
+    doc.fillColor(C.body).text(recLines.join('\n'), LEFT, y, { width: 250, lineGap: 2.2 });
     y = doc.y;
   }
   if (supplier?.email) {
-    doc.fillColor(MUTED).fontSize(8.5).text(supplier.email, LEFT, y + 4, { width: 260 });
+    doc.fillColor(C.muted).fontSize(8.6).text(supplier.email, LEFT, y + 3, { width: 250 });
     y = doc.y;
   }
 
-  // Vorhaben rechts (wie beim Angebot)
-  let ry = 136;
+  // Vorhaben rechts
+  const rx = RIGHT - 215;
+  const rw = 215;
+  let ry = PAGE.firstTop;
   const project = preisanfrage.project_name || kalkulation.project_name || kalkulation.title || '';
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('VORHABEN', 315, ry, { characterSpacing: 1 });
-  ry += 14;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(10.5);
-  const titleH = doc.heightOfString(project || '–', { width: 230, lineGap: 1 });
-  doc.text(project || '–', 315, ry, { width: 230, lineGap: 1 });
-  ry += titleH + 4;
-  doc.fillColor(MUTED).font('Helvetica').fontSize(9);
+  doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('VORHABEN', rx, ry, {
+    width: rw,
+    characterSpacing: 1.2,
+  });
+  ry += 12.5;
+  doc.fillColor(C.ink).font(F.heading).fontSize(10.2);
+  const titleH = doc.heightOfString(project || '–', { width: rw, lineGap: 1.5 });
+  doc.text(project || '–', rx, ry, { width: rw, lineGap: 1.5 });
+  ry += titleH + 5;
+  doc.fillColor(C.muted).font(F.body).fontSize(8.6);
   if (kalkulation.kalkulation_number) {
-    doc.text(`Kalkulation: ${kalkulation.kalkulation_number}`, 315, ry, { width: 230 });
-    ry += 12;
+    doc.text(`Kalkulation: ${kalkulation.kalkulation_number}`, rx, ry, { width: rw });
+    ry += 11.5;
   }
   if (kalkulation.site_address) {
-    const siteH = doc.heightOfString(kalkulation.site_address, { width: 230, lineGap: 1 });
-    doc.text(`Baustelle: ${kalkulation.site_address}`, 315, ry, { width: 230, lineGap: 1 });
+    const siteH = doc.heightOfString(kalkulation.site_address, { width: rw, lineGap: 1.4 });
+    doc.text(`Baustelle: ${kalkulation.site_address}`, rx, ry, { width: rw, lineGap: 1.4 });
     ry += siteH + 4;
   }
   if (kalkulation.project_number) {
-    doc.text(`Projekt: ${kalkulation.project_number}`, 315, ry, { width: 230 });
-    ry += 12;
+    doc.text(`Projekt: ${kalkulation.project_number}`, rx, ry, { width: rw });
+    ry += 11.5;
   }
 
   y = Math.max(y, ry) + 14;
 
   // Betreff / Projektdaten
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(11.5);
-  doc.text(preisanfrageEmailSubject(kalkulation, preisanfrage), LEFT, y, { width: WIDTH });
-  y = doc.y + 6;
-  doc.font('Helvetica').fontSize(9).fillColor(MUTED);
+  doc.fillColor(C.ink).font(F.heading).fontSize(11.2);
+  doc.text(preisanfrageEmailSubject(kalkulation, preisanfrage), LEFT, y, { width: WIDTH, lineGap: 1.5 });
+  y = doc.y + 7;
+  doc.font(F.body).fontSize(8.8).fillColor(C.muted);
   const meta = [];
   const service = preisanfrage.service_name || kalkulation.service_name;
   if (service) meta.push(`Leistung: ${service}`);
@@ -172,7 +178,7 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
   if (tender) meta.push(`Vergabenummer: ${tender}`);
   if (preisanfrage.due_date) meta.push(`Antwortfrist: ${fmtDateDe(preisanfrage.due_date)}`);
   if (meta.length) {
-    doc.text(meta.join('   ·   '), LEFT, y, { width: WIDTH });
+    doc.text(meta.join('   ·   '), LEFT, y, { width: WIDTH, lineGap: 1.4 });
     y = doc.y + 12;
   } else {
     y += 8;
@@ -180,89 +186,98 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
 
   // Nachricht
   const message = preisanfrage.message ? String(preisanfrage.message).trim() : defaultMessage(kalkulation, preisanfrage);
-  doc.fillColor(INK).font('Helvetica').fontSize(9.5);
-  doc.text(message, LEFT, y, { width: WIDTH, lineGap: 3 });
+  doc.fillColor(C.body).font(F.body).fontSize(9.6);
+  doc.text(message, LEFT, y, { width: WIDTH, lineGap: 2.8 });
   y = doc.y + 16;
 
-  // Positionstabelle
+  // Positionstabelle (EP/GP bleiben als Blankett leer)
   const cols = [
-    { key: 'pos', label: 'POS.', x: LEFT, w: 48, align: 'left' },
-    { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 48, w: 252, align: 'left' },
-    { key: 'qty', label: 'MENGE', x: LEFT + 300, w: 42, align: 'right' },
-    { key: 'unit', label: 'EINHEIT', x: LEFT + 342, w: 42, align: 'left' },
-    { key: 'ep', label: 'EP NETTO', x: LEFT + 384, w: 54, align: 'right' },
-    { key: 'gp', label: 'GP NETTO', x: LEFT + 438, w: 57, align: 'right' },
+    { key: 'pos', label: 'POS.', x: LEFT + 2, w: 38, align: 'left' },
+    { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 44, w: 178, align: 'left' },
+    { key: 'qty', label: 'MENGE', x: LEFT + 226, w: 40, align: 'right' },
+    { key: 'unit', label: 'EINHEIT', x: LEFT + 274, w: 42, align: 'left' },
+    { key: 'ep', label: 'EP NETTO', x: LEFT + 322, w: 56, align: 'right' },
+    { key: 'gp', label: 'GP NETTO', x: LEFT + 388, w: 78, align: 'right' },
   ];
 
   const drawHead = () => {
-    doc.rect(LEFT, y, WIDTH, 20).fill(HEAD_BG);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7);
+    doc.rect(LEFT, y, WIDTH, 20).fill(C.tableHead);
+    doc.fillColor(C.label).font(F.heading).fontSize(7);
     for (const c of cols) {
-      doc.text(c.label, c.x + (c.align === 'right' ? 0 : 4), y + 6.5, {
-        width: c.w - (c.align === 'right' ? 4 : 0),
+      doc.text(c.label, c.x + (c.align === 'right' ? 0 : 2), y + 6.8, {
+        width: c.w - (c.align === 'right' ? 0 : 2),
         align: c.align,
         lineBreak: false,
+        characterSpacing: 0.45,
       });
     }
     y += 20;
   };
 
+  if (y + 20 + 34 > PAGE_BOTTOM) {
+    doc.addPage();
+    y = PAGE.followTop;
+  }
   drawHead();
 
   for (const pos of preisanfrage.positions || []) {
     const short = String(pos.short_text || '').trim();
     const desc = String(pos.description || '').trim();
-    let name = short || desc.split('\n')[0] || '-';
-    let sub = short && desc && desc !== short ? desc : '';
-    doc.font('Helvetica').fontSize(8.5);
-    const nameH = doc.heightOfString(name, { width: cols[1].w - 8, lineGap: 1 });
+    const name = short || desc.split('\n')[0] || '-';
+    const sub = short && desc && desc !== short ? desc : '';
+    doc.font(F.semibold).fontSize(8.5);
+    const nameH = doc.heightOfString(name, { width: cols[1].w - 4, lineGap: 1.2 });
     let subH = 0;
     if (sub) {
-      doc.fontSize(7.2);
-      subH = Math.min(34, doc.heightOfString(sub, { width: cols[1].w - 8, lineGap: 1 })) + 2;
+      doc.font(F.body).fontSize(7.3);
+      subH = Math.min(34, doc.heightOfString(sub, { width: cols[1].w - 4, lineGap: 1.2 })) + 2;
     }
-    const rowH = Math.max(22, nameH + subH + 8, 22);
+    const rowH = Math.max(23, nameH + subH + 9);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage();
-      y = 50;
+      y = PAGE.followTop;
       drawHead();
     }
-    // Zeilentrennlinie
-    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(LINE).stroke();
-    // Zellinhalte
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.2);
-    doc.text(pos.position_no || '-', cols[0].x + 4, y + 5, { width: cols[0].w - 8, lineBreak: false });
-    doc.font('Helvetica-Bold').fontSize(8.5);
-    doc.text(name, cols[1].x + 4, y + 5, { width: cols[1].w - 8, height: rowH - 6, ellipsis: true });
+    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
+    doc.fillColor(C.muted).font(F.body).fontSize(8.1).text(pos.position_no || '-', cols[0].x, y + 5.5, {
+      width: cols[0].w,
+      lineBreak: false,
+    });
+    doc.fillColor(C.ink).font(F.semibold).fontSize(8.5).text(name, cols[1].x + 2, y + 5, {
+      width: cols[1].w - 4,
+      height: Math.max(rowH - 6, nameH + 1),
+      ellipsis: true,
+    });
     if (sub) {
-      doc.font('Helvetica').fontSize(7.2).fillColor(MUTED);
+      doc.fillColor(C.muted).font(F.body).fontSize(7.3);
       const subTop = y + 7 + nameH;
-      doc.text(sub, cols[1].x + 4, subTop, { width: cols[1].w - 8, height: Math.max(8, subH - 2), ellipsis: true });
+      doc.text(sub, cols[1].x + 2, subTop, { width: cols[1].w - 4, height: Math.max(8, subH - 2), ellipsis: true });
     }
-    doc.fillColor(INK).font('Helvetica').fontSize(8.5);
-    doc.text(fmtQty(pos.quantity), cols[2].x, y + 5, { width: cols[2].w - 4, align: 'right', lineBreak: false });
-    doc.text(pos.unit || '', cols[3].x + 2, y + 5, { width: cols[3].w - 4, lineBreak: false });
-    // EP/GP bleiben als Blankett leer
+    doc.fillColor(C.ink).font(F.medium).fontSize(8.5);
+    doc.text(fmtQty(pos.quantity), cols[2].x, y + 5, { width: cols[2].w, align: 'right', lineBreak: false });
+    doc.text(pos.unit || '', cols[3].x + 2, y + 5, { width: cols[3].w - 2, lineBreak: false });
     y += rowH;
   }
-  doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.8).strokeColor(MUTED).stroke();
+  doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.8).strokeColor(C.line).stroke();
   y += 18;
 
-  if (y > PAGE_BOTTOM - 80) {
+  if (y + 64 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  if (y + 50 > PAGE_BOTTOM) {
-    doc.addPage();
-    y = 60;
-  }
-  doc.fillColor(INK).font('Helvetica').fontSize(10).text('Mit freundlichen Grüßen', LEFT, y);
-  y += 16;
-  doc.fillColor(MUTED).font('Helvetica').fontSize(10).text(COMPANY, LEFT, y);
+  doc.fillColor(C.body).font(F.body).fontSize(10).text('Mit freundlichen Grüßen', LEFT, y);
+  y += 24;
+  doc.fillColor(C.ink).font(F.heading).fontSize(9.6).text('Sebastian Abel', LEFT, y);
+
+  finishLetterDocument(doc, {
+    title: 'PREISANFRAGE',
+    meta: `Datum: ${todayDe()}${kalkulation.kalkulation_number ? ` · Vorgang: ${kalkulation.kalkulation_number}` : ''}`,
+  });
 }
 
 export function generatePreisanfragePdfBuffer(input) {
-  const doc = new PDFDocument({ size: 'A4', margin: 50, autoFirstPage: true });
+  const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true, autoFirstPage: true });
+  registerBriefpapierFonts(doc);
   drawPreisanfrage(doc, input);
   return toBuffer(doc);
 }

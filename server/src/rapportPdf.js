@@ -1,22 +1,24 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import {
+  C,
+  F,
+  PAGE,
+  registerBriefpapierFonts,
+  finishFormDocument,
+} from './briefpapier.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
+const GREEN = C.forest;
+const INK = C.ink;
+const MUTED = C.muted;
+const LINE = C.line;
+const AMBER = C.amber;
+const HEAD_BG = C.tableHead;
+const LABEL = C.label;
 
-const GREEN = '#14532d';
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#cfd9d2';
-const AMBER = '#b45309';
-const HEAD_BG = '#edf5ef';
-
-const LEFT = 50;
-const RIGHT = 545;
-const WIDTH = RIGHT - LEFT;
-const PAGE_BOTTOM = 752;
+const LEFT = PAGE.left;
+const RIGHT = PAGE.right;
+const WIDTH = PAGE.contentWidth;
+const PAGE_BOTTOM = PAGE.formBottom;
 
 const ORIGIN_LABEL = {
   vom_lager: 'Vom Lager',
@@ -84,10 +86,10 @@ function measureRow(doc, cells, columns) {
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font('Helvetica').fontSize(9);
+    doc.font(F.body).fontSize(9);
     let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
     if (sub) {
-      doc.font('Helvetica').fontSize(8);
+      doc.font(F.body).fontSize(8);
       h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
     }
     if (h > max) max = h;
@@ -97,9 +99,14 @@ function measureRow(doc, cells, columns) {
 
 function drawHeaderRow(doc, y, columns) {
   doc.rect(LEFT, y, WIDTH, 20).fill(HEAD_BG);
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5);
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.1);
   for (const col of columns) {
-    doc.text(col.label, col.x, y + 6.5, { width: col.w, align: col.align || 'left', lineBreak: false });
+    doc.text(col.label, col.x, y + 6.8, {
+      width: col.w,
+      align: col.align || 'left',
+      lineBreak: false,
+      characterSpacing: 0.45,
+    });
   }
   return y + 20;
 }
@@ -109,11 +116,11 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font('Helvetica').fontSize(9).fillColor(col.color || INK);
+    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
     doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
     if (sub) {
       const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+      doc.font(F.body).fontSize(8).fillColor(MUTED);
       doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
     }
   });
@@ -123,11 +130,11 @@ function sectionHeading(doc, y, title, subtitle) {
   // Platz für Überschrift + Tabellenkopf + mindestens eine Zeile
   if (y + 112 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(12.5).text(title, LEFT, y);
+  doc.fillColor(GREEN).font(F.heading).fontSize(12.3).text(title, LEFT, y);
   if (subtitle) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(subtitle, LEFT, y + 16, { width: WIDTH });
+    doc.fillColor(MUTED).font(F.body).fontSize(8.5).text(subtitle, LEFT, y + 16, { width: WIDTH });
   }
   y += subtitle ? 31 : 20;
   doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.8).strokeColor(LINE).stroke();
@@ -137,9 +144,9 @@ function sectionHeading(doc, y, title, subtitle) {
 function emptyBlock(doc, y, text) {
   if (y + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Oblique').fontSize(9).text(text, LEFT + 2, y + 2);
+  doc.fillColor(MUTED).font(F.italic).fontSize(9).text(text, LEFT + 2, y + 2);
   return y + 22;
 }
 
@@ -147,14 +154,14 @@ function drawTable(doc, y, columns, rows, emptyText) {
   if (!rows.length) return emptyBlock(doc, y, emptyText);
   if (y + 20 + 24 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
   y = drawHeaderRow(doc, y, columns);
   for (const cells of rows) {
     const h = measureRow(doc, cells, columns);
     if (y + h > PAGE_BOTTOM) {
       doc.addPage();
-      y = 60;
+      y = PAGE.followTop;
       y = drawHeaderRow(doc, y, columns);
     }
     drawCells(doc, y, cells, columns);
@@ -167,9 +174,9 @@ function drawTable(doc, y, columns, rows, emptyText) {
 function totalLine(doc, y, text) {
   if (y + 28 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -180,18 +187,18 @@ function drawSummary(doc, y, items) {
   items.forEach((it, i) => {
     const x = LEFT + i * (boxW + gap);
     doc.lineWidth(0.8);
-    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke('#fbfdfb', LINE);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5).text(it.label, x + 10, y + 8, {
+    doc.roundedRect(x, y, boxW, boxH, 6).fillAndStroke(C.soft, LINE);
+    doc.fillColor(LABEL).font(F.heading).fontSize(7).text(it.label, x + 10, y + 8, {
       width: boxW - 20,
-      characterSpacing: 0.6,
+      characterSpacing: 0.7,
       lineBreak: false,
     });
-    doc.fillColor(it.color || INK).font('Helvetica-Bold').fontSize(15).text(it.value, x + 10, y + 21, {
+    doc.fillColor(it.color || INK).font(F.headingBold).fontSize(14.5).text(it.value, x + 10, y + 21, {
       width: boxW - 20,
       lineBreak: false,
     });
     if (it.sub) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(it.sub, x + 10, y + 40, {
+      doc.fillColor(MUTED).font(F.body).fontSize(7.9).text(it.sub, x + 10, y + 40, {
         width: boxW - 20,
         lineBreak: false,
       });
@@ -205,41 +212,41 @@ function drawSignatures(doc, y) {
   const sigW = 220;
   if (y + 112 > PAGE_BOTTOM) {
     doc.addPage();
-    y = 60;
+    y = PAGE.followTop;
   }
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
-  doc.moveTo(LEFT, y + 26).lineTo(LEFT + sigW, y + 26).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
+  doc.fillColor(MUTED).font(F.semibold).fontSize(8).text('ORT, DATUM', LEFT, y, { characterSpacing: 1 });
+  doc.moveTo(LEFT, y + 26).lineTo(LEFT + sigW, y + 26).lineWidth(0.7).strokeColor('#9AA99F').stroke();
   const sy = y + 58;
-  doc.moveTo(LEFT, sy).lineTo(LEFT + sigW, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
-  doc.moveTo(RIGHT - sigW, sy).lineTo(RIGHT, sy).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
-  doc.fillColor(INK).font('Helvetica').fontSize(9);
+  doc.moveTo(LEFT, sy).lineTo(LEFT + sigW, sy).lineWidth(0.7).strokeColor('#9AA99F').stroke();
+  doc.moveTo(RIGHT - sigW, sy).lineTo(RIGHT, sy).lineWidth(0.7).strokeColor('#9AA99F').stroke();
+  doc.fillColor(INK).font(F.body).fontSize(9);
   doc.text('Auftraggeber', LEFT, sy + 5, { width: sigW });
   doc.text('Auftragnehmer', RIGHT - sigW, sy + 5, { width: sigW });
   return sy + 24;
 }
 
 const HOUR_COLS = [
-  { label: 'DATUM', x: LEFT + 6, w: 50 },
-  { label: 'ART', x: LEFT + 58, w: 72 },
-  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 200 },
-  { label: 'MITARBEITER', x: LEFT + 338, w: 88 },
-  { label: 'STUNDEN', x: LEFT + 430, w: 59, align: 'right' },
+  { label: 'DATUM', x: LEFT + 4, w: 52 },
+  { label: 'ART', x: LEFT + 60, w: 70 },
+  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 190 },
+  { label: 'MITARBEITER', x: LEFT + 328, w: 82 },
+  { label: 'STUNDEN', x: LEFT + 414, w: 52, align: 'right' },
 ];
 const MAT_COLS = [
-  { label: 'POS.', x: LEFT + 6, w: 24 },
-  { label: 'MATERIAL', x: LEFT + 34, w: 190 },
-  { label: 'MENGE', x: LEFT + 228, w: 46, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 278, w: 42 },
-  { label: 'ART', x: LEFT + 324, w: 88 },
-  { label: 'VERBUCHT AM', x: LEFT + 416, w: 73 },
+  { label: 'POS.', x: LEFT + 4, w: 24 },
+  { label: 'MATERIAL', x: LEFT + 32, w: 180 },
+  { label: 'MENGE', x: LEFT + 216, w: 42, align: 'right' },
+  { label: 'EINHEIT', x: LEFT + 262, w: 38 },
+  { label: 'ART', x: LEFT + 304, w: 82 },
+  { label: 'VERBUCHT AM', x: LEFT + 390, w: 76 },
 ];
 const DEV_COLS = [
-  { label: 'POS.', x: LEFT + 6, w: 24 },
-  { label: 'GERÄT', x: LEFT + 34, w: 130 },
-  { label: 'ART', x: LEFT + 168, w: 58 },
-  { label: 'VERBUCHT AM', x: LEFT + 230, w: 64 },
-  { label: 'EINSATZZEIT', x: LEFT + 298, w: 56, align: 'right' },
-  { label: 'NOTIZ', x: LEFT + 360, w: 129 },
+  { label: 'POS.', x: LEFT + 4, w: 24 },
+  { label: 'GERÄT', x: LEFT + 32, w: 126 },
+  { label: 'ART', x: LEFT + 162, w: 58 },
+  { label: 'VERBUCHT AM', x: LEFT + 224, w: 64 },
+  { label: 'EINSATZZEIT', x: LEFT + 292, w: 58, align: 'right' },
+  { label: 'NOTIZ', x: LEFT + 354, w: 112 },
 ];
 
 /**
@@ -247,59 +254,65 @@ const DEV_COLS = [
  * Rapportstunden, Material und Geräte - jeweils nur für diesen Tag.
  * day.date === null zeichnet die leere Übersicht (wenn keine Rapportdaten vorhanden sind).
  */
-function renderDay(doc, { project, day, generatedBy }) {
+function renderDay(doc, { project, day, generatedBy, firstPage = false }) {
   const isDay = Boolean(day.date);
 
-  // Kopf: Logo links, Titel rechts
-  if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, LEFT, 40, { width: 132 });
-  doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(22).text('RAPPORTARBEITEN', 300, 44, { width: 245, align: 'right' });
-  doc.moveTo(LEFT, 108).lineTo(RIGHT, 108).lineWidth(1.5).strokeColor(GREEN).stroke();
+  let y;
+  let ry;
+  if (firstPage) {
+    doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text('RAPPORTARBEITEN', LEFT, PAGE.titleTop, { lineBreak: false });
+    doc.rect(LEFT, PAGE.ruleTop, WIDTH, 0.6).fill(C.line);
+    y = PAGE.firstTop;
+    ry = PAGE.firstTop;
+  } else {
+    y = PAGE.followTop;
+    ry = PAGE.followTop;
+  }
 
   // Projekt (links)
-  let y = 122;
-  doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', LEFT, y, { characterSpacing: 1 });
-  y += 13;
+  doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('PROJEKT', LEFT, y, { characterSpacing: 1.2 });
+  y += 12.5;
   const projectTitle = [project.project_number, project.name].filter(Boolean).join(' · ') || 'Projekt';
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(12.5).text(projectTitle, LEFT, y, { width: 300 });
+  doc.fillColor(INK).font(F.heading).fontSize(11.8).text(projectTitle, LEFT, y, { width: 295, lineGap: 1.5 });
   y = doc.y + 2;
   if (project.client) {
-    doc.fillColor(INK).font('Helvetica').fontSize(10).text(project.client, LEFT, y, { width: 300 });
+    doc.fillColor(INK).font(F.body).fontSize(9.6).text(project.client, LEFT, y, { width: 295 });
     y = doc.y + 1;
   }
   if (project.address) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(project.address, LEFT, y, { width: 300, lineGap: 1 });
+    doc.fillColor(MUTED).font(F.body).fontSize(9).text(project.address, LEFT, y, { width: 295, lineGap: 1.5 });
     y = doc.y;
   }
 
   // Rechts: Tagesrapport mit Datum (bzw. „Übersicht“ ohne Daten)
-  let ry = 122;
+  const rx = RIGHT - 215;
   if (isDay) {
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('TAGESRAPPORT', 330, ry, {
+    doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('TAGESRAPPORT', rx, ry, {
       width: 215,
       align: 'right',
-      characterSpacing: 1,
+      characterSpacing: 1.2,
     });
-    ry += 14;
-    doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(13).text(fmtDateLong(day.date), 310, ry, {
-      width: 235,
+    ry += 13;
+    doc.fillColor(C.forest).font(F.heading).fontSize(12.6).text(fmtDateLong(day.date), rx, ry, {
+      width: 215,
       align: 'right',
     });
     ry = doc.y + 3;
   } else {
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('ÜBERSICHT', 330, ry, {
+    doc.fillColor(LABEL).font(F.heading).fontSize(7.2).text('ÜBERSICHT', rx, ry, {
       width: 215,
       align: 'right',
-      characterSpacing: 1,
+      characterSpacing: 1.2,
     });
-    ry += 17;
+    ry += 16;
   }
-  doc.fillColor(MUTED).font('Helvetica').fontSize(9).text(`Erstellt von: ${generatedBy || '–'}`, 330, ry, {
+  doc.fillColor(MUTED).font(F.body).fontSize(8.6).text(`Erstellt von: ${generatedBy || '–'}`, rx, ry, {
     width: 215,
     align: 'right',
   });
   ry = doc.y;
 
-  let ty = Math.max(y, ry) + 12;
+  let ty = Math.max(y, ry) + 14;
 
   const hoursTotal = round2(day.hours.reduce((s, h) => s + (Number(h.hours) || 0), 0));
   const deviceHours = round2(day.devices.reduce((s, d) => s + (Number(d.hours) || 0), 0));
@@ -409,6 +422,7 @@ export function sendRapportPdf(res, { project, days = [], generatedBy = '' }) {
       Subject: `Rapportarbeiten ${project.name || ''}`.trim(),
     },
   });
+  registerBriefpapierFonts(doc);
 
   const safeNo = String(project.project_number || 'Projekt').replace(/[^A-Za-z0-9._-]+/g, '_');
   const filename = `Rapportarbeiten_${safeNo}.pdf`;
@@ -425,26 +439,20 @@ export function sendRapportPdf(res, { project, days = [], generatedBy = '' }) {
       project,
       day: { date: null, hours: [], materials: [], devices: [] },
       generatedBy,
+      firstPage: true,
     });
   } else {
     days.forEach((day, idx) => {
       if (idx > 0) doc.addPage();
-      renderDay(doc, { project, day, generatedBy });
+      renderDay(doc, { project, day, generatedBy, firstPage: idx === 0 });
     });
   }
 
-  // Fußzeile mit Seitenzahlen auf jeder Seite
-  const range = doc.bufferedPageRange();
-  for (let i = 0; i < range.count; i++) {
-    doc.switchToPage(range.start + i);
-    const oldBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-    const leftText = ['Rapportarbeiten', project.project_number, 'Galamanager'].filter(Boolean).join(' · ');
-    doc.text(leftText, LEFT, 806, { width: 330, lineBreak: false });
-    doc.text(`Seite ${i + 1} von ${range.count}`, RIGHT - 150, 806, { width: 150, align: 'right', lineBreak: false });
-    doc.page.margins.bottom = oldBottom;
-  }
+  finishFormDocument(doc, {
+    title: 'RAPPORTARBEITEN',
+    meta: [project.project_number, project.name].filter(Boolean).join(' · '),
+    footerLeft: ['Rapportarbeiten', project.project_number, 'Galamanager'].filter(Boolean).join(' · '),
+  });
 
   doc.end();
 }

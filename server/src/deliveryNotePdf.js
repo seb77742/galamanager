@@ -1,14 +1,16 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import {
+  C,
+  F,
+  PAGE,
+  registerBriefpapierFonts,
+  finishFormDocument,
+} from './briefpapier.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.join(__dirname, 'assets', 'abel-logo.png');
-
-const GREEN = '#14532d';
-const INK = '#152a1e';
-const MUTED = '#5b6f62';
-const LINE = '#cfd9d2';
+const LEFT = PAGE.left;
+const RIGHT = PAGE.right;
+const WIDTH = PAGE.contentWidth;
+const PAGE_BOTTOM = PAGE.formBottom;
 
 export function noteNumber(id) {
   return `LS-${String(id).padStart(4, '0')}`;
@@ -38,133 +40,169 @@ function fmtQty(n) {
 
 /**
  * Erzeugt das PDF für einen aus Lagermaterial erstellten Lieferschein als Buffer.
+ * Kopf: Briefpapier (Foto-Kopf auf Seite 1, kompakter Kopf auf Folgeseiten).
+ * Fußzeile: nur Dokumentinfo und Seitenzahl (keine Kontakt-, Steuer- oder Bankdaten).
  * @param {object} note Lieferschein inkl. items[]
  * @param {object} project { project_number, name, client, address }
  * @returns {Promise<Buffer>}
  */
-export function buildDeliveryNotePdf(note, project) {
+export function buildDeliveryNotePdf(note, project = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
       margin: 50,
+      bufferPages: true,
       info: { Title: `Lieferschein ${noteNumber(note.id)}`, Author: 'Galamanager' },
     });
+    registerBriefpapierFonts(doc);
+
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const left = 50;
-    const right = 545;
-    const width = right - left;
+    const drawTableHead = (y) => {
+      doc.rect(LEFT, y, WIDTH, 22).fill(C.tableHead);
+      doc.fillColor(C.label).font(F.heading).fontSize(7.1);
+      doc.text('POS.', LEFT + 4, y + 7.5, { lineBreak: false, characterSpacing: 0.4 });
+      doc.text('MENGE', LEFT + 38, y + 7.5, { width: 50, align: 'right', lineBreak: false, characterSpacing: 0.4 });
+      doc.text('EINHEIT', LEFT + 96, y + 7.5, { width: 54, lineBreak: false, characterSpacing: 0.4 });
+      doc.text('BEZEICHNUNG', LEFT + 158, y + 7.5, { lineBreak: false, characterSpacing: 0.4 });
+      return y + 22;
+    };
 
-    // Kopf: Firmenlogo links, Titel + Nummer/Datum rechts
-    doc.image(LOGO_PATH, left, 42, { width: 150 });
-    doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(24).text('LIEFERSCHEIN', 320, 46, { width: 225, align: 'right' });
-    doc.fillColor(INK).font('Helvetica').fontSize(10);
-    doc.text(`Nr. ${noteNumber(note.id)}`, 320, 76, { width: 225, align: 'right' });
-    doc.text(`Datum: ${fmtDate(note.created_at)}`, 320, 90, { width: 225, align: 'right' });
-    doc.moveTo(left, 120).lineTo(right, 120).lineWidth(1.5).strokeColor(GREEN).stroke();
+    // Titelzeile unter dem Briefpapier-Kopf
+    const noteNo = noteNumber(note.id);
+    doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text('LIEFERSCHEIN', LEFT, PAGE.titleTop, {
+      lineBreak: false,
+    });
+    doc.fillColor(C.ink).font(F.semibold).fontSize(8.6).text(`Nr. ${noteNo}`, RIGHT - 180, PAGE.titleTop + 2, {
+      width: 180,
+      align: 'right',
+      lineBreak: false,
+    });
+    doc
+      .fillColor(C.muted)
+      .font(F.body)
+      .fontSize(8.4)
+      .text(`Datum: ${fmtDate(note.created_at)}`, RIGHT - 180, PAGE.titleTop + 15.5, {
+        width: 180,
+        align: 'right',
+        lineBreak: false,
+      });
+    doc.rect(LEFT, PAGE.ruleTop, WIDTH, 0.6).fill(C.line);
 
     // Empfänger (links)
-    let y = 136;
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('EMPFÄNGER', left, y, { characterSpacing: 1 });
-    y += 14;
+    let y = PAGE.firstTop;
+    doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('EMPFÄNGER', LEFT, y, { characterSpacing: 1.2 });
+    y += 12.5;
     const recipient =
       (note.recipient || '').trim() || [project.client, project.address].filter(Boolean).join('\n').trim();
-    doc.fillColor(INK).font('Helvetica').fontSize(11);
+    doc.fillColor(C.ink).font(F.body).fontSize(10.4);
     if (recipient) {
-      const h = doc.heightOfString(recipient, { width: 250, lineGap: 2 });
-      doc.text(recipient, left, y, { width: 250, lineGap: 2 });
+      const h = doc.heightOfString(recipient, { width: 250, lineGap: 2.4 });
+      doc.text(recipient, LEFT, y, { width: 250, lineGap: 2.4 });
       y += h + 12;
     } else {
-      doc.fillColor(MUTED).text('–', left, y);
+      doc.fillColor(C.muted).text('–', LEFT, y);
       y += 20;
     }
 
     // Projekt (rechts)
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('PROJEKT', 330, 136, { characterSpacing: 1 });
-    doc.fillColor(INK).font('Helvetica').fontSize(10);
-    doc.text(`${project.project_number || ''} · ${project.name || ''}`, 330, 150, { width: 215 });
+    let ry = PAGE.firstTop;
+    const rx = RIGHT - 215;
+    doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('PROJEKT', rx, ry, {
+      width: 215,
+      characterSpacing: 1.2,
+    });
+    ry += 12.5;
+    doc.fillColor(C.ink).font(F.body).fontSize(9.8);
+    doc.text([project.project_number, project.name].filter(Boolean).join(' · '), rx, ry, { width: 215, lineGap: 2 });
+    ry = doc.y;
 
-    let ty = Math.max(y + 10, 214);
+    let ty = Math.max(y + 10, ry + 14, 282);
 
-    // Tabellenkopf
-    doc.rect(left, ty, width, 22).fill('#edf5ef');
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8);
-    doc.text('POS.', left + 6, ty + 7);
-    doc.text('MENGE', left + 38, ty + 7, { width: 55, align: 'right' });
-    doc.text('EINHEIT', left + 100, ty + 7, { width: 55 });
-    doc.text('BEZEICHNUNG', left + 162, ty + 7);
-    ty += 22;
+    // Positionstabelle
+    ty = drawTableHead(ty);
 
     const items = Array.isArray(note.items) ? note.items : [];
     items.forEach((it, idx) => {
-      doc.font('Helvetica').fontSize(10);
-      const descH = doc.heightOfString(String(it.name || ''), { width: width - 168 });
+      doc.font(F.body).fontSize(9.8);
+      const descH = doc.heightOfString(String(it.name || ''), { width: WIDTH - 164, lineGap: 1.2 });
       const rowH = Math.max(24, descH + 10);
 
-      if (ty + rowH > 760) {
+      if (ty + rowH > PAGE_BOTTOM) {
         doc.addPage();
-        ty = 60;
-        doc.rect(left, ty, width, 22).fill('#edf5ef');
-        doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8);
-        doc.text('POS.', left + 6, ty + 7);
-        doc.text('MENGE', left + 38, ty + 7, { width: 55, align: 'right' });
-        doc.text('EINHEIT', left + 100, ty + 7, { width: 55 });
-        doc.text('BEZEICHNUNG', left + 162, ty + 7);
-        ty += 22;
+        ty = PAGE.followTop;
+        ty = drawTableHead(ty);
       }
 
-      doc.fillColor(INK).font('Helvetica').fontSize(10);
-      doc.text(String(idx + 1), left + 6, ty + 7);
-      doc.text(fmtQty(it.quantity), left + 38, ty + 7, { width: 55, align: 'right' });
-      doc.text(String(it.unit || ''), left + 100, ty + 7, { width: 55 });
-      doc.text(String(it.name || ''), left + 162, ty + 6, { width: width - 168 });
+      doc.fillColor(C.muted).font(F.body).fontSize(8.6);
+      doc.text(String(idx + 1), LEFT + 4, ty + 7, { lineBreak: false });
+      doc.fillColor(C.ink).font(F.medium).fontSize(9.6);
+      doc.text(fmtQty(it.quantity), LEFT + 38, ty + 6.5, { width: 50, align: 'right', lineBreak: false });
+      doc.text(String(it.unit || ''), LEFT + 96, ty + 6.5, { width: 54, lineBreak: false });
+      doc.font(F.body).fontSize(9.8);
+      doc.text(String(it.name || ''), LEFT + 158, ty + 6, { width: WIDTH - 164, lineGap: 1.2 });
       ty += rowH;
-      doc.moveTo(left, ty).lineTo(right, ty).lineWidth(0.5).strokeColor(LINE).stroke();
+      doc.moveTo(LEFT, ty).lineTo(RIGHT, ty).lineWidth(0.5).strokeColor(C.line).stroke();
     });
 
     ty += 18;
     if (note.note) {
-      doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(8).text('NOTIZ', left, ty, { characterSpacing: 1 });
-      ty += 13;
-      doc.fillColor(INK).font('Helvetica').fontSize(10);
-      const h = doc.heightOfString(note.note, { width });
-      if (ty + h > 780) {
+      if (ty + 36 > PAGE_BOTTOM) {
         doc.addPage();
-        ty = 60;
+        ty = PAGE.followTop;
       }
-      doc.text(note.note, left, ty, { width });
+      doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('NOTIZ', LEFT, ty, { characterSpacing: 1.2 });
+      ty += 12.5;
+      doc.fillColor(C.body).font(F.body).fontSize(9.6);
+      const h = doc.heightOfString(String(note.note), { width: WIDTH, lineGap: 2.2 });
+      if (ty + h > PAGE_BOTTOM) {
+        doc.addPage();
+        ty = PAGE.followTop;
+      }
+      doc.text(String(note.note), LEFT, ty, { width: WIDTH, lineGap: 2.2 });
       ty += h + 12;
     }
 
-    doc.fillColor(MUTED).font('Helvetica-Oblique').fontSize(9);
-    if (ty + 16 > 780) {
+    doc.fillColor(C.muted).font(F.italic).fontSize(8.8);
+    if (ty + 16 > PAGE_BOTTOM) {
       doc.addPage();
-      ty = 60;
+      ty = PAGE.followTop;
     }
-    doc.text('Erstellt aus dem Lagermaterial der Firma.', left, ty);
+    doc.text('Erstellt aus dem Lagermaterial der Firma.', LEFT, ty);
     ty += 24;
 
     // Unterschriften
-    const sigY = Math.max(ty + 34, 660);
-    if (sigY < 770) {
-      doc.moveTo(left, sigY).lineTo(left + 200, sigY).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
-      doc.moveTo(right - 200, sigY).lineTo(right, sigY).lineWidth(0.7).strokeColor('#8a9a8f').stroke();
-      doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-      doc.text('Überbracht (Fahrer / Lager)', left, sigY + 5, { width: 200 });
-      doc.text('Empfangen (Kunde / Bauleitung)', right - 200, sigY + 5, { width: 200 });
+    const sigW = 190;
+    let sigY = Math.max(ty + 34, 660);
+    if (sigY + 18 > PAGE_BOTTOM) {
+      doc.addPage();
+      sigY = PAGE.followTop + 30;
     }
+    doc.moveTo(LEFT, sigY).lineTo(LEFT + sigW, sigY).lineWidth(0.7).strokeColor('#9AA99F').stroke();
+    doc.moveTo(RIGHT - sigW, sigY).lineTo(RIGHT, sigY).lineWidth(0.7).strokeColor('#9AA99F').stroke();
+    doc.fillColor(C.muted).font(F.body).fontSize(8);
+    doc.text('Überbracht (Fahrer / Lager)', LEFT, sigY + 5, { width: sigW, lineBreak: false });
+    doc.text('Empfangen (Kunde / Bauleitung)', RIGHT - sigW, sigY + 5, {
+      width: sigW,
+      align: 'right',
+      lineBreak: false,
+    });
 
-    // Fußzeile
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8);
-    doc.text(
-      `Erstellt von ${note.created_by_name || '–'} am ${fmtDateTime(note.created_at)} · Galamanager`,
-      left,
-      812,
-      { width, align: 'left' }
-    );
+    const footerLeft = [
+      `Lieferschein ${noteNo}`,
+      `Erstellt von ${note.created_by_name || '–'} am ${fmtDateTime(note.created_at)}`,
+      'Galamanager',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    finishFormDocument(doc, {
+      title: 'LIEFERSCHEIN',
+      meta: [`Nr. ${noteNo}`, project.project_number].filter(Boolean).join(' · '),
+      footerLeft,
+    });
 
     doc.end();
   });

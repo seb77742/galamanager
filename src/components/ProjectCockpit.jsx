@@ -197,6 +197,13 @@ export default function ProjectCockpit({ cockpit, loading, error, pdfError, onRe
   );
   const hiddenPositions = positions.length - relevant.length;
 
+  const profit = hasKalk ? (result.is_deckungsbeitrag ? result.ergebnis : result.db) : null;
+  const profitLabel = hasKalk
+    ? result.is_deckungsbeitrag
+      ? 'Planwert nach Fixkosten'
+      : 'Planwert vor Fixkosten'
+    : 'keine Vorkalkulation verknüpft';
+
   const kpis = [
     {
       key: 'revenue',
@@ -236,14 +243,13 @@ export default function ProjectCockpit({ cockpit, loading, error, pdfError, onRe
       neg: overHours,
     },
     {
-      key: 'material',
-      icon: <Package size={17} />,
-      tone: 'amber',
-      label: 'Erfasste Materialkosten',
-      value: fmtEuro(actual.material.cost),
-      sub: `${actual.material.priced_count} von ${actual.material.count} ${
-        actual.material.count === 1 ? 'Position' : 'Positionen'
-      } mit Preis`,
+      key: 'profit',
+      icon: <TrendingUp size={17} />,
+      tone: profit === null ? 'blue' : profit >= 0 ? 'green' : 'red',
+      label: 'Gewinn/Verlust',
+      value: profit === null ? '–' : fmtEuro(profit),
+      sub: profitLabel,
+      neg: profit !== null && profit < 0,
     },
   ];
 

@@ -9267,3 +9267,31 @@ h4.lv-title-edit {
 .nachtrag-stat strong { font-size: 18px; color: var(--ink); }
 .nachtrag-stat.is-pos strong { color: var(--brand-700); }
 .status-select { width: auto; min-width: 125px; padding: 5px 8px; font-size: 12.5px; border-radius: 8px; }
+
+/* --- Mengennachweis --- */
+.mn-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.mn-source { display: flex; flex-direction: column; gap: 4px; min-width: 260px; max-width: 100%; }
+.mn-source select { min-width: 260px; max-width: 100%; }
+.mn-source-info { padding-bottom: 8px; }
+.mn-compare-table tfoot td { background: var(--surface-2); border-top: 1px solid var(--line-strong); }
+.mn-row-warn { background: #fef2f2; }
+.mn-warn-text { color: var(--red-600); font-weight: 700; }
+.mn-warn-badge { margin-left: 6px; vertical-align: middle; }
+.mn-note { margin-top: 6px; }
+.mn-summary-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.mn-summaries { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.mn-summary { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); min-width: 0; }
+.mn-summary-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mn-summary-sheets { margin-top: 6px; }
+.mn-check-list { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.mn-formula-fields { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); }
+.mn-result { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-50); color: var(--ink); font-size: 13px; }
+.mn-result strong { font-size: 16px; color: var(--brand-700); }
+.mn-sheet-active { border-color: var(--brand-500); box-shadow: 0 0 0 1px var(--brand-500); }
+.mn-sheet-actions { flex-wrap: wrap; justify-content: flex-end; }
+.mn-row-helper { background: #fffbeb; }
+.mn-formula-text { display: block; font-size: 12.5px; line-height: 1.45; }
+.mn-pos-text { max-width: 180px; white-space: normal; }
+
+.nachtrag-sum { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; margin-right: 6px; line-height: 1.25; }
+.nachtrag-sum strong { font-size: 15px; color: var(--ink); }

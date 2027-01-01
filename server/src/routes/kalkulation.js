@@ -110,9 +110,9 @@ async function berlinYear(db) {
   return Number(rows[0].year);
 }
 
-async function nextKalkulationNumber(db) {
+async function nextKalkulationNumber(db, prefixLetter = 'K') {
   const year = await berlinYear(db);
-  const prefix = `K-${year}-`;
+  const prefix = `${prefixLetter}-${year}-`;
   const { rows } = await db.query('SELECT kalkulation_number FROM kalkulationen WHERE kalkulation_number LIKE $1', [
     `${prefix}%`,
   ]);
@@ -1057,6 +1057,7 @@ router.get('/', async (req, res) => {
       description: row.description,
       note: row.note,
       status: kalk.status,
+      kind: row.kind || 'kalkulation',
       project_id: row.project_id,
       project_number: row.project_number,
       project_name: row.linked_project_name,
@@ -1100,16 +1101,29 @@ router.post('/', async (req, res) => {
   else if (hasLegacySurchargeFields(b)) ansatz = parseAnsatzInput(legacyAnsatzFromBody(b), defaultAnsatz());
   else ansatz = base;
   const data = parseKalkBody(b, null, ansatz);
+  const kind = b.kind === 'nachtrag' ? 'nachtrag' : 'kalkulation';
+  let projectId = null;
+  if (kind === 'nachtrag') {
+    projectId = Number(b.project_id);
+    if (!Number.isInteger(projectId) || projectId <= 0) {
+      throw new HttpError(400, 'Bitte ein Projekt für den Nachtrag auswählen.');
+    }
+    const proj = (await pool.query('SELECT id, client, address, name FROM projects WHERE id = $1', [projectId])).rows[0];
+    if (!proj) throw new HttpError(404, 'Projekt nicht gefunden.');
+    if (!data.client_name) data.client_name = proj.client || null;
+    if (!data.site_address) data.site_address = proj.address || null;
+    if (!data.project_name) data.project_name = proj.name || null;
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const number = await nextKalkulationNumber(client);
+    const number = await nextKalkulationNumber(client, kind === 'nachtrag' ? 'N' : 'K');
     const { rows } = await client.query(
       `INSERT INTO kalkulationen (
          kalkulation_number, title, client_name, client_address, site_address, description, note,
          bidder, tender_number, phase, project_name, service_name, tender_date,
-         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,'einheit',$18) RETURNING id`,
+         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, kind, project_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,'einheit',$18,$19,$20) RETURNING id`,
       [
         number,
         data.title,
@@ -1128,6 +1142,8 @@ router.post('/', async (req, res) => {
         data.currency,
         ab ? ab.id : null,
         JSON.stringify(data.ansatz),
+        kind,
+        projectId,
         req.user.id,
       ]
     );
@@ -1137,7 +1153,7 @@ router.post('/', async (req, res) => {
       entityType: 'kalkulation',
       entityId: rows[0].id,
       action: 'angelegt',
-      summary: `Vorkalkulation ${number} angelegt: ${data.title}`,
+      summary: `${kind === 'nachtrag' ? 'Nachtrag' : 'Vorkalkulation'} ${number} angelegt: ${data.title}`,
       userId: req.user.id,
     });
     await client.query('COMMIT');
@@ -2502,6 +2518,9 @@ router.post('/:id/auftrag', async (req, res) => {
     await client.query('BEGIN');
     const kalkRow = (await client.query('SELECT * FROM kalkulationen WHERE id = $1 FOR UPDATE', [id])).rows[0];
     if (!kalkRow) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+    if (kalkRow.kind === 'nachtrag') {
+      throw new HttpError(400, 'Nachträge werden direkt über den Status „Beauftragt“ freigegeben und benötigen kein neues Projekt.');
+    }
     if (kalkRow.project_id) {
       throw new HttpError(409, 'Für diese Vorkalkulation wurde bereits ein Projekt als Auftrag angelegt.');
     }
@@ -3148,7 +3167,9 @@ router.get('/:id/preisspiegel-pdf', async (req, res) => {
 // --- Angebotsübersicht & Auftragsbestand ---
 
 router.get('/uebersicht', async (req, res) => {
-  const rows = (await pool.query(`${KALK_SELECT} ORDER BY k.created_at DESC, k.id DESC`)).rows;
+  const rows = (
+    await pool.query(`${KALK_SELECT} WHERE k.kind = 'kalkulation' ORDER BY k.created_at DESC, k.id DESC`)
+  ).rows;
   const docRows = (
     await pool.query(
       `SELECT kalkulation_id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date
@@ -3160,13 +3181,36 @@ router.get('/uebersicht', async (req, res) => {
     if (!docsByKalk.has(d.kalkulation_id)) docsByKalk.set(d.kalkulation_id, {});
     docsByKalk.get(d.kalkulation_id)[d.doc_type] = { doc_number: d.doc_number, doc_date: d.doc_date };
   }
+
+  // Beauftragte Nachträge sind kalkulierte Vorkalkulationen mit kind = 'nachtrag' und Status auftrag_erhalten
   const nachtragRows = (
-    await pool.query(
-      `SELECT project_id, COUNT(*)::int AS count, COALESCE(SUM(total_price), 0) AS sum
-         FROM lv_nachtraege WHERE status = 'beauftragt' AND project_id IS NOT NULL GROUP BY project_id`
-    )
+    await pool.query("SELECT * FROM kalkulationen WHERE kind = 'nachtrag' AND status = 'auftrag_erhalten' ORDER BY id")
   ).rows;
-  const nachtragByProject = new Map(nachtragRows.map((r) => [r.project_id, { count: r.count, sum: Number(r.sum) || 0 }]));
+  const nachtragByProject = new Map();
+  let nachtragTotal = 0;
+  if (nachtragRows.length > 0) {
+    const { positionRows: nPos, componentsByPosition: nComp } = await fetchTreeRows(
+      pool,
+      nachtragRows.map((r) => r.id)
+    );
+    const nPosByKalk = new Map();
+    for (const p of nPos) {
+      if (!nPosByKalk.has(p.kalkulation_id)) nPosByKalk.set(p.kalkulation_id, []);
+      nPosByKalk.get(p.kalkulation_id).push({ ...p, components: nComp.get(p.id) || [] });
+    }
+    for (const row of nachtragRows) {
+      const calc = calcKalkulation(normalizeKalkulation(row), nPosByKalk.get(row.id) || []);
+      const net = Number(calc.net_total) || 0;
+      nachtragTotal += net;
+      if (row.project_id) {
+        const cur = nachtragByProject.get(row.project_id) || { count: 0, sum: 0 };
+        cur.count += 1;
+        cur.sum = round2(cur.sum + net);
+        nachtragByProject.set(row.project_id, cur);
+      }
+    }
+  }
+  nachtragTotal = round2(nachtragTotal);
 
   let kalkulationen = [];
   if (rows.length > 0) {
@@ -3182,6 +3226,7 @@ router.get('/uebersicht', async (req, res) => {
       const calc = calcKalkulation(kalk, posByKalk.get(row.id) || []);
       const docs = docsByKalk.get(row.id) || {};
       const lastOffer = docs.angebot || docs.kostenvoranschlag || null;
+      const projNachtrag = row.project_id ? nachtragByProject.get(row.project_id) : null;
       return {
         id: row.id,
         kalkulation_number: row.kalkulation_number,
@@ -3189,6 +3234,7 @@ router.get('/uebersicht', async (req, res) => {
         client_name: row.client_name,
         site_address: row.site_address,
         status: kalk.status,
+        kind: 'kalkulation',
         project_id: row.project_id,
         project_number: row.project_number,
         project_name: row.linked_project_name,
@@ -3204,8 +3250,8 @@ router.get('/uebersicht', async (req, res) => {
         angebot_doc_number: lastOffer?.doc_number || null,
         angebot_doc_date: lastOffer?.doc_date || null,
         auftragsbestaetigung_doc_number: docs.auftragsbestaetigung?.doc_number || null,
-        nachtrag_count: row.project_id ? nachtragByProject.get(row.project_id)?.count || 0 : 0,
-        nachtrag_sum: row.project_id ? round2(nachtragByProject.get(row.project_id)?.sum || 0) : 0,
+        nachtrag_count: projNachtrag?.count || 0,
+        nachtrag_sum: projNachtrag?.sum || 0,
       };
     });
   }
@@ -3216,17 +3262,13 @@ router.get('/uebersicht', async (req, res) => {
     counts[k.status] = (counts[k.status] || 0) + 1;
     sums[k.status] = round2((sums[k.status] || 0) + (Number(k.net_total) || 0));
   }
-  const orderedProjects = new Set(
-    kalkulationen.filter((k) => k.status === 'auftrag_erhalten' && k.project_id).map((k) => k.project_id)
-  );
-  let orderedNachtraege = 0;
-  for (const pid of orderedProjects) orderedNachtraege += nachtragByProject.get(pid)?.sum || 0;
   const summary = {
     counts,
     sums,
-    auftragsbestand: round2(sums.auftrag_erhalten + orderedNachtraege),
+    auftragsbestand: round2(sums.auftrag_erhalten + nachtragTotal),
     auftragsbestand_kalkulationen: sums.auftrag_erhalten,
-    auftragsbestand_nachtraege: round2(orderedNachtraege),
+    auftragsbestand_nachtraege: nachtragTotal,
+    nachtraege_count: nachtragRows.length,
     angebotssumme_offen: sums.angebot_abgegeben,
     angebotssumme_bearbeitung: sums.angebot_in_bearbeitung,
     angebote_gesamt: kalkulationen.length,
@@ -3329,13 +3371,14 @@ router.post('/:id/copy', async (req, res) => {
   let newId;
   try {
     await client.query('BEGIN');
-    const number = await nextKalkulationNumber(client);
+    const sourceKind = source.kind === 'nachtrag' ? 'nachtrag' : 'kalkulation';
+    const number = await nextKalkulationNumber(client, sourceKind === 'nachtrag' ? 'N' : 'K');
     const ins = await client.query(
       `INSERT INTO kalkulationen (
          kalkulation_number, title, client_name, client_address, site_address, description, note,
          bidder, tender_number, phase, project_name, service_name, tender_date,
-         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, status, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20)
+         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, status, kind, project_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22)
        RETURNING id`,
       [
         number,
@@ -3357,6 +3400,8 @@ router.post('/:id/copy', async (req, res) => {
         JSON.stringify(normalizeStoredAnsatz(source.ansatz)),
         source.component_basis || 'einheit',
         'angebot_in_bearbeitung',
+        sourceKind,
+        sourceKind === 'nachtrag' ? source.project_id : null,
         req.user.id,
       ]
     );
@@ -3368,7 +3413,7 @@ router.post('/:id/copy', async (req, res) => {
       entityType: 'kalkulation',
       entityId: newId,
       action: 'kopiert',
-      summary: `Kopie aus Vorkalkulation ${source.kalkulation_number} „${source.title}“ erstellt (${inserted.titles} Titel, ${inserted.positions} Positionen)`,
+      summary: `Kopie aus ${sourceKind === 'nachtrag' ? 'Nachtrag' : 'Vorkalkulation'} ${source.kalkulation_number} „${source.title}“ erstellt (${inserted.titles} Titel, ${inserted.positions} Positionen)`,
       details: { source_kalkulation_id: sourceId, source_number: source.kalkulation_number },
       userId: req.user.id,
     });
@@ -3507,23 +3552,50 @@ router.put('/:id/status', async (req, res) => {
     throw new HttpError(400, 'Bitte einen gültigen Status auswählen.');
   }
   const existing = await requireKalkulation(id);
-  const { rows } = await pool.query(
-    'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
-    [status, id]
-  );
+  let rows;
+  if (existing.kind === 'nachtrag') {
+    const upd = await pool.query(
+      `UPDATE kalkulationen
+          SET status = $1,
+              auftrag_datum = CASE WHEN $1 = 'auftrag_erhalten'
+                                   THEN COALESCE(auftrag_datum, (now() AT TIME ZONE 'Europe/Berlin')::date)
+                                   ELSE NULL END,
+              updated_at = now()
+        WHERE id = $2
+        RETURNING id, status, to_char(auftrag_datum, 'YYYY-MM-DD') AS auftrag_datum`,
+      [status, id]
+    );
+    rows = upd.rows;
+  } else {
+    const upd = await pool.query(
+      'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
+      [status, id]
+    );
+    rows = upd.rows;
+  }
   if (existing.status !== rows[0].status) {
+    const label = (s) =>
+      existing.kind === 'nachtrag'
+        ? s === 'angebot_in_bearbeitung'
+          ? 'Entwurf'
+          : s === 'angebot_abgegeben'
+            ? 'Eingereicht'
+            : s === 'auftrag_erhalten'
+              ? 'Beauftragt'
+              : 'Abgelehnt'
+        : KALK_STATUS_LABELS[s] || s;
     await logHistory(pool, {
       bereich: 'kalkulation',
       kalkulationId: id,
       entityType: 'kalkulation',
       entityId: id,
       action: 'status',
-      summary: `Status geändert: ${KALK_STATUS_LABELS[existing.status] || existing.status} → ${KALK_STATUS_LABELS[rows[0].status] || rows[0].status}`,
+      summary: `${existing.kind === 'nachtrag' ? 'Nachtragsstatus' : 'Status'} geändert: ${label(existing.status)} → ${label(rows[0].status)}`,
       details: { from: existing.status, to: rows[0].status },
       userId: req.user.id,
     });
   }
-  res.json({ id: rows[0].id, status: rows[0].status });
+  res.json({ id: rows[0].id, status: rows[0].status, auftrag_datum: rows[0].auftrag_datum ?? null });
 });
 
 router.put('/:id', async (req, res) => {

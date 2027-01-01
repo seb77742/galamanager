@@ -85,7 +85,7 @@ export async function listBestellQuellenForProject(projectId, db = pool) {
          JOIN kalkulation_preisanfrage_offers o ON o.supplier_id = s.id AND o.unit_price IS NOT NULL
          JOIN kalkulation_preisanfrage_positions p ON p.id = o.position_id
          LEFT JOIN addresses a ON a.id = s.address_id
-        WHERE k.project_id = $1
+        WHERE k.project_id = $1 AND k.kind = 'kalkulation'
         GROUP BY k.id, k.kalkulation_number, k.title, k.created_at, pf.id, pf.title, pf.created_at,
                  s.id, s.address_id, s.supplier_name, s.contact_name, s.email, a.street, a.zip, a.city
         ORDER BY k.created_at DESC, k.id DESC, pf.created_at DESC, pf.id DESC, s.sort_order, s.id`,

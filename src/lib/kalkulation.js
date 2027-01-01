@@ -206,8 +206,23 @@ export const KALK_STATUS_OPTIONS = [
   { value: 'auftrag_nicht_erhalten', label: 'Auftrag nicht erhalten', tone: 'red' },
 ];
 
-export function kalkStatusMeta(status) {
-  return KALK_STATUS_OPTIONS.find((o) => o.value === status) || KALK_STATUS_OPTIONS[0];
+// Statusbezeichnungen für Nachträge (gleiche Statuswerte wie Vorkalkulationen)
+export const NACHTRAG_STATUS_LABELS = {
+  angebot_in_bearbeitung: 'Entwurf',
+  angebot_abgegeben: 'Eingereicht',
+  auftrag_erhalten: 'Beauftragt',
+  auftrag_nicht_erhalten: 'Abgelehnt',
+};
+
+export function kalkStatusOptions(kind = 'kalkulation') {
+  if (kind !== 'nachtrag') return KALK_STATUS_OPTIONS;
+  return KALK_STATUS_OPTIONS.map((o) => ({ ...o, label: NACHTRAG_STATUS_LABELS[o.value] || o.label }));
+}
+
+export function kalkStatusMeta(status, kind = 'kalkulation') {
+  const base = KALK_STATUS_OPTIONS.find((o) => o.value === status) || KALK_STATUS_OPTIONS[0];
+  if (kind !== 'nachtrag') return base;
+  return { ...base, label: NACHTRAG_STATUS_LABELS[base.value] || base.label };
 }
 
 export function customerAddress(a) {

@@ -1950,12 +1950,32 @@ export default function KalkulationDetail() {
         <div className="kalk-hero-main">
           <div className="project-top">
             <span className="project-number">{kalk.kalkulation_number}</span>
+            {kalk.kind === 'nachtrag' && (
+              <span className="badge badge-amber">
+                <span className="badge-dot" />
+                Nachtrag
+              </span>
+            )}
             <KalkulationStatusSelect
               kalkulationId={kalk.id}
               value={kalk.status}
+              kind={kalk.kind || 'kalkulation'}
               large
-              onChange={(next) =>
-                setData((d) => (d ? { ...d, kalkulation: { ...d.kalkulation, status: next } } : d))
+              onChange={(next, res) =>
+                setData((d) =>
+                  d
+                    ? {
+                        ...d,
+                        kalkulation: {
+                          ...d.kalkulation,
+                          status: next,
+                          ...(d.kalkulation.kind === 'nachtrag'
+                            ? { auftrag_datum: res?.auftrag_datum ?? null }
+                            : {}),
+                        },
+                      }
+                    : d
+                )
               }
             />
           </div>
@@ -1999,7 +2019,7 @@ export default function KalkulationDetail() {
             <button type="button" className="btn btn-ghost" onClick={() => setVerlaufOpen(true)}>
               <History size={16} /> Verlauf
             </button>
-            {!project && (
+            {!project && kalk.kind !== 'nachtrag' && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -2020,7 +2040,7 @@ export default function KalkulationDetail() {
                 setDeleteKalkError('');
                 setDeleteKalkOpen(true);
               }}
-              title="Vorkalkulation löschen"
+              title={kalk.kind === 'nachtrag' ? 'Nachtrag löschen' : 'Vorkalkulation löschen'}
             >
               <Trash2 size={16} />
             </button>
@@ -2031,16 +2051,35 @@ export default function KalkulationDetail() {
       {project && (
         <div className="card kalk-linked-project">
           <div className="kalk-linked-info">
-            <span className="kalk-linked-title">
-              <Check size={16} /> Auftrag angelegt
-            </span>
-            <strong>
-              Projekt {project.project_number}
-              {project.name ? ` – ${project.name}` : ''}
-            </strong>
-            <span className="cell-sub">
-              Das Angebot ist im Bereich Leistungsverzeichnis des Projekts hinterlegt.
-            </span>
+            {kalk.kind === 'nachtrag' ? (
+              <>
+                <span className="kalk-linked-title">
+                  <FileText size={16} /> Nachtrag
+                </span>
+                <strong>
+                  Projekt {project.project_number}
+                  {project.name ? ` – ${project.name}` : ''}
+                </strong>
+                <span className="cell-sub">
+                  {kalk.status === 'auftrag_erhalten'
+                    ? 'Der Nachtrag ist beauftragt und erscheint in den Projektdetails im Bereich Nachträge.'
+                    : 'Der Nachtrag erscheint in den Projektdetails, sobald der Status „Beauftragt“ gesetzt ist.'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="kalk-linked-title">
+                  <Check size={16} /> Auftrag angelegt
+                </span>
+                <strong>
+                  Projekt {project.project_number}
+                  {project.name ? ` – ${project.name}` : ''}
+                </strong>
+                <span className="cell-sub">
+                  Das Angebot ist im Bereich Leistungsverzeichnis des Projekts hinterlegt.
+                </span>
+              </>
+            )}
           </div>
           <Link to={`/projekte/${project.id}`} className="btn btn-primary btn-sm">
             <FolderOpen size={15} /> Zum Projekt

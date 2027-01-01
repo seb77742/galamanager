@@ -112,7 +112,7 @@ router.get('/', async (req, res) => {
           LIMIT 6`
       ),
       isAdmin
-        ? pool.query(`SELECT status, COUNT(*)::int AS count FROM kalkulationen GROUP BY status`)
+        ? pool.query(`SELECT status, COUNT(*)::int AS count FROM kalkulationen WHERE kind = 'kalkulation' GROUP BY status`)
         : Promise.resolve({ rows: [] }),
       role === 'bauleiter'
         ? pool.query(

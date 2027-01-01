@@ -77,7 +77,7 @@ export async function loadLvTree(projectId, db = pool) {
 export async function loadProjectKalkulation(projectId, db = pool) {
   const kalkRow = (
     await db.query(
-      `SELECT * FROM kalkulationen WHERE project_id = $1
+      `SELECT * FROM kalkulationen WHERE project_id = $1 AND kind = 'kalkulation'
         ORDER BY (status = 'auftrag_erhalten') DESC, updated_at DESC, id DESC LIMIT 1`,
       [projectId]
     )

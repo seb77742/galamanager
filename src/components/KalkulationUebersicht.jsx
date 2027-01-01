@@ -26,7 +26,7 @@ function SummaryCard({ icon: Icon, tone, label, value, sub }) {
 
 // Übersicht im Bereich Kalkulation: Kennzahlen (Auftragsbestand, offene Angebote, in Bearbeitung, nicht erhalten)
 // und Tabelle aller Vorkalkulationen/Angebote.
-export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewKalkulation }) {
+export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewKalkulation, onNewNachtrag }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -113,6 +113,9 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
           {filtered.length > 0 ? ` · ${fmtEuro(filteredSum)} netto` : ''}
         </span>
         <div className="spacer" />
+        <button type="button" className="btn btn-ghost" onClick={onNewNachtrag}>
+          <FileText size={17} /> Neuer Nachtrag
+        </button>
         <button type="button" className="btn btn-primary" onClick={onNewKalkulation}>
           <Plus size={17} /> Neue Kalkulation
         </button>

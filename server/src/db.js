@@ -1058,28 +1058,36 @@ CREATE TABLE IF NOT EXISTS lv_aufmass_positionen (
 );
 CREATE INDEX IF NOT EXISTS idx_lv_aufmass_positionen_aufmass ON lv_aufmass_positionen(aufmass_id);
 CREATE INDEX IF NOT EXISTS idx_lv_aufmass_positionen_item ON lv_aufmass_positionen(lv_item_id);
-
--- Nachträge je Projekt mit Status und Begründung
-CREATE TABLE IF NOT EXISTS lv_nachtraege (
+-- Erweiterung Mengennachweis: aktiver Mengennachweis, Formeln/Werte, Hilfswerte/Kommentarzeilen, negative Abzüge
+ALTER TABLE lv_aufmasse ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE lv_aufmass_positionen ADD COLUMN IF NOT EXISTS formula_key TEXT;
+ALTER TABLE lv_aufmass_positionen ADD COLUMN IF NOT EXISTS formula_values JSONB;
+ALTER TABLE lv_aufmass_positionen ADD COLUMN IF NOT EXISTS reference_kind TEXT NOT NULL DEFAULT 'menge';
+ALTER TABLE lv_aufmass_positionen DROP CONSTRAINT IF EXISTS lv_aufmass_positionen_quantity_check;
+ALTER TABLE lv_aufmass_positionen DROP CONSTRAINT IF EXISTS lv_aufmass_positionen_reference_kind_check;
+ALTER TABLE lv_aufmass_positionen ADD CONSTRAINT lv_aufmass_positionen_reference_kind_check
+  CHECK (reference_kind IN ('menge','hilfswert','kommentar'));
+-- Mengennachweiszusammenfassungen: mehrere Mengennachweise zu einer Zusammenfassung bündeln
+CREATE TABLE IF NOT EXISTS lv_aufmass_summaries (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  lv_item_id INTEGER REFERENCES lv_items(id) ON DELETE SET NULL,
-  number TEXT,
-  title TEXT NOT NULL,
-  reason TEXT,
-  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
-  unit TEXT NOT NULL DEFAULT '',
-  unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
-  total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0),
-  status TEXT NOT NULL DEFAULT 'entwurf' CHECK (status IN ('entwurf','eingereicht','beauftragt','abgelehnt')),
-  requested_on DATE NOT NULL DEFAULT CURRENT_DATE,
-  decided_on DATE,
-  decision_note TEXT,
+  name TEXT NOT NULL,
+  note TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_lv_nachtraege_project ON lv_nachtraege(project_id);
+CREATE INDEX IF NOT EXISTS idx_lv_aufmass_summaries_project ON lv_aufmass_summaries(project_id);
+CREATE TABLE IF NOT EXISTS lv_aufmass_summary_sheets (
+  summary_id INTEGER NOT NULL REFERENCES lv_aufmass_summaries(id) ON DELETE CASCADE,
+  aufmass_id INTEGER NOT NULL REFERENCES lv_aufmasse(id) ON DELETE CASCADE,
+  PRIMARY KEY (summary_id, aufmass_id)
+);
+
+-- Nachträge sind Vorkalkulationen mit kind = 'nachtrag' (Aufbau wie Kalkulation, erscheinen bei Status auftrag_erhalten im Projekt)
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'kalkulation';
+ALTER TABLE kalkulationen DROP CONSTRAINT IF EXISTS kalkulationen_kind_check;
+ALTER TABLE kalkulationen ADD CONSTRAINT kalkulationen_kind_check CHECK (kind IN ('kalkulation','nachtrag'));
 
 -- Änderungshistorie für LV und Kalkulation (wer, wann, was)
 CREATE TABLE IF NOT EXISTS aenderungshistorie (
@@ -1511,6 +1519,94 @@ async function seedKalkulationArbeitsbereiche(client) {
   console.log('Arbeitsbereich AB-01 (GaLaBau) wurde angelegt.');
 }
 
+// Bisherige manuell gepflegte Nachträge (Tabelle lv_nachtraege) in kalkulierte Nachträge (kalkulationen mit kind = 'nachtrag') übernehmen
+async function migrateLegacyNachtraege(client) {
+  const legacy = (await client.query("SELECT to_regclass('public.lv_nachtraege') AS t")).rows[0]?.t;
+  if (!legacy) return;
+  const rows = (await client.query('SELECT * FROM lv_nachtraege ORDER BY id')).rows;
+  if (rows.length === 0) {
+    await client.query('DROP TABLE IF EXISTS lv_nachtraege');
+    return;
+  }
+  const statusMap = {
+    entwurf: 'angebot_in_bearbeitung',
+    eingereicht: 'angebot_abgegeben',
+    beauftragt: 'auftrag_erhalten',
+    abgelehnt: 'auftrag_nicht_erhalten',
+  };
+  await client.query('BEGIN');
+  try {
+    const yearRes = await client.query("SELECT EXTRACT(YEAR FROM (now() AT TIME ZONE 'Europe/Berlin'))::int AS year");
+    const year = Number(yearRes.rows[0].year);
+    for (const n of rows) {
+      const prefix = `N-${year}-`;
+      const existingNumbers = (
+        await client.query('SELECT kalkulation_number FROM kalkulationen WHERE kalkulation_number LIKE $1', [`${prefix}%`])
+      ).rows;
+      let max = 0;
+      for (const r of existingNumbers) {
+        const seq = parseInt(String(r.kalkulation_number).slice(prefix.length), 10);
+        if (Number.isFinite(seq)) max = Math.max(max, seq);
+      }
+      const number = `${prefix}${String(max + 1).padStart(3, '0')}`;
+      const status = statusMap[n.status] || 'angebot_in_bearbeitung';
+      const project = (await client.query('SELECT client, address, name FROM projects WHERE id = $1', [n.project_id]))
+        .rows[0];
+      const noteParts = [
+        n.decision_note,
+        `Aus bisherigem Nachtrag ${n.number || ''} übernommen`.replace(/\s+/g, ' ').trim(),
+      ].filter(Boolean);
+      const kalkRes = await client.query(
+        `INSERT INTO kalkulationen (
+           kalkulation_number, title, client_name, site_address, description, note, status, kind,
+           project_id, auftrag_datum, vat_rate, ansatz, component_basis, created_by, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'nachtrag',$8,$9,19,$10::jsonb,'einheit',$11,$12,$12)
+         RETURNING id`,
+        [
+          number,
+          n.title,
+          project?.client || null,
+          project?.address || null,
+          n.reason || null,
+          noteParts.join(' · ') || null,
+          status,
+          n.project_id,
+          status === 'auftrag_erhalten' ? n.decided_on : null,
+          JSON.stringify(defaultAnsatz('zuschlag1')),
+          n.created_by || null,
+          n.created_at || new Date(),
+        ]
+      );
+      const kalkId = kalkRes.rows[0].id;
+      const titleRes = await client.query(
+        `INSERT INTO kalkulation_titles (kalkulation_id, parent_id, kind, title_no, name, sort_order)
+         VALUES ($1, NULL, 'titel', '01', 'Nachtragspositionen', 1) RETURNING id`,
+        [kalkId]
+      );
+      await client.query(
+        `INSERT INTO kalkulation_positions (
+           kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type, sort_order, price_override)
+         VALUES ($1,$2,'01.0010',$3,$4,$5,$6,'normal',1,$7)`,
+        [
+          kalkId,
+          titleRes.rows[0].id,
+          n.title,
+          n.reason || n.title,
+          Number(n.quantity) || 0,
+          n.unit || '',
+          n.unit_price === null || n.unit_price === undefined ? null : Number(n.unit_price),
+        ]
+      );
+    }
+    await client.query('DROP TABLE IF EXISTS lv_nachtraege');
+    await client.query('COMMIT');
+    console.log('Bisherige Nachträge in kalkulierte Nachträge übernommen.');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  }
+}
+
 // Frühere flache Kalkulationspositionen (kalkulation_items) in das LV der Vorkalkulation übernehmen
 // (je Position ein Bestandteil mit denselben Mengen/Preisen). Die alte Tabelle bleibt leer zurück.
 async function migrateLegacyKalkulationItems(client) {
@@ -1571,6 +1667,7 @@ export async function initDb() {
   const client = await pool.connect();
   try {
     await client.query(SCHEMA);
+    await migrateLegacyNachtraege(client);
     await migrateLegacyKalkulationItems(client);
     await migrateComponentBasis(client);
     await migrateKalkulationAnsatz(client);

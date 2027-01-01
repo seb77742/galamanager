@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
-import { KALK_STATUS_OPTIONS, kalkStatusMeta } from '../lib/kalkulation.js';
+import { kalkStatusMeta, kalkStatusOptions } from '../lib/kalkulation.js';
 
 // Status-Auswahl für eine Vorkalkulation (Angebot in Bearbeitung / abgegeben / Auftrag erhalten / nicht erhalten)
-export default function KalkulationStatusSelect({ kalkulationId, value, onChange, large = false }) {
+// bzw. für einen Nachtrag (Entwurf / Eingereicht / Beauftragt / Abgelehnt)
+export default function KalkulationStatusSelect({ kalkulationId, value, onChange, large = false, kind = 'kalkulation' }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const current = kalkStatusMeta(value);
+  const current = kalkStatusMeta(value, kind);
+  const options = kalkStatusOptions(kind);
 
   async function change(e) {
     const next = e.target.value;
@@ -18,9 +20,11 @@ export default function KalkulationStatusSelect({ kalkulationId, value, onChange
         method: 'PUT',
         body: { status: next },
       });
-      const saved = kalkStatusMeta(res.status || next).value;
-      onChange?.(saved);
-      toast(`Status geändert: ${kalkStatusMeta(saved).label}`);
+      const saved = kalkStatusMeta(res.status || next, kind).value;
+      onChange?.(saved, res);
+      toast(
+        `${kind === 'nachtrag' ? 'Nachtragsstatus' : 'Status'} geändert: ${kalkStatusMeta(saved, kind).label}`
+      );
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -34,10 +38,10 @@ export default function KalkulationStatusSelect({ kalkulationId, value, onChange
       value={current.value}
       onChange={change}
       disabled={busy}
-      aria-label="Status der Kalkulation"
-      title="Status der Kalkulation einstellen"
+      aria-label={kind === 'nachtrag' ? 'Status des Nachtrags' : 'Status der Kalkulation'}
+      title={kind === 'nachtrag' ? 'Status des Nachtrags einstellen' : 'Status der Kalkulation einstellen'}
     >
-      {KALK_STATUS_OPTIONS.map((o) => (
+      {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
         </option>

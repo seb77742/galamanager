@@ -14,6 +14,7 @@ import {
   nextBestellnummer,
 } from '../bestellungen.js';
 import { sendBestellungPdf } from '../bestellungPdf.js';
+import { calcKalkulation, normalizeKalkulation } from '../kalkulationCalc.js';
 
 const router = Router();
 const STATUSES = ['geplant', 'laufend', 'pausiert', 'abgeschlossen'];
@@ -93,6 +94,80 @@ router.get('/:id/weather', async (req, res) => {
 router.get('/:id/cockpit', requireRole('admin', 'bauleiter'), async (req, res) => {
   const cockpit = await buildProjectCockpit(Number(req.params.id));
   res.json(cockpit);
+});
+
+// Beauftragte Nachträge des Projekts: kalkulierte Nachträge (kind = 'nachtrag') mit Status auftrag_erhalten
+router.get('/:id/nachtraege', requireRole('admin', 'bauleiter'), async (req, res) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Projekt-ID ist ungültig.');
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const rows = (
+    await pool.query(
+      `SELECT * FROM kalkulationen
+        WHERE project_id = $1 AND kind = 'nachtrag' AND status = 'auftrag_erhalten'
+        ORDER BY auftrag_datum DESC NULLS LAST, id DESC`,
+      [projectId]
+    )
+  ).rows;
+  const nachtraege = [];
+  for (const row of rows) {
+    const positions = (
+      await pool.query(
+        `SELECT id, kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type,
+                sort_order, ansatz_override, price_override, created_at
+           FROM kalkulation_positions WHERE kalkulation_id = $1 ORDER BY sort_order, id`,
+        [row.id]
+      )
+    ).rows.map((p) => ({ ...p, quantity: Number(p.quantity) || 0, components: [] }));
+    const posIds = positions.map((p) => p.id);
+    if (posIds.length > 0) {
+      const comps = (
+        await pool.query(
+          `SELECT position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order
+             FROM kalkulation_components WHERE position_id = ANY($1::int[]) ORDER BY position_id, sort_order, id`,
+          [posIds]
+        )
+      ).rows;
+      const byPos = new Map();
+      for (const c of comps) {
+        if (!byPos.has(c.position_id)) byPos.set(c.position_id, []);
+        byPos.get(c.position_id).push(c);
+      }
+      for (const p of positions) p.components = byPos.get(p.id) || [];
+    }
+    const calc = calcKalkulation(normalizeKalkulation(row), positions);
+    nachtraege.push({
+      id: row.id,
+      kalkulation_number: row.kalkulation_number,
+      title: row.title,
+      description: row.description,
+      note: row.note,
+      status: row.status,
+      auftrag_datum: row.auftrag_datum,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      position_count: calc.position_count,
+      open_count: calc.open_position_count,
+      lohn_hours: calc.lohn_hours,
+      net_total: calc.net_total,
+      vat_rate: calc.vat_rate,
+      gross_total: calc.gross_total,
+      positions: calc.positions.map((p) => ({
+        id: p.id,
+        position_no: p.position_no,
+        short_text: p.short_text,
+        description: p.description,
+        quantity: p.quantity,
+        unit: p.unit,
+        position_type: p.position_type,
+        unit_price: p.unit_price,
+        total_price: p.total_price,
+        calculated: p.calculated,
+      })),
+    });
+  }
+  res.json({ nachtraege });
 });
 
 // Zeitvorgabeliste als PDF: LV-Positionen mit Zeitansatz je Einheit und Soll-Stunden

@@ -205,6 +205,150 @@ function KalkulationFormModal({ onClose, arbeitsbereiche = [] }) {
   );
 }
 
+// --- Neuen Nachtrag anlegen (wird wie eine Vorkalkulation kalkuliert) ---
+
+function NachtragFormModal({ onClose, arbeitsbereiche = [] }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [projects, setProjects] = useState([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [form, setForm] = useState({
+    project_id: '',
+    title: '',
+    description: '',
+    note: '',
+    arbeitsbereich_id: arbeitsbereiche[0] ? String(arbeitsbereiche[0].id) : '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api('/projects')
+      .then((d) => {
+        if (alive) setProjects(d.projects || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoadingProjects(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!form.project_id) return setError('Bitte ein Projekt auswählen.');
+    if (!form.title.trim()) return setError('Bitte eine Bezeichnung für den Nachtrag angeben.');
+    setBusy(true);
+    try {
+      const res = await api('/kalkulation', {
+        method: 'POST',
+        body: {
+          kind: 'nachtrag',
+          project_id: Number(form.project_id),
+          title: form.title.trim(),
+          description: form.description.trim(),
+          note: form.note.trim(),
+          arbeitsbereich_id: form.arbeitsbereich_id || null,
+        },
+      });
+      toast(`Nachtrag ${res.kalkulation.kalkulation_number} wurde angelegt.`);
+      onClose();
+      navigate(`/kalkulation/${res.kalkulation.id}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Neuer Nachtrag"
+      subtitle="Nachtrag als kalkulierte Vorkalkulation anlegen – Aufbau wie eine Kalkulation; bei Status „Beauftragt“ erscheint er in den Projektdetails"
+      onClose={busy ? undefined : onClose}
+      size="lg"
+    >
+      <form onSubmit={submit} className="form">
+        <div className="form-grid form-grid-2">
+          <Field
+            label="Projekt"
+            required
+            hint={
+              loadingProjects
+                ? 'Projekte werden geladen …'
+                : projects.length === 0
+                  ? 'Noch keine Projekte vorhanden – bitte zuerst ein Projekt anlegen.'
+                  : 'Zuordnung des Nachtrags zu einem Projekt (erscheint bei Beauftragung in den Projektdetails).'
+            }
+            className="span-2"
+          >
+            <select value={form.project_id} onChange={set('project_id')} required disabled={loadingProjects}>
+              <option value="">Bitte Projekt wählen …</option>
+              {projects.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.project_number || `Projekt ${p.id}`} · {p.name}
+                  {p.client ? ` · ${p.client}` : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Bezeichnung" required className="span-2">
+            <input
+              value={form.title}
+              onChange={set('title')}
+              placeholder="z. B. Nachtrag 01 – zusätzliche Pflasterfläche Hof"
+              autoFocus
+              required
+            />
+          </Field>
+          <Field label="Begründung / Beschreibung" hint="optional – z. B. geänderter Kundenwunsch, Mehrbedarf vor Ort" className="span-2">
+            <textarea
+              rows={2}
+              value={form.description}
+              onChange={set('description')}
+              placeholder="z. B. Bauherr wünscht zusätzliche Entwässerungsrinne vor der Garage"
+            />
+          </Field>
+          <Field
+            label="Arbeitsbereich (Kalkulationsgrundlage)"
+            hint="Arbeitsbereich mit Verfahren, Zuschlagssätzen und Pflanzen-/DB-Parametern – im Nachtrag später anpassbar."
+            className="span-2"
+          >
+            <select value={form.arbeitsbereich_id} onChange={set('arbeitsbereich_id')} disabled={arbeitsbereiche.length === 0}>
+              <option value="">
+                {arbeitsbereiche.length === 0 ? 'Kein Arbeitsbereich vorhanden – Standardansatz' : 'Standardansatz (ohne Arbeitsbereich)'}
+              </option>
+              {arbeitsbereiche.map((ab) => (
+                <option key={ab.id} value={String(ab.id)}>
+                  {ab.number} · {ab.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Hinweise" hint="optional" className="span-2">
+            <input value={form.note} onChange={set('note')} placeholder="z. B. Nachtrag abgestimmt am …" />
+          </Field>
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || loadingProjects}>
+            {busy ? 'Wird angelegt …' : 'Nachtrag anlegen und kalkulieren'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 // --- Arbeitsbereich (Kalkulationsgrundlage) erfassen / bearbeiten ---
 
 function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
@@ -291,6 +435,7 @@ export default function Kalkulation() {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
     const t = searchParams.get('tab');
+    if (searchParams.get('nachtrag') === '1') return 'kalkulationen';
     if (t === 'kalkulationen' || t === 'stammdaten' || t === 'arbeitsbereiche') return t;
     if (t === 'jahresplanung' && me?.role === 'admin') return 'jahresplanung';
     return 'uebersicht';
@@ -316,6 +461,7 @@ export default function Kalkulation() {
   const [posOrderBusy, setPosOrderBusy] = useState(false);
 
   const [kalkModalOpen, setKalkModalOpen] = useState(false);
+  const [nachtragModalOpen, setNachtragModalOpen] = useState(() => searchParams.get('nachtrag') === '1');
   const [stammModal, setStammModal] = useState(null);
   const [stammPosModal, setStammPosModal] = useState(null);
   const [abModal, setAbModal] = useState(null);
@@ -611,6 +757,7 @@ export default function Kalkulation() {
           reloadKey={reloadKey}
           onChanged={reload}
           onNewKalkulation={() => setKalkModalOpen(true)}
+          onNewNachtrag={() => setNachtragModalOpen(true)}
         />
       ) : tab === 'kalkulationen' ? (
         <>
@@ -628,6 +775,9 @@ export default function Kalkulation() {
               {filteredKalk.length} {filteredKalk.length === 1 ? 'Vorkalkulation' : 'Vorkalkulationen'}
             </span>
             <div className="spacer" />
+            <button type="button" className="btn btn-ghost" onClick={() => setNachtragModalOpen(true)}>
+              <FileText size={17} /> Neuer Nachtrag
+            </button>
             <button type="button" className="btn btn-primary" onClick={() => setKalkModalOpen(true)}>
               <Plus size={17} /> Neue Kalkulation
             </button>
@@ -658,9 +808,16 @@ export default function Kalkulation() {
                 <article key={k.id} className="card kalk-card">
                   <div className="kalk-card-head">
                     <span className="project-number">{k.kalkulation_number}</span>
+                    {k.kind === 'nachtrag' && (
+                      <span className="badge badge-amber">
+                        <span className="badge-dot" />
+                        Nachtrag
+                      </span>
+                    )}
                     <KalkulationStatusSelect
                       kalkulationId={k.id}
                       value={k.status}
+                      kind={k.kind || 'kalkulation'}
                       onChange={(next) =>
                         setKalkulationen((list) => list.map((x) => (x.id === k.id ? { ...x, status: next } : x)))
                       }
@@ -1119,6 +1276,10 @@ export default function Kalkulation() {
 
       {kalkModalOpen && (
         <KalkulationFormModal onClose={() => setKalkModalOpen(false)} arbeitsbereiche={arbeitsbereiche} />
+      )}
+
+      {nachtragModalOpen && (
+        <NachtragFormModal onClose={() => setNachtragModalOpen(false)} arbeitsbereiche={arbeitsbereiche} />
       )}
 
       {abModal && (

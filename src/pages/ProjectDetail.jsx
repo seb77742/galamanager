@@ -47,7 +47,7 @@ import { fmtDate, fmtDateLong, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTi
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import ProjectCockpit from '../components/ProjectCockpit.jsx';
-import ProjektAufmass from '../components/ProjektAufmass.jsx';
+import ProjektMengennachweis from '../components/ProjektMengennachweis.jsx';
 import ProjektNachtraege from '../components/ProjektNachtraege.jsx';
 import VerlaufModal from '../components/VerlaufModal.jsx';
 import { LvCopyModal } from '../components/LvToolsModals.jsx';
@@ -4848,25 +4848,13 @@ function ProjectDetailInner({ initialSection = '' }) {
 
       {canPlan && (
         <CollapsibleCard
-          section="aufmass"
+          section="mengennachweis"
           icon={<Ruler size={18} />}
-          title="Aufmaß / Mengennachweis"
-          summary="Aufmaßblätter erfassen · Zeilen mit LV-Positionen verknüpfen · Mengen abgleichen"
-          initialOpen={initialSection === 'aufmass'}
+          title="Mengennachweis"
+          summary="Mengennachweise mit Formeln erfassen · Mengen je LV-Position · Soll/Ist-Vergleich"
+          initialOpen={initialSection === 'mengennachweis' || initialSection === 'aufmass'}
         >
-          <ProjektAufmass projectId={project.id} />
-        </CollapsibleCard>
-      )}
-
-      {canPlan && (
-        <CollapsibleCard
-          section="nachtraege"
-          icon={<FileText size={18} />}
-          title="Nachträge"
-          summary="Nachträge mit Begründung und Status (Entwurf, eingereicht, beauftragt, abgelehnt)"
-          initialOpen={initialSection === 'nachtraege'}
-        >
-          <ProjektNachtraege projectId={project.id} />
+          <ProjektMengennachweis projectId={project.id} />
         </CollapsibleCard>
       )}
 
@@ -5057,6 +5045,18 @@ function ProjectDetailInner({ initialSection = '' }) {
           </div>
         )}
       </CollapsibleCard>
+
+      {canPlan && (
+        <CollapsibleCard
+          section="nachtraege"
+          icon={<FileText size={18} />}
+          title="Nachträge"
+          summary="Beauftragte Nachträge aus der Kalkulation"
+          initialOpen={initialSection === 'nachtraege'}
+        >
+          <ProjektNachtraege projectId={project.id} />
+        </CollapsibleCard>
+      )}
 
       {titleModal && (
         <LvTitleModal

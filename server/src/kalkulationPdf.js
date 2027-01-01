@@ -54,8 +54,9 @@ const CLOSING_TEXT = {
 
 // Spalten der Positionstabelle (LV-Positionen mit Netto-Verkaufspreisen)
 const COLUMNS = [
-  { key: 'pos', label: 'POS.', x: LEFT + 2, w: 38, align: 'left' },
-  { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 44, w: 178, align: 'left' },
+  // POS-Spalte breit genug für 10-stellige OZ bei 10 pt (z. B. 01.01.0010)
+  { key: 'pos', label: 'POS.', x: LEFT + 2, w: 54, align: 'left' },
+  { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 60, w: 162, align: 'left' },
   { key: 'qty', label: 'MENGE', x: LEFT + 226, w: 40, align: 'right' },
   { key: 'unit', label: 'EINHEIT', x: LEFT + 274, w: 44, align: 'left' },
   { key: 'ep', label: 'EP NETTO', x: LEFT + 324, w: 60, align: 'right' },
@@ -105,7 +106,8 @@ function drawLvTitleRow(doc, y, node) {
   const numX = COLUMNS[0].x;
   const nameX = COLUMNS[1].x;
   const nameW = RIGHT - nameX - 2;
-  const font = isSub ? F.heading : F.headingBold;
+  // Einheitlich Source Sans 3 wie die Positionstexte (statt Manrope), nur Gewicht/Schnitt variiert
+  const font = isSub ? F.semibold : F.bold;
   const size = 10;
   doc.font(font).fontSize(size);
   const textH = doc.heightOfString(name || ' ', { width: nameW, lineGap: 0.8 });
@@ -226,7 +228,7 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
     const mainText = String(it.short_text || it.description || '');
     const subText =
       it.short_text && it.description && it.description !== it.short_text ? String(it.description) : '';
-    doc.font(F.body).fontSize(POS_SIZE);
+    doc.font(F.semibold).fontSize(POS_SIZE);
     const mainH = doc.heightOfString(mainText || ' ', { width: COLUMNS[1].w, lineGap: LINE_GAP });
     let subH = 0;
     if (subText) {
@@ -239,10 +241,10 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
       y = PAGE.followTop;
       y = drawTableHead(doc, y);
     }
-    doc.fillColor(C.muted).font(F.body).fontSize(8.6);
-    // Positionsnummern alle linksbündig auf einer Zeile (ohne Breitenbegrenzung, damit lange OZ nicht umbrechen)
-    doc.text(String(it.position_no || positionCounter), COLUMNS[0].x, y + 6.5, { lineBreak: false });
-    doc.fillColor(C.ink).font(F.body).fontSize(POS_SIZE);
+    // Positionsnummern alle linksbündig auf einer Zeile, gleiche Schriftgröße (10 pt) wie der übrige Tabellentext
+    doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE);
+    doc.text(String(it.position_no || positionCounter), COLUMNS[0].x, y + 5, { lineBreak: false });
+    doc.fillColor(C.ink).font(F.semibold).fontSize(POS_SIZE);
     doc.text(mainText, COLUMNS[1].x, y + 5, { width: COLUMNS[1].w, lineGap: LINE_GAP });
     if (subText) {
       doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE);

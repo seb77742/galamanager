@@ -192,8 +192,9 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
 
   // Positionstabelle (EP/GP bleiben als Blankett leer)
   const cols = [
-    { key: 'pos', label: 'POS.', x: LEFT + 2, w: 38, align: 'left' },
-    { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 44, w: 178, align: 'left' },
+    // POS-Spalte breit genug für 10-stellige OZ bei 10 pt (z. B. 01.01.0010)
+    { key: 'pos', label: 'POS.', x: LEFT + 2, w: 54, align: 'left' },
+    { key: 'desc', label: 'BEZEICHNUNG', x: LEFT + 60, w: 162, align: 'left' },
     { key: 'qty', label: 'MENGE', x: LEFT + 226, w: 40, align: 'right' },
     { key: 'unit', label: 'EINHEIT', x: LEFT + 274, w: 42, align: 'left' },
     { key: 'ep', label: 'EP NETTO', x: LEFT + 322, w: 56, align: 'right' },
@@ -233,7 +234,8 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
     const numX = cols[0].x;
     const nameX = cols[1].x + 2;
     const textW = RIGHT - nameX - 2;
-    const font = isSub ? F.heading : F.headingBold;
+    // Einheitlich Source Sans 3 wie die Positionstexte (statt Manrope), nur Gewicht/Schnitt variiert
+    const font = isSub ? F.semibold : F.bold;
     const size = 10;
     doc.font(font).fontSize(size);
     const textH = doc.heightOfString(name || ' ', { width: textW, lineGap: 0.8 });
@@ -279,8 +281,8 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
       drawHead();
     }
     doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
-    // Positionsnummern alle linksbündig auf einer Zeile (ohne Breitenbegrenzung, damit lange OZ nicht umbrechen)
-    doc.fillColor(C.muted).font(F.body).fontSize(8.6).text(pos.position_no || '-', cols[0].x, y + 6.5, {
+    // Positionsnummern alle linksbündig auf einer Zeile, gleiche Schriftgröße (10 pt) wie der übrige Tabellentext
+    doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE).text(pos.position_no || '-', cols[0].x, y + 5, {
       lineBreak: false,
     });
     doc.fillColor(C.ink).font(F.semibold).fontSize(POS_SIZE).text(name, cols[1].x + 2, y + 5, {

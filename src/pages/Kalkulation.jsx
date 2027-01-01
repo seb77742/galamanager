@@ -35,6 +35,7 @@ import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosi
 import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx';
 import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationKataloge from '../components/KalkulationKataloge.jsx';
+import KalkulationUebersicht from '../components/KalkulationUebersicht.jsx';
 import StammdatenEintragModal from '../components/StammdatenEintragModal.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
@@ -290,9 +291,9 @@ export default function Kalkulation() {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
     const t = searchParams.get('tab');
-    if (t === 'stammdaten' || t === 'arbeitsbereiche') return t;
+    if (t === 'kalkulationen' || t === 'stammdaten' || t === 'arbeitsbereiche') return t;
     if (t === 'jahresplanung' && me?.role === 'admin') return 'jahresplanung';
-    return 'kalkulationen';
+    return 'uebersicht';
   });
   const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
@@ -554,6 +555,14 @@ export default function Kalkulation() {
       <div className="view-switch" role="group" aria-label="Bereich wählen">
         <button
           type="button"
+          className={`view-switch-btn ${tab === 'uebersicht' ? 'is-active' : ''}`}
+          aria-pressed={tab === 'uebersicht'}
+          onClick={() => setTab('uebersicht')}
+        >
+          Übersicht
+        </button>
+        <button
+          type="button"
           className={`view-switch-btn ${tab === 'kalkulationen' ? 'is-active' : ''}`}
           aria-pressed={tab === 'kalkulationen'}
           onClick={() => setTab('kalkulationen')}
@@ -597,7 +606,13 @@ export default function Kalkulation() {
         </div>
       )}
 
-      {tab === 'kalkulationen' ? (
+      {tab === 'uebersicht' ? (
+        <KalkulationUebersicht
+          reloadKey={reloadKey}
+          onChanged={reload}
+          onNewKalkulation={() => setKalkModalOpen(true)}
+        />
+      ) : tab === 'kalkulationen' ? (
         <>
           <div className="page-toolbar">
             <div className="search-box">

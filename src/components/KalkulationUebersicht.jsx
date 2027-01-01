@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Calculator, Euro, FileText, FilterX, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fmtDate, fmtEuro } from '../lib/format.js';
 import { KALK_STATUS_OPTIONS } from '../lib/kalkulation.js';
-import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
-import { EmptyState, Loading } from '../components/ui.jsx';
+import KalkulationStatusSelect from './KalkulationStatusSelect.jsx';
+import { EmptyState, Loading } from './ui.jsx';
 
 function SummaryCard({ icon: Icon, tone, label, value, sub }) {
   return (
@@ -24,23 +24,23 @@ function SummaryCard({ icon: Icon, tone, label, value, sub }) {
   );
 }
 
-// Angebotsübersicht & Auftragsbestand: alle Vorkalkulationen/Angebote mit Summen und Status
-export default function Angebote() {
-  const [searchParams] = useSearchParams();
+// Übersicht im Bereich Kalkulation: Kennzahlen (Auftragsbestand, offene Angebote, in Bearbeitung, nicht erhalten)
+// und Tabelle aller Vorkalkulationen/Angebote.
+export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewKalkulation }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
+  const [ownReloadKey, setOwnReloadKey] = useState(0);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+  const [statusFilter, setStatusFilter] = useState('');
 
   useEffect(() => {
     let alive = true;
+    setError('');
     api('/kalkulation/uebersicht')
       .then((d) => {
         if (!alive) return;
         setData(d);
-        setError('');
       })
       .catch((err) => {
         if (alive) setError(err.message);
@@ -51,9 +51,9 @@ export default function Angebote() {
     return () => {
       alive = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, ownReloadKey]);
 
-  const kalkulationen = data?.kalkulationen || [];
+  const kalkulationen = useMemo(() => data?.kalkulationen || [], [data]);
   const summary = data?.summary;
 
   const filtered = useMemo(() => {
@@ -73,13 +73,18 @@ export default function Angebote() {
   );
 
   function reload() {
-    setReloadKey((k) => k + 1);
+    setOwnReloadKey((k) => k + 1);
+  }
+
+  function handleStatusChange() {
+    reload();
+    onChanged?.();
   }
 
   const hasFilter = Boolean(search.trim() || statusFilter);
 
   return (
-    <div className="page">
+    <>
       <div className="page-toolbar">
         <div className="search-box">
           <Search size={17} />
@@ -108,13 +113,13 @@ export default function Angebote() {
           {filtered.length > 0 ? ` · ${fmtEuro(filteredSum)} netto` : ''}
         </span>
         <div className="spacer" />
-        <Link to="/kalkulation" className="btn btn-primary">
+        <button type="button" className="btn btn-primary" onClick={onNewKalkulation}>
           <Plus size={17} /> Neue Kalkulation
-        </Link>
+        </button>
       </div>
 
       {loading ? (
-        <Loading label="Angebotsübersicht wird geladen …" />
+        <Loading label="Übersicht wird geladen …" />
       ) : error ? (
         <div className="alert alert-error alert-row">
           <span>Übersicht konnte nicht geladen werden: {error}</span>
@@ -166,7 +171,7 @@ export default function Angebote() {
           <div className="card">
             <div className="card-head card-head-wrap">
               <div>
-                <h3>Angebotsübersicht</h3>
+                <h3>Angebotsübersicht &amp; Auftragsbestand</h3>
                 <p>
                   Alle Angebote und Vorkalkulationen · Auftragsbestand inkl. beauftragter Nachträge der verknüpften Projekte
                 </p>
@@ -178,14 +183,14 @@ export default function Angebote() {
                 title={kalkulationen.length === 0 ? 'Noch keine Angebote vorhanden' : 'Keine Angebote gefunden'}
                 text={
                   kalkulationen.length === 0
-                    ? 'Lege in der Kalkulation eine neue Vorkalkulation an – sie erscheint dann hier in der Angebotsübersicht.'
+                    ? 'Lege eine neue Vorkalkulation an – sie erscheint dann hier in der Übersicht.'
                     : 'Passe Suche oder Statusfilter an, um andere Angebote zu sehen.'
                 }
                 action={
                   kalkulationen.length === 0 ? (
-                    <Link to="/kalkulation" className="btn btn-primary">
-                      <Plus size={17} /> Zur Kalkulation
-                    </Link>
+                    <button type="button" className="btn btn-primary" onClick={onNewKalkulation}>
+                      <Plus size={17} /> Neue Kalkulation
+                    </button>
                   ) : hasFilter ? (
                     <button
                       type="button"
@@ -230,7 +235,11 @@ export default function Angebote() {
                           {k.client_name && <span className="cell-sub cell-block">{k.client_name}</span>}
                         </td>
                         <td>
-                          <KalkulationStatusSelect kalkulationId={k.id} value={k.status} onChange={reload} />
+                          <KalkulationStatusSelect
+                            kalkulationId={k.id}
+                            value={k.status}
+                            onChange={handleStatusChange}
+                          />
                         </td>
                         <td className="num nowrap">
                           <strong>{fmtEuro(k.net_total)}</strong>
@@ -268,9 +277,7 @@ export default function Angebote() {
                           {k.nachtrag_count > 0 ? (
                             <>
                               <strong>{fmtEuro(k.nachtrag_sum)}</strong>
-                              <span className="cell-sub cell-block">
-                                {k.nachtrag_count} beauftragt
-                              </span>
+                              <span className="cell-sub cell-block">{k.nachtrag_count} beauftragt</span>
                             </>
                           ) : (
                             <span className="muted">–</span>
@@ -290,6 +297,6 @@ export default function Angebote() {
           </div>
         </>
       )}
-    </div>
+    </>
   );
 }

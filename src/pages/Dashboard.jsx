@@ -329,13 +329,13 @@ function AngebotePipelineCard({ pipeline = {} }) {
           <h3>Angebote &amp; Aufträge</h3>
           <p>Status aller Vorkalkulationen im Überblick</p>
         </div>
-        <Link to="/angebote" className="link-more">
-          Übersicht <ArrowRight size={15} />
+        <Link to="/kalkulation" className="link-more">
+          Kalkulation <ArrowRight size={15} />
         </Link>
       </div>
       <div className="dash-pipeline-grid">
         {KALK_STATUS_OPTIONS.map((o) => (
-          <Link key={o.value} to={`/angebote?status=${o.value}`} className={`dash-pipeline-item dash-tone-${o.tone}`}>
+          <Link key={o.value} to="/kalkulation" className={`dash-pipeline-item dash-tone-${o.tone}`}>
             <span className={`badge badge-${o.tone}`}>
               <span className="badge-dot" />
               {o.label}
@@ -348,8 +348,8 @@ function AngebotePipelineCard({ pipeline = {} }) {
         <span>
           {total} {total === 1 ? 'Vorkalkulation' : 'Vorkalkulationen'} insgesamt
         </span>
-        <Link to="/angebote" className="inline-link">
-          Zu Angeboten &amp; Aufträgen <ArrowRight size={14} />
+        <Link to="/kalkulation" className="inline-link">
+          Zur Kalkulation <ArrowRight size={14} />
         </Link>
       </div>
     </div>

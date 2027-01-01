@@ -14,7 +14,6 @@ import Planning from './pages/Planning.jsx';
 import Employees from './pages/Employees.jsx';
 import Kalkulation from './pages/Kalkulation.jsx';
 import KalkulationDetail from './pages/KalkulationDetail.jsx';
-import Angebote from './pages/Angebote.jsx';
 import LexwareOffice from './pages/LexwareOffice.jsx';
 
 function Protected({ adminOnly = false, plannerOnly = false, children }) {
@@ -53,14 +52,6 @@ export default function App() {
           element={
             <Protected plannerOnly>
               <KalkulationDetail />
-            </Protected>
-          }
-        />
-        <Route
-          path="/angebote"
-          element={
-            <Protected plannerOnly>
-              <Angebote />
             </Protected>
           }
         />

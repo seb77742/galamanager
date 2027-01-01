@@ -1016,29 +1016,14 @@ CREATE TABLE IF NOT EXISTS lexware_invoice_handovers (
 );
 CREATE INDEX IF NOT EXISTS idx_lexware_invoice_handovers_project ON lexware_invoice_handovers(project_id);
 
--- Katalog-Komfort: Matchcode, Warengruppe, Lieferant, Staffelpreise und Preis-Historie
-ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS matchcode TEXT;
-ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS warengruppe TEXT;
-ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS supplier_address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL;
-ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS supplier_name TEXT;
-CREATE INDEX IF NOT EXISTS idx_kalk_katalog_artikel_matchcode ON kalkulation_katalog_artikel(matchcode);
-CREATE TABLE IF NOT EXISTS kalkulation_katalog_staffelpreise (
-  id SERIAL PRIMARY KEY,
-  article_id INTEGER NOT NULL REFERENCES kalkulation_katalog_artikel(id) ON DELETE CASCADE,
-  min_quantity NUMERIC(12,2) NOT NULL CHECK (min_quantity > 0),
-  unit_price NUMERIC(14,4) NOT NULL CHECK (unit_price >= 0),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (article_id, min_quantity)
-);
-CREATE TABLE IF NOT EXISTS kalkulation_katalog_preis_historie (
-  id SERIAL PRIMARY KEY,
-  article_id INTEGER NOT NULL REFERENCES kalkulation_katalog_artikel(id) ON DELETE CASCADE,
-  unit_price NUMERIC(14,4) NOT NULL CHECK (unit_price >= 0),
-  note TEXT,
-  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_kalk_katalog_preis_historie_article ON kalkulation_katalog_preis_historie(article_id, changed_at DESC);
+-- Rückbau Katalog-Komfort (Matchcode, Warengruppe, Lieferant, Staffelpreise, Preis-Historie):
+-- nicht mehr benötigte Tabellen/Spalten entfernen (idempotent)
+DROP TABLE IF EXISTS kalkulation_katalog_preis_historie;
+DROP TABLE IF EXISTS kalkulation_katalog_staffelpreise;
+ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS matchcode;
+ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS warengruppe;
+ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS supplier_address_id;
+ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS supplier_name;
 
 -- LV-Vorlagen: gespeicherte Leistungsverzeichnisse (Titel + Positionen als JSONB-Snapshot)
 CREATE TABLE IF NOT EXISTS lv_vorlagen (

@@ -557,17 +557,9 @@ export default function Kalkulation() {
       if (!q) return true;
       if ([k.name, k.note].some((v) => (v || '').toLowerCase().includes(q))) return true;
       return artikel.some((a) =>
-        [
-          a.article_no,
-          a.matchcode,
-          a.warengruppe,
-          a.supplier_address_name,
-          a.supplier_name,
-          a.name,
-          a.unit,
-          a.note,
-          KALK_CATEGORY_MAP[a.category || 'material']?.label,
-        ].some((v) => (v || '').toLowerCase().includes(q))
+        [a.article_no, a.name, a.unit, a.note, KALK_CATEGORY_MAP[a.category || 'material']?.label].some((v) =>
+          (v || '').toLowerCase().includes(q)
+        )
       );
     });
   }, [kataloge, stammSearch, categoryFilter]);

@@ -9268,14 +9268,3 @@ h4.lv-title-edit {
 .nachtrag-stat strong { font-size: 18px; color: var(--ink); }
 .nachtrag-stat.is-pos strong { color: var(--brand-700); }
 .status-select { width: auto; min-width: 125px; padding: 5px 8px; font-size: 12.5px; border-radius: 8px; }
-
-/* --- Katalog-Komfort --- */
-.staffel-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); margin-top: 2px; }
-.staffel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.staffel-rows { display: flex; flex-direction: column; gap: 8px; }
-.staffel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.staffel-row input { width: 110px; flex: 0 0 auto; }
-.staffel-label, .staffel-unit { color: var(--muted); font-size: 12.5px; }
-.staffel-empty { margin: 4px 0 0; }
-.preis-historie { border-top: 1px solid var(--line); padding-top: 10px; }
-.preis-historie-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }

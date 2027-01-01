@@ -9,7 +9,6 @@ import {
   KALK_UNITS,
   buildExternalQuellen,
   calcComponent,
-  resolveStaffelPrice,
   isExternalStammdatenKey,
   normalizeAnsatz,
   plantModeLabel,
@@ -93,15 +92,6 @@ export default function KalkulationPositionCalc({
     [materialQuellen, stockQuellen, deviceQuellen, kataloge]
   );
 
-  function findExternal(key) {
-    if (!isExternalStammdatenKey(key)) return null;
-    return [
-      ...externalQuellen.material,
-      ...externalQuellen.geraet,
-      ...externalQuellen.kataloge.flatMap((g) => g.items),
-    ].find((x) => x.key === key) || null;
-  }
-
   const posQtyValue = posForm.quantity.trim() === '' ? 0 : Number(String(posForm.quantity).replace(',', '.'));
   const posDirty =
     posQtyValue !== (Number(position.quantity) || 0) ||
@@ -141,22 +131,7 @@ export default function KalkulationPositionCalc({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [positions, position, navBusy, onSelectPosition]);
 
-  const set = (key) => (e) => {
-    const value = e.target.value;
-    setForm((f) => {
-      if (key === 'quantity') {
-        const ext = findExternal(f.stammdaten_id);
-        if (ext?.staffelpreise?.length) {
-          return {
-            ...f,
-            quantity: value,
-            unit_cost: String(resolveStaffelPrice(ext.price, ext.staffelpreise, value)),
-          };
-        }
-      }
-      return { ...f, [key]: value };
-    });
-  };
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const setPos = (key) => (e) => {
     setPosError('');
     setPosForm((f) => ({ ...f, [key]: e.target.value }));
@@ -228,17 +203,14 @@ export default function KalkulationPositionCalc({
         setForm((f) => ({ ...f, stammdaten_id: '' }));
         return;
       }
-      setForm((f) => {
-        const quantity = f.quantity === '' ? '1' : f.quantity;
-        return {
-          ...f,
-          stammdaten_id: value,
-          description: ext.name,
-          unit: ext.unit,
-          unit_cost: String(resolveStaffelPrice(ext.price, ext.staffelpreise, quantity)),
-          quantity,
-        };
-      });
+      setForm((f) => ({
+        ...f,
+        stammdaten_id: value,
+        description: ext.name,
+        unit: ext.unit,
+        unit_cost: String(ext.price),
+        quantity: f.quantity === '' ? '1' : f.quantity,
+      }));
       return;
     }
     const s = stammdaten.find((x) => String(x.id) === value);

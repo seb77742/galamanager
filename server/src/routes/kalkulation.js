@@ -747,10 +747,10 @@ router.delete('/stammdaten-positionen/:id', async (req, res) => {
 // --- Kataloge (z. B. je Baustoffhändler / Lieferant) mit Materialien ---
 
 const KATALOG_ARTIKEL_COLUMNS =
-  'id, katalog_id, category, article_no, matchcode, warengruppe, name, unit, unit_price, supplier_address_id, supplier_name, note, sort_order, created_at, updated_at';
+  'id, katalog_id, category, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
 
 function normalizeKatalogArtikel(row) {
-  return { ...row, unit_price: Number(row.unit_price) || 0, staffelpreise: [], supplier_address_name: null };
+  return { ...row, unit_price: Number(row.unit_price) || 0 };
 }
 
 async function fetchKataloge(db = pool, katalogId = null) {
@@ -774,41 +774,6 @@ async function fetchKataloge(db = pool, katalogId = null) {
       [kats.map((k) => k.id)]
     )
   ).rows.map(normalizeKatalogArtikel);
-  if (artikel.length > 0) {
-    const artIds = artikel.map((a) => a.id);
-    // Staffelpreise je Artikel (nach Mindestmenge aufsteigend)
-    const staffelRows = (
-      await db.query(
-        `SELECT id, article_id, min_quantity, unit_price
-           FROM kalkulation_katalog_staffelpreise
-          WHERE article_id = ANY($1::int[])
-          ORDER BY article_id, min_quantity, id`,
-        [artIds]
-      )
-    ).rows;
-    const staffelByArticle = new Map();
-    for (const s of staffelRows) {
-      if (!staffelByArticle.has(s.article_id)) staffelByArticle.set(s.article_id, []);
-      staffelByArticle.get(s.article_id).push({
-        id: s.id,
-        min_quantity: Number(s.min_quantity) || 0,
-        unit_price: Number(s.unit_price) || 0,
-      });
-    }
-    // Lieferanten-Adressen (Name) nachladen
-    const supplierIds = [...new Set(artikel.map((a) => a.supplier_address_id).filter(Boolean))];
-    const supplierNames = new Map();
-    if (supplierIds.length) {
-      const addrRows = (
-        await db.query('SELECT id, name FROM addresses WHERE id = ANY($1::int[])', [supplierIds])
-      ).rows;
-      for (const a of addrRows) supplierNames.set(a.id, a.name);
-    }
-    for (const a of artikel) {
-      a.staffelpreise = staffelByArticle.get(a.id) || [];
-      a.supplier_address_name = a.supplier_address_id ? supplierNames.get(a.supplier_address_id) || null : null;
-    }
-  }
   const byKatalog = new Map();
   for (const a of artikel) {
     if (!byKatalog.has(a.katalog_id)) byKatalog.set(a.katalog_id, []);
@@ -848,66 +813,7 @@ function parseKatalogArtikelBody(body, existing = null) {
   );
   const note = clean(b.note !== undefined ? b.note : existing?.note);
   if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz des Katalogmaterials ist zu lang.');
-  const matchcode = clean(b.matchcode !== undefined ? b.matchcode : existing?.matchcode);
-  if (matchcode && matchcode.length > 100) throw new HttpError(400, 'Der Matchcode ist zu lang.');
-  const warengruppe = clean(b.warengruppe !== undefined ? b.warengruppe : existing?.warengruppe);
-  if (warengruppe && warengruppe.length > 100) throw new HttpError(400, 'Die Warengruppe ist zu lang.');
-  let supplier_address_id = existing?.supplier_address_id ?? null;
-  if (b.supplier_address_id !== undefined) {
-    if (b.supplier_address_id === null || b.supplier_address_id === '') supplier_address_id = null;
-    else {
-      const sid = Number(b.supplier_address_id);
-      if (!Number.isInteger(sid) || sid <= 0) throw new HttpError(400, 'Der Lieferant ist ungültig.');
-      supplier_address_id = sid;
-    }
-  }
-  let supplier_name = clean(b.supplier_name !== undefined ? b.supplier_name : existing?.supplier_name);
-  if (supplier_name && supplier_name.length > 200) throw new HttpError(400, 'Der Lieferantenname ist zu lang.');
-
-  // Staffelpreise: undefined = unverändert (bei Update), Array = neu setzen
-  let staffelpreise = null;
-  if (b.staffelpreise !== undefined) {
-    if (!Array.isArray(b.staffelpreise)) throw new HttpError(400, 'Die Staffelpreise müssen als Liste übergeben werden.');
-    const seen = new Set();
-    staffelpreise = b.staffelpreise.map((s, i) => {
-      const q = Number(String(s?.min_quantity ?? '').trim().replace(',', '.'));
-      if (!Number.isFinite(q) || q <= 0 || q > 100000000) {
-        throw new HttpError(400, `Staffelpreis ${i + 1}: Die Mindestmenge muss größer als 0 sein.`);
-      }
-      if (seen.has(q)) throw new HttpError(400, 'Staffelpreise dürfen je Mindestmenge nur einmal vorkommen.');
-      seen.add(q);
-      const p = parsePrice(s?.unit_price, `Staffelpreis ${i + 1}: Der Preis`);
-      return { min_quantity: q, unit_price: p };
-    });
-    staffelpreise.sort((a, b2) => a.min_quantity - b2.min_quantity);
-  }
-  return { category, article_no, matchcode, warengruppe, supplier_address_id, supplier_name, name, unit, unit_price, note, staffelpreise };
-}
-
-// Lieferantenname zur Adresse auflösen (Fallback: übergebener Freitext)
-async function resolveSupplierName(db, data) {
-  if (!data.supplier_address_id) return data.supplier_name || null;
-  const addr = (await db.query('SELECT name FROM addresses WHERE id = $1', [data.supplier_address_id])).rows[0];
-  if (!addr) throw new HttpError(400, 'Der gewählte Lieferant wurde nicht gefunden.');
-  return addr.name;
-}
-
-// Staffelpreise eines Artikels ersetzen
-async function replaceStaffelpreise(db, articleId, staffelpreise) {
-  await db.query('DELETE FROM kalkulation_katalog_staffelpreise WHERE article_id = $1', [articleId]);
-  for (const s of staffelpreise || []) {
-    await db.query(
-      'INSERT INTO kalkulation_katalog_staffelpreise (article_id, min_quantity, unit_price) VALUES ($1,$2,$3)',
-      [articleId, s.min_quantity, s.unit_price]
-    );
-  }
-}
-
-async function recordKatalogPreisHistorie(db, articleId, unitPrice, note, userId) {
-  await db.query(
-    'INSERT INTO kalkulation_katalog_preis_historie (article_id, unit_price, note, changed_by) VALUES ($1,$2,$3,$4)',
-    [articleId, unitPrice, note, userId || null]
-  );
+  return { category, article_no, name, unit, unit_price, note };
 }
 
 router.get('/kataloge', async (req, res) => {
@@ -953,45 +859,14 @@ router.post('/kataloge/:id/artikel', async (req, res) => {
   const existing = (await pool.query('SELECT id FROM kalkulation_kataloge WHERE id = $1', [id])).rows[0];
   if (!existing) throw new HttpError(404, 'Katalog nicht gefunden.');
   const data = parseKatalogArtikelBody(req.body || {});
-  const supplierName = await resolveSupplierName(pool, data);
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
-      `INSERT INTO kalkulation_katalog_artikel
-         (katalog_id, category, article_no, matchcode, warengruppe, name, unit, unit_price,
-          supplier_address_id, supplier_name, note, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
-               COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
-       RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-      [
-        id,
-        data.category,
-        data.article_no,
-        data.matchcode,
-        data.warengruppe,
-        data.name,
-        data.unit,
-        data.unit_price,
-        data.supplier_address_id,
-        supplierName,
-        data.note,
-      ]
-    );
-    if (data.staffelpreise !== null) await replaceStaffelpreise(client, rows[0].id, data.staffelpreise);
-    await recordKatalogPreisHistorie(client, rows[0].id, data.unit_price, 'Preis angelegt', req.user.id);
-    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
-    await client.query('COMMIT');
-    const artikel = normalizeKatalogArtikel(rows[0]);
-    artikel.supplier_address_name = supplierName;
-    artikel.staffelpreise = data.staffelpreise || [];
-    res.status(201).json({ artikel });
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+  const { rows } = await pool.query(
+    `INSERT INTO kalkulation_katalog_artikel (katalog_id, category, article_no, name, unit, unit_price, note, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
+     RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+    [id, data.category, data.article_no, data.name, data.unit, data.unit_price, data.note]
+  );
+  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+  res.status(201).json({ artikel: normalizeKatalogArtikel(rows[0]) });
 });
 
 router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
@@ -1005,77 +880,15 @@ router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
   ).rows[0];
   if (!existing) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
   const data = parseKatalogArtikelBody(req.body || {}, existing);
-  const supplierName = await resolveSupplierName(pool, data);
-  const oldPrice = Number(existing.unit_price) || 0;
-  const priceChanged = Math.abs(oldPrice - Number(data.unit_price)) > 0.00001;
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
-      `UPDATE kalkulation_katalog_artikel
-          SET category = $1, article_no = $2, matchcode = $3, warengruppe = $4, name = $5, unit = $6,
-              unit_price = $7, supplier_address_id = $8, supplier_name = $9, note = $10, updated_at = now()
-        WHERE id = $11 AND katalog_id = $12
-        RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-      [
-        data.category,
-        data.article_no,
-        data.matchcode,
-        data.warengruppe,
-        data.name,
-        data.unit,
-        data.unit_price,
-        data.supplier_address_id,
-        supplierName,
-        data.note,
-        artikelId,
-        id,
-      ]
-    );
-    if (data.staffelpreise !== null) await replaceStaffelpreise(client, artikelId, data.staffelpreise);
-    if (priceChanged) {
-      await recordKatalogPreisHistorie(
-        client,
-        artikelId,
-        data.unit_price,
-        `Preis geändert (vorher ${oldPrice.toFixed(2).replace('.', ',')} €)`,
-        req.user.id
-      );
-    }
-    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
-    await client.query('COMMIT');
-    const artikel = normalizeKatalogArtikel(rows[0]);
-    artikel.supplier_address_name = supplierName;
-    res.json({ artikel });
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-});
-
-// Preis-Historie eines Katalogartikels
-router.get('/kataloge/:id/artikel/:artikelId/historie', async (req, res) => {
-  const id = Number(req.params.id);
-  const artikelId = Number(req.params.artikelId);
-  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(artikelId) || artikelId <= 0) {
-    throw new HttpError(400, 'Katalog- oder Artikel-ID ist ungültig.');
-  }
-  const art = (
-    await pool.query('SELECT id FROM kalkulation_katalog_artikel WHERE id = $1 AND katalog_id = $2', [artikelId, id])
-  ).rows[0];
-  if (!art) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
   const { rows } = await pool.query(
-    `SELECT h.id, h.article_id, h.unit_price, h.note, h.changed_by, u.name AS changed_by_name, h.changed_at
-       FROM kalkulation_katalog_preis_historie h
-       LEFT JOIN users u ON u.id = h.changed_by
-      WHERE h.article_id = $1
-      ORDER BY h.changed_at DESC, h.id DESC
-      LIMIT 100`,
-    [artikelId]
+    `UPDATE kalkulation_katalog_artikel
+        SET category = $1, article_no = $2, name = $3, unit = $4, unit_price = $5, note = $6, updated_at = now()
+      WHERE id = $7 AND katalog_id = $8
+      RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+    [data.category, data.article_no, data.name, data.unit, data.unit_price, data.note, artikelId, id]
   );
-  res.json({ entries: rows.map((r) => ({ ...r, unit_price: Number(r.unit_price) || 0 })) });
+  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+  res.json({ artikel: normalizeKatalogArtikel(rows[0]) });
 });
 
 // Katalogeintrag zurück in die Kostenarten-Stammdaten verschieben

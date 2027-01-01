@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
-import { fmtEuroUnit, fmtTimestampDate } from '../lib/format.js';
+import { fmtEuroUnit } from '../lib/format.js';
 import { KALK_CATEGORIES, KALK_CATEGORY_MAP, KALK_UNITS } from '../lib/kalkulation.js';
 import { ConfirmDialog, EmptyState, Field, Modal } from './ui.jsx';
 
@@ -113,67 +113,15 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
   const [form, setForm] = useState(() => ({
     category: artikel?.category || defaultCategory || 'material',
     article_no: artikel?.article_no || '',
-    matchcode: artikel?.matchcode || '',
-    warengruppe: artikel?.warengruppe || '',
-    supplier_address_id:
-      artikel?.supplier_address_id !== null && artikel?.supplier_address_id !== undefined
-        ? String(artikel.supplier_address_id)
-        : '',
     name: artikel?.name || '',
     unit: artikel?.unit || '',
     unit_price: artikel?.unit_price !== null && artikel?.unit_price !== undefined ? String(Number(artikel.unit_price)) : '',
     note: artikel?.note || '',
-    staffelpreise: (artikel?.staffelpreise || []).map((s) => ({
-      min_quantity: String(Number(s.min_quantity)),
-      unit_price: String(Number(s.unit_price)),
-    })),
   }));
-  const [lieferanten, setLieferanten] = useState([]);
-  const [historie, setHistorie] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  useEffect(() => {
-    let alive = true;
-    api('/addresses?type=lieferant')
-      .then((d) => {
-        if (alive) setLieferanten(d.addresses || []);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isEdit || !artikel?.id) return undefined;
-    let alive = true;
-    api(`/kalkulation/kataloge/${katalog.id}/artikel/${artikel.id}/historie`)
-      .then((d) => {
-        if (alive) setHistorie(d.entries || []);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [isEdit, artikel?.id, katalog.id]);
-
-  function setStaffel(index, key, value) {
-    setForm((f) => ({
-      ...f,
-      staffelpreise: f.staffelpreise.map((row, i) => (i === index ? { ...row, [key]: value } : row)),
-    }));
-  }
-
-  function addStaffel() {
-    setForm((f) => ({ ...f, staffelpreise: [...f.staffelpreise, { min_quantity: '', unit_price: '' }] }));
-  }
-
-  function removeStaffel(index) {
-    setForm((f) => ({ ...f, staffelpreise: f.staffelpreise.filter((_, i) => i !== index) }));
-  }
 
   async function submit(e) {
     e.preventDefault();
@@ -184,41 +132,15 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
     if (String(form.unit_price).trim() === '' || !Number.isFinite(price) || price < 0) {
       return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
     }
-    const staffel = [];
-    const seenQty = new Set();
-    for (let i = 0; i < form.staffelpreise.length; i += 1) {
-      const row = form.staffelpreise[i];
-      const minQty = Number(String(row.min_quantity).trim().replace(',', '.'));
-      const sPrice = Number(String(row.unit_price).trim().replace(',', '.'));
-      if (!Number.isFinite(minQty) || minQty <= 0) {
-        return setError(`Staffelpreis ${i + 1}: Bitte eine Mindestmenge größer 0 angeben.`);
-      }
-      if (seenQty.has(minQty)) {
-        return setError('Staffelpreise dürfen je Mindestmenge nur einmal vorkommen.');
-      }
-      if (String(row.unit_price).trim() === '' || !Number.isFinite(sPrice) || sPrice < 0) {
-        return setError(`Staffelpreis ${i + 1}: Bitte einen gültigen Preis angeben.`);
-      }
-      seenQty.add(minQty);
-      staffel.push({ min_quantity: minQty, unit_price: sPrice });
-    }
-    const selectedSupplier = form.supplier_address_id
-      ? lieferanten.find((l) => String(l.id) === String(form.supplier_address_id))
-      : null;
     setBusy(true);
     try {
       const body = {
         category: form.category,
         article_no: form.article_no.trim(),
-        matchcode: form.matchcode.trim(),
-        warengruppe: form.warengruppe.trim(),
-        supplier_address_id: form.supplier_address_id ? Number(form.supplier_address_id) : null,
-        supplier_name: selectedSupplier?.name || artikel?.supplier_name || null,
         name: form.name.trim(),
         unit: form.unit.trim(),
         unit_price: price,
         note: form.note.trim(),
-        staffelpreise: staffel,
       };
       if (isEdit) {
         await api(`/kalkulation/kataloge/${katalog.id}/artikel/${artikel.id}`, { method: 'PUT', body });
@@ -235,11 +157,6 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
       setBusy(false);
     }
   }
-
-  const currentSupplierName =
-    form.supplier_address_id && !lieferanten.some((l) => String(l.id) === String(form.supplier_address_id))
-      ? artikel?.supplier_address_name || artikel?.supplier_name || ''
-      : '';
 
   return (
     <Modal
@@ -261,25 +178,6 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
           </Field>
           <Field label="Artikelnummer" hint="Optional – z. B. aus der Preisliste des Händlers">
             <input value={form.article_no} onChange={set('article_no')} placeholder="z. B. 4711" autoFocus />
-          </Field>
-          <Field label="Matchcode" hint="Optional – Kurzkennung/Suchbegriff, z. B. PST-BETON-20">
-            <input
-              value={form.matchcode}
-              onChange={set('matchcode')}
-              placeholder="z. B. PST-BETON-20"
-              list="katalog-artikel-matchcodes"
-            />
-            <datalist id="katalog-artikel-matchcodes">
-              {(katalog.artikel || [])
-                .map((a) => a.matchcode)
-                .filter(Boolean)
-                .map((m) => (
-                  <option key={m} value={m} />
-                ))}
-            </datalist>
-          </Field>
-          <Field label="Warengruppe" hint="Optional – z. B. Pflastersteine, Substrate, Dünger">
-            <input value={form.warengruppe} onChange={set('warengruppe')} placeholder="z. B. Pflastersteine" />
           </Field>
           <Field label="Bezeichnung" required className="span-2">
             <input
@@ -303,7 +201,7 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
               ))}
             </datalist>
           </Field>
-          <Field label="Preis (netto je Einheit)" required hint="Listenpreis netto (Grundpreis ab 1 Einheit)">
+          <Field label="Preis (netto je Einheit)" required hint="Einkaufs-/Listenpreis netto">
             <input
               type="number"
               min="0"
@@ -314,19 +212,6 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
               required
             />
           </Field>
-          <Field label="Lieferant" hint="Optional – aus Adressen (Art Lieferant)">
-            <select value={form.supplier_address_id} onChange={set('supplier_address_id')}>
-              <option value="">Kein Lieferant</option>
-              {currentSupplierName && (
-                <option value={form.supplier_address_id}>{currentSupplierName} (nicht in Adressen)</option>
-              )}
-              {lieferanten.map((l) => (
-                <option key={l.id} value={String(l.id)}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field label="Notiz" hint="Optional – z. B. Gebindegröße, Lieferzeit, Rabatt" className="span-2">
             <textarea
               rows={2}
@@ -336,80 +221,6 @@ function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onCl
             />
           </Field>
         </div>
-
-        <div className="staffel-box">
-          <div className="staffel-head">
-            <div>
-              <strong>Staffelpreise</strong>
-              <span className="cell-sub cell-block">
-                Optionale Mengenstaffeln – ab der angegebenen Menge gilt der jeweilige Preis (netto je Einheit)
-              </span>
-            </div>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={addStaffel}>
-              <Plus size={15} /> Staffel hinzufügen
-            </button>
-          </div>
-          {form.staffelpreise.length === 0 ? (
-            <p className="muted staffel-empty">Keine Staffelpreise hinterlegt – es gilt der Grundpreis.</p>
-          ) : (
-            <div className="staffel-rows">
-              {form.staffelpreise.map((row, i) => (
-                <div key={i} className="staffel-row">
-                  <span className="staffel-label">ab</span>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={row.min_quantity}
-                    onChange={(e) => setStaffel(i, 'min_quantity', e.target.value)}
-                    placeholder="Menge"
-                    aria-label={`Mindestmenge Staffel ${i + 1}`}
-                  />
-                  <span className="staffel-unit">{form.unit || 'Einheit'}</span>
-                  <span className="staffel-label">→</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={row.unit_price}
-                    onChange={(e) => setStaffel(i, 'unit_price', e.target.value)}
-                    placeholder="Preis €"
-                    aria-label={`Preis Staffel ${i + 1}`}
-                  />
-                  <span className="staffel-label">€ / {form.unit || 'Einheit'}</span>
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn-danger"
-                    title="Staffel entfernen"
-                    onClick={() => removeStaffel(i)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {isEdit && historie.length > 0 && (
-          <div className="preis-historie">
-            <strong>Preis-Historie</strong>
-            <ul className="preis-historie-list">
-              {historie.map((h) => (
-                <li key={h.id}>
-                  <strong>{fmtEuroUnit(h.unit_price)}</strong>
-                  <span className="muted">
-                    {' '}
-                    · {fmtTimestampDate(h.changed_at)}
-                    {h.changed_by_name ? ` · ${h.changed_by_name}` : ''}
-                    {h.note ? ` · ${h.note}` : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
         {error && <div className="alert alert-error">{error}</div>}
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
@@ -705,17 +516,9 @@ export default function KalkulationKataloge({
                     !query || catalogMatches
                       ? categoryArtikel
                       : categoryArtikel.filter((a) =>
-                          [
-                            a.article_no,
-                            a.matchcode,
-                            a.warengruppe,
-                            a.supplier_address_name,
-                            a.supplier_name,
-                            a.name,
-                            a.unit,
-                            a.note,
-                            KALK_CATEGORY_MAP[a.category || 'material']?.label,
-                          ].some((v) => (v || '').toLowerCase().includes(query))
+                          [a.article_no, a.name, a.unit, a.note, KALK_CATEGORY_MAP[a.category || 'material']?.label].some(
+                            (v) => (v || '').toLowerCase().includes(query)
+                          )
                         );
                   const cls = `kalk-folder-row ${open ? 'is-open' : ''} ${dragKey === entry.key ? 'is-dragging' : ''} ${dropClass(entry)}`;
                   return (
@@ -829,24 +632,9 @@ export default function KalkulationKataloge({
                                     <span className="cell-activity kalk-stamm-name">
                                       <CatIcon size={15} />
                                       {a.article_no && <span className="project-number">{a.article_no}</span>}
-                                      {a.matchcode && <span className="project-number">{a.matchcode}</span>}
                                       <strong>{a.name}</strong>
                                     </span>
-                                    <span className="cell-sub kalk-folder-source">
-                                      Katalog: {k.name}
-                                      {a.warengruppe ? ` · Warengruppe: ${a.warengruppe}` : ''}
-                                      {(a.supplier_address_name || a.supplier_name)
-                                        ? ` · Lieferant: ${a.supplier_address_name || a.supplier_name}`
-                                        : ''}
-                                      {a.staffelpreise?.length > 0
-                                        ? ` · Staffel: ${a.staffelpreise
-                                            .map(
-                                              (s) =>
-                                                `ab ${String(s.min_quantity).replace('.', ',')} ${fmtEuroUnit(s.unit_price)}`
-                                            )
-                                            .join(', ')}`
-                                        : ''}
-                                    </span>
+                                    <span className="cell-sub kalk-folder-source">Katalog: {k.name}</span>
                                   </div>
                                 </td>
                                 <td className="nowrap">{a.unit || '–'}</td>

@@ -291,12 +291,6 @@ export function buildExternalQuellen({
       const dedupe = `${k?.id}|${name.toLowerCase()}|${unit.toLowerCase()}|${price}`;
       if (seenKatalog.has(dedupe)) continue;
       seenKatalog.add(dedupe);
-      const staffelpreise = Array.isArray(a?.staffelpreise)
-        ? a.staffelpreise
-            .map((s) => ({ min_quantity: Number(s?.min_quantity) || 0, unit_price: Number(s?.unit_price) || 0 }))
-            .filter((s) => s.min_quantity > 0)
-            .sort((x, y) => x.min_quantity - y.min_quantity)
-        : [];
       items.push({
         key: `${EXTERNAL_STAMMDATEN_PREFIX}katalog-${a.id}`,
         category: a?.category || 'material',
@@ -305,10 +299,6 @@ export function buildExternalQuellen({
         unit,
         price,
         article_no: a?.article_no || '',
-        matchcode: a?.matchcode || '',
-        warengruppe: a?.warengruppe || '',
-        supplier: a?.supplier_address_name || a?.supplier_name || '',
-        staffelpreise,
         note: a?.note || '',
       });
     }
@@ -318,20 +308,4 @@ export function buildExternalQuellen({
   }
 
   return { material, geraet, kataloge: katalogGroups };
-}
-
-// Staffelpreis für eine Menge ermitteln: günstigste/höchste Staffel, deren Mindestmenge erreicht ist, sonst Grundpreis
-export function resolveStaffelPrice(basePrice, staffelpreise, quantity) {
-  const qty = Number(String(quantity ?? '').replace(',', '.'));
-  const base = Number(basePrice);
-  if (!Array.isArray(staffelpreise) || staffelpreise.length === 0) return base;
-  let best = null;
-  for (const s of staffelpreise) {
-    const min = Number(s?.min_quantity);
-    const price = Number(s?.unit_price);
-    if (!Number.isFinite(min) || !Number.isFinite(price)) continue;
-    if (!Number.isFinite(qty) || qty < min) continue;
-    if (!best || min > best.min) best = { min, price };
-  }
-  return best ? best.price : base;
 }

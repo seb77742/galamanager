@@ -11,6 +11,8 @@ import {
   Copy,
   Layers,
   AlertTriangle,
+  Download,
+  LoaderCircle,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
@@ -22,6 +24,7 @@ import {
   formatMengenFormelText,
   computeMengenVergleich,
 } from '../../shared/mengennachweisFormeln.js';
+import { sortiereMengenzeilen, sortiereNachOrdnungszahl } from '../../shared/ordnungszahl.js';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from './ui.jsx';
 
 const STATUS_META = {
@@ -81,7 +84,7 @@ function SheetModal({ projectId, sheet, onClose, onSaved }) {
   return (
     <Modal
       title={isEdit ? 'Mengennachweis bearbeiten' : 'Neuer Mengennachweis'}
-      subtitle="Mehrere Mengennachweise je Projekt möglich – z. B. je Aufmaßstand oder Abschlag"
+      subtitle="Mehrere Mengennachweise je Projekt möglich – z. B. je Aufmaßstand oder Abschlag · Mengenermittlung nach REB 23.003"
       onClose={busy ? undefined : onClose}
       size="md"
     >
@@ -431,6 +434,11 @@ function ItemModal({ sheet, item, lvItems, onClose, onSaved }) {
                 <strong>
                   {fmtQty(preview.quantity)} {effectiveUnit}
                 </strong>
+                {preview.ansatz && (
+                  <span className="cell-sub" title="Rechenansatz nach REB 23.003">
+                    REB-Ansatz: {preview.ansatz}
+                  </span>
+                )}
                 {form.reference_kind === 'hilfswert' && <span className="badge badge-amber">Hilfswert (H)</span>}
               </>
             ) : (
@@ -495,7 +503,7 @@ function ItemModal({ sheet, item, lvItems, onClose, onSaved }) {
 
 // Mengennachweis: mehrere Mengennachweise je Projekt, formelbasierte Mengenzeilen,
 // Zusammenfassungen und Mengen-Soll/Ist-Vergleich je LV-Position
-export default function ProjektMengennachweis({ projectId }) {
+export default function ProjektMengennachweis({ projectId, onArchived }) {
   const toast = useToast();
   const [data, setData] = useState({ sheets: [], summaries: [], lv_items: [] });
   const [loading, setLoading] = useState(true);
@@ -516,9 +524,9 @@ export default function ProjektMengennachweis({ projectId }) {
       .then((d) => {
         if (!alive) return;
         setData({
-          sheets: d.sheets || [],
+          sheets: (d.sheets || []).map((s) => ({ ...s, items: sortiereMengenzeilen(s.items || []) })),
           summaries: d.summaries || [],
-          lv_items: d.lv_items || [],
+          lv_items: sortiereNachOrdnungszahl(d.lv_items || [], (li) => li.position_no),
         });
         setError('');
       })
@@ -591,6 +599,41 @@ export default function ProjektMengennachweis({ projectId }) {
         toast('Mengenzeile wurde kopiert.');
       }
       reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function downloadPdf(sheet) {
+    setBusyKey(`pdf-${sheet.id}`);
+    try {
+      const res = await fetch(`/api/aufmass/sheets/${sheet.id}/pdf`, { credentials: 'include' });
+      if (!res.ok) {
+        let message = 'Mengennachweis-PDF konnte nicht erstellt werden.';
+        try {
+          const data = await res.json();
+          if (data?.error) message = data.error;
+        } catch {
+          // keine JSON-Fehlermeldung
+        }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const match = /filename="?([^";]+)"?/.exec(cd);
+      const filename = match ? match[1] : `Mengennachweis_${sheet.id}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast('Mengennachweis als PDF ausgegeben und in der Bauakte (Aufmaße) abgelegt.');
+      onArchived?.();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -907,6 +950,15 @@ export default function ProjektMengennachweis({ projectId }) {
                         <Star size={14} /> Als aktiv setzen
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => downloadPdf(sheet)}
+                      disabled={busyKey === `pdf-${sheet.id}`}
+                      title="Mengennachweis als PDF ausgeben (Kopie wird automatisch in der Bauakte abgelegt)"
+                    >
+                      {busyKey === `pdf-${sheet.id}` ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />} PDF
+                    </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"

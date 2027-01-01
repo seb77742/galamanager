@@ -200,7 +200,7 @@ router.get('/:id/file', async (req, res) => {
   ) {
     throw new HttpError(403, 'Diese Datei ist für Mitarbeiter nicht freigegeben.');
   }
-  if (req.user.role === 'mitarbeiter' && isDocumentCategory(file.kind) && !file.visible_to_employees) {
+  if (req.user.role === 'mitarbeiter' && !file.visible_to_employees) {
     throw new HttpError(403, 'Diese Datei ist für Mitarbeiter nicht freigegeben.');
   }
   const mime = file.mime_type || 'application/octet-stream';

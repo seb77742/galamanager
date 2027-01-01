@@ -137,6 +137,22 @@ router.get('/:id/nachtraege', requireRole('admin', 'bauleiter'), async (req, res
       for (const p of positions) p.components = byPos.get(p.id) || [];
     }
     const calc = calcKalkulation(normalizeKalkulation(row), positions);
+    // Wenn das LV im Projekt bearbeitet wurde, Summen/Stunden aus der Projekt-Kopie verwenden
+    const hasCopy = (
+      await pool.query('SELECT 1 FROM lv_titles WHERE nachtrag_kalkulation_id = $1 LIMIT 1', [row.id])
+    ).rowCount > 0;
+    const copyInfo = hasCopy
+      ? (
+          await pool.query(
+            `SELECT COUNT(*)::int AS items, COALESCE(SUM(total_price), 0) AS net, COALESCE(SUM(hours), 0) AS hours
+               FROM lv_items WHERE nachtrag_kalkulation_id = $1`,
+            [row.id]
+          )
+        ).rows[0]
+      : null;
+    const netTotal = hasCopy ? round2(Number(copyInfo.net) || 0) : calc.net_total;
+    const vatRate = calc.vat_rate;
+    const grossTotal = hasCopy ? round2(netTotal * (1 + (Number(vatRate) || 0) / 100)) : calc.gross_total;
     nachtraege.push({
       id: row.id,
       kalkulation_number: row.kalkulation_number,
@@ -147,12 +163,12 @@ router.get('/:id/nachtraege', requireRole('admin', 'bauleiter'), async (req, res
       auftrag_datum: row.auftrag_datum,
       created_at: row.created_at,
       updated_at: row.updated_at,
-      position_count: calc.position_count,
-      open_count: calc.open_position_count,
-      lohn_hours: calc.lohn_hours,
-      net_total: calc.net_total,
-      vat_rate: calc.vat_rate,
-      gross_total: calc.gross_total,
+      position_count: hasCopy ? copyInfo.items : calc.position_count,
+      open_count: hasCopy ? 0 : calc.open_position_count,
+      lohn_hours: hasCopy ? round2(Number(copyInfo.hours) || 0) : calc.lohn_hours,
+      net_total: netTotal,
+      vat_rate: vatRate,
+      gross_total: grossTotal,
       positions: calc.positions.map((p) => ({
         id: p.id,
         position_no: p.position_no,

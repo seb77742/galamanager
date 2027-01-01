@@ -317,11 +317,15 @@ function parseParentId(value) {
 }
 
 async function assertParent(client, parentId, projectId) {
-  if (!parentId) return;
-  const parent = await client.query('SELECT id, project_id FROM lv_titles WHERE id = $1', [parentId]);
+  if (!parentId) return null;
+  const parent = await client.query(
+    'SELECT id, project_id, nachtrag_kalkulation_id FROM lv_titles WHERE id = $1',
+    [parentId]
+  );
   if (!parent.rows[0] || parent.rows[0].project_id !== projectId) {
     throw new HttpError(400, 'Übergeordneter Titel nicht gefunden.');
   }
+  return parent.rows[0];
 }
 
 router.post('/titles', PLANNER, async (req, res) => {
@@ -337,14 +341,15 @@ router.post('/titles', PLANNER, async (req, res) => {
 
   const p = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
   if (!p.rows[0]) throw new HttpError(400, 'Projekt nicht gefunden.');
-  await assertParent(pool, parentId, projectId);
+  const parentRow = await assertParent(pool, parentId, projectId);
+  const marker = parentRow?.nachtrag_kalkulation_id || null;
 
   const { rows } = await pool.query(
-    `INSERT INTO lv_titles (project_id, parent_id, kind, title_no, name, sort_order)
+    `INSERT INTO lv_titles (project_id, parent_id, kind, title_no, name, sort_order, nachtrag_kalkulation_id)
      VALUES ($1, $2, $3, $4, $5,
-             COALESCE((SELECT MAX(sort_order) + 1 FROM lv_titles WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2), 1))
-     RETURNING id, project_id, parent_id, kind, title_no, name, sort_order`,
-    [projectId, parentId, kind, titleNo, name]
+             COALESCE((SELECT MAX(sort_order) + 1 FROM lv_titles WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2), 1), $6)
+     RETURNING id, project_id, parent_id, kind, title_no, name, sort_order, nachtrag_kalkulation_id`,
+    [projectId, parentId, kind, titleNo, name, marker]
   );
   await logHistory(pool, {
     bereich: 'lv',
@@ -371,9 +376,10 @@ router.put('/titles/:id', PLANNER, async (req, res) => {
   const requestedKind = clean(body.kind);
   const kind = KIND_TYPES.includes(requestedKind) ? requestedKind : existing.kind || (parentId ? 'untertitel' : 'titel');
 
+  let parentRow = null;
   if (parentId) {
     if (parentId === id) throw new HttpError(400, 'Ein Titel kann nicht unter sich selbst verschoben werden.');
-    await assertParent(pool, parentId, existing.project_id);
+    parentRow = await assertParent(pool, parentId, existing.project_id);
     // Zyklusprüfung: neuer Parent darf kein Nachfahre des Titels sein
     let cursor = parentId;
     for (let i = 0; i < 100 && cursor; i++) {
@@ -382,10 +388,19 @@ router.put('/titles/:id', PLANNER, async (req, res) => {
       cursor = row?.parent_id || null;
     }
   }
+  // Titel aus dem Haupt-LV und aus Nachträgen nicht gegenseitig verschieben (Herkunftsmarkierung bleibt erhalten)
+  const existingMarker = existing.nachtrag_kalkulation_id || null;
+  const parentMarker = parentRow?.nachtrag_kalkulation_id || null;
+  if (!existingMarker && parentMarker) {
+    throw new HttpError(400, 'Titel aus dem Haupt-Leistungsverzeichnis können nicht unter Nachträge verschoben werden.');
+  }
+  if (existingMarker && parentId && !parentMarker) {
+    throw new HttpError(400, 'Titel aus Nachträgen können nicht unter das Haupt-Leistungsverzeichnis verschoben werden.');
+  }
 
   const { rows } = await pool.query(
     `UPDATE lv_titles SET parent_id = $1, kind = $2, title_no = $3, name = $4 WHERE id = $5
-     RETURNING id, project_id, parent_id, kind, title_no, name, sort_order`,
+     RETURNING id, project_id, parent_id, kind, title_no, name, sort_order, nachtrag_kalkulation_id`,
     [parentId, kind, titleNo, name, id]
   );
   const changes = describeChanges(existing, rows[0], [
@@ -458,17 +473,20 @@ function parseItemBody(body) {
 router.post('/items', PLANNER, async (req, res) => {
   const titleId = Number(req.body?.title_id);
   if (!titleId) throw new HttpError(400, 'Bitte einen Titel auswählen.');
-  const t = await pool.query('SELECT id, project_id, title_no FROM lv_titles WHERE id = $1', [titleId]);
+  const t = await pool.query(
+    'SELECT id, project_id, title_no, nachtrag_kalkulation_id FROM lv_titles WHERE id = $1',
+    [titleId]
+  );
   if (!t.rows[0]) throw new HttpError(400, 'Titel nicht gefunden.');
 
   const data = parseItemBody(req.body || {});
   const { rows } = await pool.query(
     `INSERT INTO lv_items (title_id, position_no, short_text, description, quantity, unit,
-                           unit_price, total_price, position_type, sort_order)
+                           unit_price, total_price, position_type, sort_order, nachtrag_kalkulation_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-             COALESCE((SELECT MAX(sort_order) + 1 FROM lv_items WHERE title_id = $1), 1))
+             COALESCE((SELECT MAX(sort_order) + 1 FROM lv_items WHERE title_id = $1), 1), $10)
      RETURNING id, title_id, position_no, short_text, description, quantity, unit, hours, unit_price, total_price,
-               position_type, sort_order`,
+               position_type, sort_order, nachtrag_kalkulation_id`,
     [
       titleId,
       data.position_no,
@@ -479,6 +497,7 @@ router.post('/items', PLANNER, async (req, res) => {
       data.unit_price,
       data.total_price,
       data.position_type,
+      t.rows[0].nachtrag_kalkulation_id || null,
     ]
   );
   await logHistory(pool, {

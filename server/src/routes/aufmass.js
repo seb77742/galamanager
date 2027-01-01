@@ -8,6 +8,8 @@ import {
   evaluateMengenFormel,
   formatMengenFormelText,
 } from '../../../shared/mengennachweisFormeln.js';
+import { generateMengennachweisPdfBuffer, mengennachweisPdfFilename } from '../mengennachweisPdf.js';
+import { sortiereMengenzeilen, sortiereNachOrdnungszahl } from '../../../shared/ordnungszahl.js';
 
 // Mengennachweis je Projekt: mehrere Mengennachweise mit Formel-Mengenzeilen,
 // Zusammenfassungen und Mengen-Soll/Ist-Vergleich (Admin/Bauleiter, LV-basiert).
@@ -158,9 +160,9 @@ async function fetchMengenData(projectId) {
   }));
 
   return {
-    sheets: sheets.map((s) => ({ ...s, items: itemsBySheet.get(s.id) || [] })),
+    sheets: sheets.map((s) => ({ ...s, items: sortiereMengenzeilen(itemsBySheet.get(s.id) || []) })),
     summaries: summaries.map((s) => ({ ...s, sheet_ids: bySummary.get(s.id) || [] })),
-    lv_items: lvItems,
+    lv_items: sortiereNachOrdnungszahl(lvItems, (li) => li.position_no),
   };
 }
 
@@ -370,6 +372,91 @@ router.delete('/sheets/:id', async (req, res) => {
     userId: req.user.id,
   });
   res.json({ ok: true });
+});
+
+// Mengennachweis als PDF ausgeben und automatisch eine Kopie in der Bauakte (Kategorie „Aufmaße“) ablegen
+router.get('/sheets/:id/pdf', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Mengennachweis-ID ist ungültig.');
+  const sheetRow = (
+    await pool.query(
+      `SELECT a.id, a.project_id, a.title, to_char(a.measured_on, 'YYYY-MM-DD') AS measured_on, a.note,
+              a.status, a.is_active
+         FROM lv_aufmasse a WHERE a.id = $1`,
+      [id]
+    )
+  ).rows[0];
+  if (!sheetRow) throw new HttpError(404, 'Mengennachweis nicht gefunden.');
+  const project = (
+    await pool.query('SELECT id, project_number, name, client, address FROM projects WHERE id = $1', [sheetRow.project_id])
+  ).rows[0];
+  if (!project) throw new HttpError(404, 'Projekt nicht gefunden.');
+
+  const items = sortiereMengenzeilen(
+    (
+      await pool.query(
+        `SELECT p.id, p.aufmass_id, p.lv_item_id, p.position_label, p.description, p.formula,
+                p.formula_key, p.formula_values, p.reference_kind, p.quantity, p.unit, p.note,
+                p.sort_order, p.created_at, i.position_no AS lv_position_no
+           FROM lv_aufmass_positionen p
+           LEFT JOIN lv_items i ON i.id = p.lv_item_id
+          WHERE p.aufmass_id = $1
+          ORDER BY p.sort_order, p.id`,
+        [id]
+      )
+    ).rows.map(normalizeLine)
+  );
+  const lvItems = sortiereNachOrdnungszahl(
+    (
+      await pool.query(
+        `SELECT i.id, i.position_no, i.short_text, i.description, i.quantity, i.unit,
+                t.title_no, t.name AS title_name
+           FROM lv_items i
+           JOIN lv_titles t ON t.id = i.title_id
+          WHERE t.project_id = $1
+          ORDER BY t.sort_order, t.id, i.sort_order, i.id`,
+        [sheetRow.project_id]
+      )
+    ).rows.map((r) => ({ ...r, quantity: Number(r.quantity) || 0 })),
+    (li) => li.position_no
+  );
+
+  const pdfBuf = await generateMengennachweisPdfBuffer({
+    project,
+    sheet: { ...sheetRow, items },
+    lvItems,
+    generatedBy: req.user?.name || '',
+  });
+  const filename = mengennachweisPdfFilename(sheetRow);
+  await pool.query(
+    `INSERT INTO project_files (
+       project_id, kind, title, note, filename, mime_type, size_bytes, data, visible_to_employees, created_by)
+     VALUES ($1, 'aufmass', $2, $3, $4, 'application/pdf', $5, $6, FALSE, $7)`,
+    [
+      sheetRow.project_id,
+      `Mengennachweis ${sheetRow.title}`.slice(0, 200),
+      `Automatisch aus Mengennachweis „${sheetRow.title}“ als PDF ausgegeben.`.slice(0, 1000),
+      filename,
+      pdfBuf.length,
+      pdfBuf,
+      req.user.id,
+    ]
+  );
+  await logMn(pool, {
+    projectId: sheetRow.project_id,
+    entityType: 'mengennachweis',
+    entityId: id,
+    action: 'pdf',
+    summary: `Mengennachweis „${sheetRow.title}“ als PDF ausgegeben und in der Bauakte abgelegt`,
+    userId: req.user.id,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdfBuf);
 });
 
 // --- Mengenzeilen (Formel-basiert) ---

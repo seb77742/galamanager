@@ -9297,3 +9297,8 @@ h4.lv-title-edit {
 .nachtrag-sum strong { font-size: 15px; color: var(--ink); }
 
 .badge-inline { margin-left: 6px; vertical-align: middle; }
+
+/* Einheitliche Spaltenbreiten für LV-Tabellen (Haupt-Leistungsverzeichnis und Nachträge) */
+.lv-table { table-layout: fixed; width: 100%; min-width: 940px; }
+.lv-table .lv-text-cell { min-width: 0; max-width: none; }
+.lv-table th, .lv-table td { overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
 // Formeln und Mengen-Soll/Ist-Vergleich für den Mengennachweis (gemeinsam für Frontend und Backend)
+import { sortiereNachOrdnungszahl } from './ordnungszahl.js';
 
 const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -210,11 +211,89 @@ function evalAusdruck(expr) {
   return value;
 }
 
-// Formel auswerten: liefert gerundete Menge, bereinigte Werte und Standard-Einheit
+// REB-Ansatzmuster je Formel (REB 23.003: Rechenzeichen +, -, *, / und Klammern)
+export const MENGEN_FORMEL_REB = {
+  laenge: 'Länge * Anzahl',
+  rechteck: 'Länge * Breite * Anzahl',
+  dreieck: '0,5 * Grundseite * Höhe * Anzahl',
+  trapez: '(Seite a + Seite b) / 2 * Höhe * Anzahl',
+  kreis: '0,7854 * Durchmesser² * Anzahl',
+  quader: 'Länge * Breite * Höhe * Anzahl',
+  zylinder: '0,7854 * Durchmesser² * Höhe * Anzahl',
+  anzahl: 'Anzahl',
+  freie_formel: 'Rechenausdruck (+, −, *, /, Klammern)',
+  freie_menge: 'Menge',
+  kommentar: '–',
+};
+
+// Rechenansatz mit den tatsächlichen Werten im REB-Format, z. B. „12,5 * 4,2 * 2“
+export function formatMengenRebAusdruck(key, values = {}) {
+  const v = values || {};
+  const num = (k) => {
+    const raw = v[k];
+    if (raw === undefined || raw === null || String(raw).trim() === '') return '';
+    const n = Number(String(raw).trim().replace(',', '.'));
+    return Number.isFinite(n) ? fmtNumber(n) : String(raw).trim();
+  };
+  const anzahl = () => {
+    const raw = v.anzahl;
+    if (raw === undefined || raw === null || String(raw).trim() === '') return '';
+    const n = Number(String(raw).trim().replace(',', '.'));
+    if (!Number.isFinite(n) || n === 1) return '';
+    return ` * ${fmtNumber(n)}`;
+  };
+  switch (key) {
+    case 'laenge': {
+      const l = num('laenge');
+      return l ? `${l}${anzahl()}` : '';
+    }
+    case 'rechteck': {
+      const l = num('laenge');
+      const b = num('breite');
+      return l && b ? `${l} * ${b}${anzahl()}` : '';
+    }
+    case 'dreieck': {
+      const g = num('grundseite');
+      const h = num('hoehe');
+      return g && h ? `0,5 * ${g} * ${h}${anzahl()}` : '';
+    }
+    case 'trapez': {
+      const a = num('seite_a');
+      const b = num('seite_b');
+      const h = num('hoehe');
+      return a && b && h ? `(${a} + ${b}) / 2 * ${h}${anzahl()}` : '';
+    }
+    case 'kreis': {
+      const d = num('durchmesser');
+      return d ? `0,7854 * ${d} * ${d}${anzahl()}` : '';
+    }
+    case 'quader': {
+      const l = num('laenge');
+      const b = num('breite');
+      const h = num('hoehe');
+      return l && b && h ? `${l} * ${b} * ${h}${anzahl()}` : '';
+    }
+    case 'zylinder': {
+      const d = num('durchmesser');
+      const h = num('hoehe');
+      return d && h ? `0,7854 * ${d} * ${d} * ${h}${anzahl()}` : '';
+    }
+    case 'anzahl':
+      return num('anzahl');
+    case 'freie_formel':
+      return String(v.ausdruck ?? '').trim();
+    case 'freie_menge':
+      return num('menge');
+    default:
+      return '';
+  }
+}
+
+// Formel auswerten: liefert gerundete Menge, bereinigte Werte, Standard-Einheit und REB-Ansatz
 export function evaluateMengenFormel(key, values = {}) {
   const def = getMengenFormel(key);
   if (!def) throw new Error('Unbekannte Formel.');
-  if (key === 'kommentar') return { quantity: 0, values: {}, unit: def.defaultUnit || '' };
+  if (key === 'kommentar') return { quantity: 0, values: {}, unit: def.defaultUnit || '', ansatz: '' };
   const parsed = {};
   for (const f of def.fields) {
     if (f.type === 'text') {
@@ -239,28 +318,56 @@ export function evaluateMengenFormel(key, values = {}) {
   if (!Number.isFinite(quantity)) throw new Error('Die Formel konnte nicht berechnet werden.');
   quantity = round3(quantity);
   if (Math.abs(quantity) > 1e9) throw new Error('Das Ergebnis ist zu groß.');
-  return { quantity, values: parsed, unit: def.defaultUnit || '' };
+  return {
+    quantity,
+    values: parsed,
+    unit: def.defaultUnit || '',
+    ansatz: formatMengenRebAusdruck(key, parsed),
+  };
 }
 
-// Klartext der Formel für Anzeige/PDF (z. B. „Rechteck / Fläche (Länge: 12,5 m · Breite: 4,2 m · Anzahl: 1)“)
+// Klartext der Formel im REB-Format (z. B. „Rechteck / Fläche: 12,5 * 4,2“)
 export function formatMengenFormelText(key, values = {}) {
   const def = getMengenFormel(key);
   if (!def) return '';
-  const parts = (def.fields || []).map((f) => {
-    const val = values?.[f.key];
-    if (val === undefined || val === null || String(val).trim() === '') return `${f.label}: –`;
-    if (f.type === 'text') return `${f.label}: ${val}`;
-    const n = Number(String(val).replace(',', '.'));
-    const text = Number.isFinite(n) ? fmtNumber(n) : String(val);
-    return `${f.label}: ${text}${f.unit ? ` ${f.unit}` : ''}`;
-  });
-  return parts.length ? `${def.label} (${parts.join(' · ')})` : def.label;
+  if (key === 'kommentar') return def.label;
+  const expr = formatMengenRebAusdruck(key, values);
+  return expr ? `${def.label}: ${expr}` : def.label;
+}
+
+// In einem Mengennachweis verwendete Formeln (mit Anzahl Zeilen und ggf. freien Rechenausdrücken)
+export function usedMengenFormeln(items = []) {
+  const counts = new Map();
+  const expressions = new Map();
+  for (const it of items || []) {
+    let key = it.formula_key;
+    if (!MENGEN_FORMEL_MAP[key]) {
+      if (!it.formula) continue;
+      key = 'freie_formel';
+    }
+    counts.set(key, (counts.get(key) || 0) + 1);
+    if (key === 'freie_formel') {
+      const expr = String(it.formula_values?.ausdruck || it.formula || '').trim();
+      if (!expr) continue;
+      if (!expressions.has(key)) expressions.set(key, []);
+      if (!expressions.get(key).includes(expr)) expressions.get(key).push(expr);
+    }
+  }
+  return MENGEN_FORMELN.filter((def) => counts.has(def.key)).map((def) => ({
+    key: def.key,
+    label: def.label,
+    count: counts.get(def.key),
+    unit: def.defaultUnit || '',
+    reb: MENGEN_FORMEL_REB[def.key] || '',
+    expressions: expressions.get(def.key) || [],
+  }));
 }
 
 // Mengen-Soll/Ist-Vergleich für die ausgewählten Mengennachweise berechnen.
 // lvItems: [{ id, position_no, short_text, description, quantity, unit, unit_price }]
 // sheets: [{ id, items: [{ lv_item_id, quantity, reference_kind }] }]
 export function computeMengenVergleich(lvItems = [], sheets = [], sheetIds = null) {
+  const sortedLvItems = sortiereNachOrdnungszahl(lvItems, (li) => li?.position_no);
   const selected =
     sheetIds && sheetIds.length > 0
       ? sheets.filter((s) => sheetIds.map(Number).includes(Number(s.id)))
@@ -277,7 +384,7 @@ export function computeMengenVergleich(lvItems = [], sheets = [], sheetIds = nul
       measuredByItem.set(it.lv_item_id, round3((measuredByItem.get(it.lv_item_id) || 0) + (Number(it.quantity) || 0)));
     }
   }
-  const positions = lvItems.map((li) => {
+  const positions = sortedLvItems.map((li) => {
     const lvQty = round3(li.quantity);
     const mnQty = round3(measuredByItem.get(li.id) || 0);
     const diff = round3(mnQty - lvQty);

@@ -1088,6 +1088,14 @@ CREATE TABLE IF NOT EXISTS lv_aufmass_summary_sheets (
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'kalkulation';
 ALTER TABLE kalkulationen DROP CONSTRAINT IF EXISTS kalkulationen_kind_check;
 ALTER TABLE kalkulationen ADD CONSTRAINT kalkulationen_kind_check CHECK (kind IN ('kalkulation','nachtrag'));
+-- Anschreiben, Vorbemerkungen (vor LV), Nachbemerkungen (nach LV) und Zahlungsbedingungen je Vorkalkulation/Nachtrag
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS anschreiben TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS vorbemerkungen TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS nachbemerkungen TEXT;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_type TEXT NOT NULL DEFAULT 'sofort_netto';
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_pct NUMERIC(6,2);
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_days INTEGER;
+ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_text TEXT;
 
 -- Änderungshistorie für LV und Kalkulation (wer, wann, was)
 CREATE TABLE IF NOT EXISTS aenderungshistorie (

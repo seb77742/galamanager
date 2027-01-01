@@ -1029,6 +1029,55 @@ function parseKalkBody(body, existing = null, ansatz = null) {
   }
   out.vat_rate = round2(vat);
   out.ansatz = ansatz || (existing ? normalizeStoredAnsatz(existing.ansatz) : defaultAnsatz());
+  out.anschreiben = text('anschreiben', 12000, 'Das Anschreiben');
+  out.vorbemerkungen = text('vorbemerkungen', 12000, 'Die Vorbemerkungen');
+  out.nachbemerkungen = text('nachbemerkungen', 12000, 'Die Nachbemerkungen');
+
+  const paymentTypes = ['sofort_netto', 'netto_tage', 'skonto', 'nachlass', 'freitext'];
+  const payment_terms_type =
+    b.payment_terms_type !== undefined
+      ? clean(b.payment_terms_type) || 'sofort_netto'
+      : existing?.payment_terms_type || 'sofort_netto';
+  if (!paymentTypes.includes(payment_terms_type)) {
+    throw new HttpError(400, 'Bitte gültige Zahlungsbedingungen auswählen.');
+  }
+  let payment_terms_pct = null;
+  const rawPct = b.payment_terms_pct !== undefined ? b.payment_terms_pct : existing?.payment_terms_pct;
+  if (rawPct !== undefined && rawPct !== null && String(rawPct).trim() !== '') {
+    const n = parseNumberInput(rawPct);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      throw new HttpError(400, 'Skonto/Nachlass muss zwischen 0 und 100 % liegen.');
+    }
+    payment_terms_pct = round2(n);
+  }
+  let payment_terms_days = null;
+  const rawDays = b.payment_terms_days !== undefined ? b.payment_terms_days : existing?.payment_terms_days;
+  if (rawDays !== undefined && rawDays !== null && String(rawDays).trim() !== '') {
+    const n = parseNumberInput(rawDays);
+    if (!Number.isInteger(n) || n < 1 || n > 365) {
+      throw new HttpError(400, 'Die Zahlungsfrist muss zwischen 1 und 365 Tagen liegen.');
+    }
+    payment_terms_days = n;
+  }
+  const payment_terms_text = text('payment_terms_text', 2000, 'Die Zahlungsbedingungen');
+  if (payment_terms_type === 'skonto' || payment_terms_type === 'nachlass') {
+    if (payment_terms_pct === null) payment_terms_pct = 2;
+    if (payment_terms_days === null) payment_terms_days = 10;
+  } else if (payment_terms_type === 'netto_tage') {
+    if (payment_terms_days === null) payment_terms_days = 30;
+    payment_terms_pct = null;
+  } else if (payment_terms_type === 'sofort_netto') {
+    payment_terms_pct = null;
+    payment_terms_days = null;
+  } else if (payment_terms_type === 'freitext') {
+    payment_terms_pct = null;
+    payment_terms_days = null;
+    if (!payment_terms_text) throw new HttpError(400, 'Bitte die Zahlungsbedingungen als Text angeben.');
+  }
+  out.payment_terms_type = payment_terms_type;
+  out.payment_terms_pct = payment_terms_pct;
+  out.payment_terms_days = payment_terms_days;
+  out.payment_terms_text = payment_terms_text;
   return out;
 }
 
@@ -1145,6 +1194,22 @@ router.post('/', async (req, res) => {
         kind,
         projectId,
         req.user.id,
+      ]
+    );
+    await client.query(
+      `UPDATE kalkulationen
+          SET anschreiben = $1, vorbemerkungen = $2, nachbemerkungen = $3,
+              payment_terms_type = $4, payment_terms_pct = $5, payment_terms_days = $6, payment_terms_text = $7
+        WHERE id = $8`,
+      [
+        data.anschreiben,
+        data.vorbemerkungen,
+        data.nachbemerkungen,
+        data.payment_terms_type,
+        data.payment_terms_pct,
+        data.payment_terms_days,
+        data.payment_terms_text,
+        rows[0].id,
       ]
     );
     await logHistory(client, {
@@ -3406,6 +3471,22 @@ router.post('/:id/copy', async (req, res) => {
       ]
     );
     newId = ins.rows[0].id;
+    await client.query(
+      `UPDATE kalkulationen
+          SET anschreiben = $1, vorbemerkungen = $2, nachbemerkungen = $3,
+              payment_terms_type = $4, payment_terms_pct = $5, payment_terms_days = $6, payment_terms_text = $7
+        WHERE id = $8`,
+      [
+        source.anschreiben || null,
+        source.vorbemerkungen || null,
+        source.nachbemerkungen || null,
+        source.payment_terms_type || 'sofort_netto',
+        source.payment_terms_pct ?? null,
+        source.payment_terms_days ?? null,
+        source.payment_terms_text || null,
+        newId,
+      ]
+    );
     const inserted = await insertKalkTree(client, newId, nodes, null, 0);
     await logHistory(client, {
       bereich: 'kalkulation',
@@ -3641,7 +3722,32 @@ router.put('/:id', async (req, res) => {
       id,
     ]
   );
-  const updated = updatedRows[0];
+  await pool.query(
+    `UPDATE kalkulationen
+        SET anschreiben = $1, vorbemerkungen = $2, nachbemerkungen = $3,
+            payment_terms_type = $4, payment_terms_pct = $5, payment_terms_days = $6, payment_terms_text = $7
+      WHERE id = $8`,
+    [
+      data.anschreiben,
+      data.vorbemerkungen,
+      data.nachbemerkungen,
+      data.payment_terms_type,
+      data.payment_terms_pct,
+      data.payment_terms_days,
+      data.payment_terms_text,
+      id,
+    ]
+  );
+  const updated = {
+    ...updatedRows[0],
+    anschreiben: data.anschreiben,
+    vorbemerkungen: data.vorbemerkungen,
+    nachbemerkungen: data.nachbemerkungen,
+    payment_terms_type: data.payment_terms_type,
+    payment_terms_pct: data.payment_terms_pct,
+    payment_terms_days: data.payment_terms_days,
+    payment_terms_text: data.payment_terms_text,
+  };
   const changes = describeChanges(existing, updated, [
     ['title', 'Bezeichnung'],
     ['client_name', 'Kunde / Auftraggeber'],
@@ -3649,6 +3755,13 @@ router.put('/:id', async (req, res) => {
     ['site_address', 'Baustellenadresse'],
     ['description', 'Beschreibung'],
     ['note', 'Hinweise'],
+    ['anschreiben', 'Anschreiben'],
+    ['vorbemerkungen', 'Vorbemerkungen'],
+    ['nachbemerkungen', 'Nachbemerkungen'],
+    ['payment_terms_type', 'Zahlungsbedingungen'],
+    ['payment_terms_pct', 'Skonto/Nachlass %'],
+    ['payment_terms_days', 'Zahlungsfrist Tage'],
+    ['payment_terms_text', 'Zahlungsbedingungen Text'],
     ['vat_rate', 'USt.-Satz'],
     ['bidder', 'Bieter'],
     ['tender_number', 'Vergabenummer'],

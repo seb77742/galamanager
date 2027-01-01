@@ -41,6 +41,7 @@ import KalkulationPreisanfrage from '../components/KalkulationPreisanfrage.jsx';
 import KalkulationUebernahmeModal from '../components/KalkulationUebernahmeModal.jsx';
 import VerlaufModal from '../components/VerlaufModal.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
+import { PAYMENT_TERMS_TYPES, paymentTermsText } from '../../shared/zahlungsbedingungen.js';
 
 const LV_KINDS = [
   ['los', 'Los'],
@@ -140,11 +141,46 @@ function KalkulationHeaderModal({ kalkulation, customers, onClose, onSaved }) {
     site_address: kalkulation.site_address || '',
     description: kalkulation.description || '',
     note: kalkulation.note || '',
+    anschreiben: kalkulation.anschreiben || '',
+    vorbemerkungen: kalkulation.vorbemerkungen || '',
+    nachbemerkungen: kalkulation.nachbemerkungen || '',
+    payment_terms_type: kalkulation.payment_terms_type || 'sofort_netto',
+    payment_terms_pct:
+      kalkulation.payment_terms_pct !== null && kalkulation.payment_terms_pct !== undefined
+        ? String(kalkulation.payment_terms_pct)
+        : '',
+    payment_terms_days:
+      kalkulation.payment_terms_days !== null && kalkulation.payment_terms_days !== undefined
+        ? String(kalkulation.payment_terms_days)
+        : '',
+    payment_terms_text: kalkulation.payment_terms_text || '',
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  function changePaymentType(e) {
+    const type = e.target.value;
+    setForm((f) => {
+      const next = { ...f, payment_terms_type: type };
+      if (type === 'skonto' || type === 'nachlass') {
+        if (!String(f.payment_terms_pct).trim()) next.payment_terms_pct = '2';
+        if (!String(f.payment_terms_days).trim()) next.payment_terms_days = '10';
+      } else if (type === 'netto_tage') {
+        if (!String(f.payment_terms_days).trim()) next.payment_terms_days = '30';
+        next.payment_terms_pct = '';
+      } else if (type === 'sofort_netto') {
+        next.payment_terms_pct = '';
+        next.payment_terms_days = '';
+        next.payment_terms_text = '';
+      } else if (type === 'freitext') {
+        next.payment_terms_pct = '';
+        next.payment_terms_days = '';
+      }
+      return next;
+    });
+  }
 
   function onPickCustomer(e) {
     const value = e.target.value;
@@ -171,10 +207,17 @@ function KalkulationHeaderModal({ kalkulation, customers, onClose, onSaved }) {
     }
   }
 
+  const paymentPreview = paymentTermsText({
+    payment_terms_type: form.payment_terms_type,
+    payment_terms_pct: form.payment_terms_pct,
+    payment_terms_days: form.payment_terms_days,
+    payment_terms_text: form.payment_terms_text,
+  });
+
   return (
     <Modal
-      title="Vorkalkulation bearbeiten"
-      subtitle={kalkulation.kalkulation_number}
+      title={kalkulation.kind === 'nachtrag' ? 'Nachtrag bearbeiten' : 'Vorkalkulation bearbeiten'}
+      subtitle={`${kalkulation.kalkulation_number} · Grunddaten, Texte und Zahlungsbedingungen`}
       onClose={busy ? undefined : onClose}
       size="lg"
     >
@@ -216,9 +259,111 @@ function KalkulationHeaderModal({ kalkulation, customers, onClose, onSaved }) {
           <Field label="Beschreibung" hint="optional" className="span-2">
             <textarea rows={2} value={form.description} onChange={set('description')} />
           </Field>
-          <Field label="Hinweise" hint="optional – erscheint auf den PDF-Dokumenten" className="span-2">
+          <Field label="Hinweise" hint="optional – erscheint auf den PDF-Dokumenten (Block „Hinweise“)" className="span-2">
             <textarea rows={2} value={form.note} onChange={set('note')} />
           </Field>
+          <Field
+            label="Anschreiben (1. Seite)"
+            hint="optional – Brieftext auf der ersten Seite; leer = Standard-Einleitungstext je Dokumentart (Zeilenumbrüche bleiben erhalten)"
+            className="span-2"
+          >
+            <textarea
+              rows={5}
+              value={form.anschreiben}
+              onChange={set('anschreiben')}
+              placeholder="z. B. Sehr geehrte Damen und Herren, …"
+            />
+          </Field>
+          <Field label="Vorbemerkungen (vor dem LV)" hint="optional – erscheint vor der Positionstabelle" className="span-2">
+            <textarea
+              rows={3}
+              value={form.vorbemerkungen}
+              onChange={set('vorbemerkungen')}
+              placeholder="z. B. Ausführungsgrundlagen, Gültigkeit, Ausschlüsse …"
+            />
+          </Field>
+          <Field label="Nachbemerkungen (nach dem LV)" hint="optional – erscheint nach der Positionstabelle/Summen" className="span-2">
+            <textarea
+              rows={3}
+              value={form.nachbemerkungen}
+              onChange={set('nachbemerkungen')}
+              placeholder="z. B. Hinweise zur Ausführung, Pflege, Gewährleistung …"
+            />
+          </Field>
+          <div className="span-2 mn-formula-fields">
+            <div className="form-grid form-grid-2">
+              <Field label="Zahlungsbedingungen" required>
+                <select value={form.payment_terms_type} onChange={changePaymentType} required>
+                  {PAYMENT_TERMS_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {(form.payment_terms_type === 'skonto' || form.payment_terms_type === 'nachlass') && (
+                <>
+                  <Field label={form.payment_terms_type === 'skonto' ? 'Skonto in %' : 'Nachlass in %'} required>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={form.payment_terms_pct}
+                      onChange={set('payment_terms_pct')}
+                      required
+                    />
+                  </Field>
+                  <Field label="Zahlung innerhalb von … Tagen" required>
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      step="1"
+                      value={form.payment_terms_days}
+                      onChange={set('payment_terms_days')}
+                      required
+                    />
+                  </Field>
+                </>
+              )}
+              {form.payment_terms_type === 'netto_tage' && (
+                <Field label="Zahlbar in … Tagen" required>
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    value={form.payment_terms_days}
+                    onChange={set('payment_terms_days')}
+                    required
+                  />
+                </Field>
+              )}
+              {form.payment_terms_type === 'freitext' ? (
+                <Field label="Zahlungsbedingungen (Text)" required className="span-2">
+                  <textarea
+                    rows={2}
+                    value={form.payment_terms_text}
+                    onChange={set('payment_terms_text')}
+                    placeholder="z. B. 2 % Skonto bei Zahlung innerhalb von 10 Tagen, danach 30 Tage netto."
+                    required
+                  />
+                </Field>
+              ) : (
+                <Field label="Zusatz / Hinweis" hint="optional – wird an die Zahlungsbedingungen angehängt" className="span-2">
+                  <input
+                    value={form.payment_terms_text}
+                    onChange={set('payment_terms_text')}
+                    placeholder="z. B. Bei Zahlung in zwei Raten …"
+                  />
+                </Field>
+              )}
+              <div className="form-inline-note span-2">
+                <strong>Vorschau:</strong> Zahlungsbedingungen: {paymentPreview}
+              </div>
+            </div>
+          </div>
         </div>
         {error && <div className="alert alert-error">{error}</div>}
         <div className="form-actions">

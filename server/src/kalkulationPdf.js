@@ -7,6 +7,7 @@ import {
   registerBriefpapierFonts,
   finishLetterDocument,
 } from './briefpapier.js';
+import { paymentTermsText } from '../../shared/zahlungsbedingungen.js';
 
 const LEFT = PAGE.left;
 const RIGHT = PAGE.right;
@@ -33,6 +34,45 @@ function fmtQty(value) {
 function fmtDate(value) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
   return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+}
+
+// Absatztext mit Seitenumbruch zeichnen (Leerzeilen trennen Absätze)
+function drawFlowText(doc, text, y, { fontSize = 10, lineGap = 2.5, color = C.body, width = WIDTH, x = LEFT, gapAfter = 14 } = {}) {
+  const value = String(text || '').trim();
+  if (!value) return y;
+  const paragraphs = value
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return y;
+  for (const para of paragraphs) {
+    doc.font(F.body).fontSize(fontSize);
+    const h = doc.heightOfString(para, { width, lineGap });
+    if (y + h > PAGE_BOTTOM) {
+      doc.addPage();
+      y = PAGE.followTop;
+    }
+    doc.fillColor(color).font(F.body).fontSize(fontSize);
+    doc.text(para, x, y, { width, lineGap });
+    y += h + 5;
+  }
+  return y + gapAfter - 5;
+}
+
+// Abschnitt mit kleiner Überschrift (z. B. VORBEMERKUNGEN, NACHBEMERKUNGEN, ZAHLUNGSBEDINGUNGEN)
+function drawSectionText(doc, label, text, y, options = {}) {
+  const value = String(text || '').trim();
+  if (!value) return y;
+  if (label) {
+    if (y + 26 > PAGE_BOTTOM) {
+      doc.addPage();
+      y = PAGE.followTop;
+    }
+    doc.fillColor(C.label).font(F.heading).fontSize(7.2).text(label, LEFT, y, { characterSpacing: 1.2 });
+    y += 12.5;
+  }
+  return drawFlowText(doc, value, y, { fontSize: 9.6, lineGap: 2.3, ...options });
 }
 
 const INTRO_TEXT = {
@@ -202,17 +242,17 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
   }
 
   y = Math.max(y, ry) + 14;
-  doc.fillColor(C.body).font(F.body).fontSize(10);
-  const intro = INTRO_TEXT[docType] || INTRO_TEXT.angebot;
-  const introH = doc.heightOfString(intro, { width: WIDTH, lineGap: 2.5 });
-  if (y + introH > PAGE_BOTTOM - 40) {
+  // Anschreiben auf Seite 1 (eigener Text ersetzt den Standardtext)
+  const anschreibenText = String(kalkulation.anschreiben || '').trim() || INTRO_TEXT[docType] || INTRO_TEXT.angebot;
+  y = drawFlowText(doc, anschreibenText, y, { fontSize: 10, lineGap: 2.5, gapAfter: 14 });
+  // Vorbemerkungen vor dem LV
+  y = drawSectionText(doc, 'VORBEMERKUNGEN', kalkulation.vorbemerkungen, y, { gapAfter: 14 });
+
+  // Positionstabelle: Gliederung (Los/Titel/Untertitel) und LV-Positionen (Kurz-/Langtext, Menge, Einheit, EP/GP netto)
+  if (y + 64 > PAGE_BOTTOM) {
     doc.addPage();
     y = PAGE.followTop;
   }
-  doc.text(intro, LEFT, y, { width: WIDTH, lineGap: 2.5 });
-  y += introH + 16;
-
-  // Positionstabelle: Gliederung (Los/Titel/Untertitel) und LV-Positionen (Kurz-/Langtext, Menge, Einheit, EP/GP netto)
   const lvRows = collectLvRows(kalkulation, calc);
   let positionCounter = 0;
   y = drawTableHead(doc, y);
@@ -292,22 +332,11 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
   y += 6;
   totalRow('Gesamtbetrag brutto', fmtEuro(calc?.gross_total), { bold: true, strong: true });
 
-  // Hinweise
+  // Nachbemerkungen (nach dem LV), Hinweise und Zahlungsbedingungen
   y = Math.max(y + 12, y);
-  if (kalkulation.note) {
-    const note = String(kalkulation.note);
-    doc.font(F.body).fontSize(9.4);
-    const noteH = doc.heightOfString(note, { width: WIDTH, lineGap: 2.2 });
-    if (y + 16 + noteH > PAGE_BOTTOM) {
-      doc.addPage();
-      y = PAGE.followTop;
-    }
-    doc.fillColor(C.label).font(F.heading).fontSize(7.2).text('HINWEISE', LEFT, y, { characterSpacing: 1.2 });
-    y += 12.5;
-    doc.fillColor(C.body).font(F.body).fontSize(9.4);
-    doc.text(note, LEFT, y, { width: WIDTH, lineGap: 2.2 });
-    y += noteH + 14;
-  }
+  y = drawSectionText(doc, 'NACHBEMERKUNGEN', kalkulation.nachbemerkungen, y, { gapAfter: 14 });
+  y = drawSectionText(doc, 'HINWEISE', kalkulation.note, y, { gapAfter: 14 });
+  y = drawSectionText(doc, 'ZAHLUNGSBEDINGUNGEN', paymentTermsText(kalkulation), y, { gapAfter: 16 });
 
   // Schlusstext + Gruß
   const closing = CLOSING_TEXT[docType] || CLOSING_TEXT.angebot;

@@ -110,35 +110,26 @@ function drawLvTitleRow(doc, y, node, depth) {
   const text = lvTitleText(node);
   const isLos = kind === 'los';
   const isSub = kind === 'untertitel';
-  const indent = 4 + (isSub ? 8 + Math.max(0, depth - 1) * 10 : 0);
-  const font = isLos ? F.headingBold : kind === 'titel' ? F.heading : F.headingMedium;
-  const size = isLos ? 10.2 : kind === 'titel' ? 9.6 : 8.7;
+  const indent = 4 + (isSub ? 10 + Math.max(0, depth - 1) * 10 : 0);
+  // Wie im Lexware-Angebot: schlichte schwarze Überschrift ohne Farbfläche, etwas größer als die Positionstexte (9,5 pt)
+  const font = isSub ? F.heading : F.headingBold;
+  const size = isLos ? 11.2 : kind === 'titel' ? 10.9 : 10.2;
   const textW = WIDTH - indent - 6;
   doc.font(font).fontSize(size);
   const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });
-  const rowH = Math.max(isSub ? 19 : 24, Math.ceil(textH) + (isSub ? 9 : 11));
+  const padTop = isSub ? 4 : 5;
+  const padBottom = isSub ? 3 : 4;
+  const rowH = Math.max(isSub ? 18 : 21, Math.ceil(textH) + padTop + padBottom);
   // Überschrift nicht allein am Seitenende stehen lassen
   if (y + rowH + 24 > PAGE_BOTTOM) {
     doc.addPage();
     y = PAGE.followTop;
     y = drawTableHead(doc, y);
   }
-  if (isLos) {
-    doc.rect(LEFT, y, WIDTH, rowH).fill(C.tableHead);
-    doc.rect(LEFT, y, WIDTH, 1.1).fill(C.forest);
-  } else if (kind === 'titel') {
-    doc.rect(LEFT, y, WIDTH, rowH).fill(C.soft);
-    doc.rect(LEFT, y, WIDTH, 0.7).fill(C.brand);
-  }
-  doc
-    .fillColor(isSub ? C.ink : C.forest)
-    .font(font)
-    .fontSize(size)
-    .text(text, LEFT + indent, y + (rowH - textH) / 2 - 0.5, {
-      width: textW,
-      lineGap: 1.4,
-    });
-  doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
+  doc.fillColor(C.ink).font(font).fontSize(size).text(text, LEFT + indent, y + padTop, {
+    width: textW,
+    lineGap: 1.4,
+  });
   return y + rowH;
 }
 

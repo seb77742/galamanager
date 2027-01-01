@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Pencil,
@@ -20,6 +20,9 @@ import {
   ListTree,
   GripVertical,
   ListOrdered,
+  History,
+  Copy,
+  ArrowDownToLine,
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
@@ -35,6 +38,8 @@ import { KalkulationsAnsatzPanel } from '../components/KalkulationAnsatz.jsx';
 import KalkulationPositionCalc from '../components/KalkulationPositionCalc.jsx';
 import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationPreisanfrage from '../components/KalkulationPreisanfrage.jsx';
+import KalkulationUebernahmeModal from '../components/KalkulationUebernahmeModal.jsx';
+import VerlaufModal from '../components/VerlaufModal.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 const LV_KINDS = [
@@ -1379,6 +1384,7 @@ function KalkTitleNode({
 
 export default function KalkulationDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const toast = useToast();
   const [data, setData] = useState(null);
   const [stammdaten, setStammdaten] = useState([]);
@@ -1420,6 +1426,9 @@ export default function KalkulationDetail() {
   const [moveBusy, setMoveBusy] = useState(false);
   const [renumberBusy, setRenumberBusy] = useState(false);
   const [inlineBusyKey, setInlineBusyKey] = useState(null);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [uebernahmeOpen, setUebernahmeOpen] = useState(false);
+  const [verlaufOpen, setVerlaufOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -1856,6 +1865,20 @@ export default function KalkulationDetail() {
     }
   }
 
+  async function copyKalkulation() {
+    if (!kalk || copyBusy) return;
+    setCopyBusy(true);
+    try {
+      const res = await api(`/kalkulation/${kalk.id}/copy`, { method: 'POST', body: {} });
+      toast(`Kopie angelegt: ${res.kalkulation?.kalkulation_number || ''}`);
+      navigate(`/kalkulation/${res.kalkulation.id}`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setCopyBusy(false);
+    }
+  }
+
   async function confirmAuftrag() {
     if (!kalk) return;
     setAuftragBusy(true);
@@ -1970,6 +1993,12 @@ export default function KalkulationDetail() {
             <button type="button" className="btn btn-ghost" onClick={() => setHeaderOpen(true)}>
               <Pencil size={16} /> Bearbeiten
             </button>
+            <button type="button" className="btn btn-ghost" onClick={copyKalkulation} disabled={copyBusy}>
+              {copyBusy ? <LoaderCircle size={16} className="spin" /> : <Copy size={16} />} Kopieren
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setVerlaufOpen(true)}>
+              <History size={16} /> Verlauf
+            </button>
             {!project && (
               <button
                 type="button"
@@ -2041,6 +2070,14 @@ export default function KalkulationDetail() {
                 <h3>Leistungsverzeichnis</h3>
               </div>
               <div className="card-head-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setUebernahmeOpen(true)}
+                  title="Titel oder Positionen aus einer anderen Vorkalkulation oder einem Projekt-LV übernehmen"
+                >
+                  <ArrowDownToLine size={15} /> Positionen übernehmen
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
@@ -2539,6 +2576,26 @@ export default function KalkulationDetail() {
 
       {preisanfrageOpen && (
         <KalkulationPreisanfrage kalk={kalk} onClose={() => setPreisanfrageOpen(false)} />
+      )}
+
+      {uebernahmeOpen && (
+        <KalkulationUebernahmeModal
+          kalkulation={kalk}
+          onClose={() => setUebernahmeOpen(false)}
+          onImported={(res) => {
+            if (res?.kalkulation) setData(res);
+            reload();
+          }}
+        />
+      )}
+
+      {verlaufOpen && (
+        <VerlaufModal
+          title="Verlauf der Vorkalkulation"
+          subtitle={`${kalk.kalkulation_number} · ${kalk.title}`}
+          path={`/kalkulation/${kalk.id}/historie`}
+          onClose={() => setVerlaufOpen(false)}
+        />
       )}
 
       {lvHeaderOpen && (

@@ -24,6 +24,8 @@ import kalkulationRoutes from './routes/kalkulation.js';
 import jahresplanungRoutes from './routes/jahresplanung.js';
 import dashboardRoutes from './routes/dashboard.js';
 import lexwareRoutes from './routes/lexware.js';
+import aufmassRoutes from './routes/aufmass.js';
+import nachtragRoutes from './routes/nachtraege.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
   console.error('JWT_SECRET muss im Produktionsbetrieb gesetzt sein.');
@@ -57,6 +59,8 @@ app.use('/api/kalkulation/jahresplanungen', jahresplanungRoutes);
 app.use('/api/kalkulation', kalkulationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/lexware', lexwareRoutes);
+app.use('/api/aufmass', aufmassRoutes);
+app.use('/api/nachtraege', nachtragRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' }));
 

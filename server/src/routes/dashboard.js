@@ -53,6 +53,7 @@ router.get('/', async (req, res) => {
       pendingEntriesRes,
       pipelineRes,
       myPlanRes,
+      deviceDueRes,
     ] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) FILTER (WHERE status IN ('geplant','laufend','pausiert'))::int AS active,
@@ -127,6 +128,12 @@ router.get('/', async (req, res) => {
             [me, from, to]
           )
         : Promise.resolve({ rows: [] }),
+      pool.query(
+        `SELECT id, name, kind, reminder_days, inspection_due, maintenance_due
+           FROM devices
+          WHERE inspection_due IS NOT NULL OR maintenance_due IS NOT NULL
+          ORDER BY name, id`
+      ),
     ]);
 
     const projects = projectRes.rows.map((p) => ({
@@ -145,6 +152,32 @@ router.get('/', async (req, res) => {
       if (KALK_STATUSES.includes(row.status)) pipeline[row.status] = Number(row.count) || 0;
     }
 
+    // Fällige Geräteprüfungen (TÜV/UVV) und Wartungen innerhalb des Erinnerungsvorlaufs
+    const todayMs = Date.parse(`${today}T00:00:00Z`);
+    const deviceDue = [];
+    for (const d of deviceDueRes.rows) {
+      const limit = Number.isInteger(Number(d.reminder_days)) ? Number(d.reminder_days) : 30;
+      for (const [due_kind, due_date] of [
+        ['pruefung', d.inspection_due],
+        ['wartung', d.maintenance_due],
+      ]) {
+        if (!due_date) continue;
+        const days_left = Math.round((Date.parse(`${due_date}T00:00:00Z`) - todayMs) / 86400000);
+        if (days_left <= limit) {
+          deviceDue.push({
+            device_id: d.id,
+            device_name: d.name,
+            kind: d.kind,
+            due_kind,
+            due_date,
+            days_left,
+            overdue: days_left < 0,
+          });
+        }
+      }
+    }
+    deviceDue.sort((a, b) => a.days_left - b.days_left || a.device_name.localeCompare(b.device_name, 'de'));
+
     return res.json({
       role,
       today,
@@ -160,12 +193,14 @@ router.get('/', async (req, res) => {
         pending_hours: Number(pendingStats.rows[0].pending_hours) || 0,
         today_plan_count: todayPlanning.length,
         today_planned_employees: todayEmployees,
+        due_devices_count: deviceDue.length,
       },
       week,
       projects,
       recent: recentRes.rows,
       today_planning: todayPlanning,
       pending_entries: pendingEntriesRes.rows,
+      device_due: deviceDue,
       ...(isAdmin ? { pipeline } : {}),
       ...(role === 'bauleiter' ? { my_planning: myPlanRes.rows } : {}),
     });

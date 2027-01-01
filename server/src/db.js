@@ -312,6 +312,29 @@ CREATE TABLE IF NOT EXISTS devices (
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Nachrüstung Geräteverwaltung: Seriennummer, Prüf- (TÜV/UVV) und Wartungsfristen inkl. Erinnerungsvorlauf
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS serial_number TEXT;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS inspection_due DATE;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS inspection_interval_months INTEGER
+  CHECK (inspection_interval_months IS NULL OR (inspection_interval_months > 0 AND inspection_interval_months <= 120));
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS maintenance_due DATE;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS maintenance_interval_months INTEGER
+  CHECK (maintenance_interval_months IS NULL OR (maintenance_interval_months > 0 AND maintenance_interval_months <= 120));
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS reminder_days INTEGER NOT NULL DEFAULT 30
+  CHECK (reminder_days >= 0 AND reminder_days <= 365);
+-- Wartungs- und Prüfprotokoll je Gerät (Wartung, TÜV/UVV-Prüfung, Reparatur, Sonstiges)
+CREATE TABLE IF NOT EXISTS device_maintenance (
+  id SERIAL PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('wartung','pruefung','reparatur','sonstiges')),
+  performed_on DATE NOT NULL DEFAULT CURRENT_DATE,
+  next_due DATE,
+  cost NUMERIC(12,2) CHECK (cost IS NULL OR cost >= 0),
+  note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_device_maintenance_device ON device_maintenance(device_id, performed_on DESC);
 
 -- Gerätezuordnung je Projekt (Geräteliste auf der Projektseite)
 CREATE TABLE IF NOT EXISTS project_devices (
@@ -992,6 +1015,109 @@ CREATE TABLE IF NOT EXISTS lexware_invoice_handovers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_lexware_invoice_handovers_project ON lexware_invoice_handovers(project_id);
+
+-- Katalog-Komfort: Matchcode, Warengruppe, Lieferant, Staffelpreise und Preis-Historie
+ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS matchcode TEXT;
+ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS warengruppe TEXT;
+ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS supplier_address_id INTEGER REFERENCES addresses(id) ON DELETE SET NULL;
+ALTER TABLE kalkulation_katalog_artikel ADD COLUMN IF NOT EXISTS supplier_name TEXT;
+CREATE INDEX IF NOT EXISTS idx_kalk_katalog_artikel_matchcode ON kalkulation_katalog_artikel(matchcode);
+CREATE TABLE IF NOT EXISTS kalkulation_katalog_staffelpreise (
+  id SERIAL PRIMARY KEY,
+  article_id INTEGER NOT NULL REFERENCES kalkulation_katalog_artikel(id) ON DELETE CASCADE,
+  min_quantity NUMERIC(12,2) NOT NULL CHECK (min_quantity > 0),
+  unit_price NUMERIC(14,4) NOT NULL CHECK (unit_price >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (article_id, min_quantity)
+);
+CREATE TABLE IF NOT EXISTS kalkulation_katalog_preis_historie (
+  id SERIAL PRIMARY KEY,
+  article_id INTEGER NOT NULL REFERENCES kalkulation_katalog_artikel(id) ON DELETE CASCADE,
+  unit_price NUMERIC(14,4) NOT NULL CHECK (unit_price >= 0),
+  note TEXT,
+  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_kalk_katalog_preis_historie_article ON kalkulation_katalog_preis_historie(article_id, changed_at DESC);
+
+-- LV-Vorlagen: gespeicherte Leistungsverzeichnisse (Titel + Positionen als JSONB-Snapshot)
+CREATE TABLE IF NOT EXISTS lv_vorlagen (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  note TEXT,
+  data JSONB NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Aufmaß / Mengennachweis: Blätter je Projekt mit Zeilen, die auf LV-Positionen verweisen
+CREATE TABLE IF NOT EXISTS lv_aufmasse (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  measured_on DATE NOT NULL DEFAULT CURRENT_DATE,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'entwurf' CHECK (status IN ('entwurf','geprueft')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lv_aufmasse_project ON lv_aufmasse(project_id);
+CREATE TABLE IF NOT EXISTS lv_aufmass_positionen (
+  id SERIAL PRIMARY KEY,
+  aufmass_id INTEGER NOT NULL REFERENCES lv_aufmasse(id) ON DELETE CASCADE,
+  lv_item_id INTEGER REFERENCES lv_items(id) ON DELETE SET NULL,
+  position_label TEXT,
+  description TEXT NOT NULL,
+  formula TEXT,
+  quantity NUMERIC(12,3) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lv_aufmass_positionen_aufmass ON lv_aufmass_positionen(aufmass_id);
+CREATE INDEX IF NOT EXISTS idx_lv_aufmass_positionen_item ON lv_aufmass_positionen(lv_item_id);
+
+-- Nachträge je Projekt mit Status und Begründung
+CREATE TABLE IF NOT EXISTS lv_nachtraege (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  lv_item_id INTEGER REFERENCES lv_items(id) ON DELETE SET NULL,
+  number TEXT,
+  title TEXT NOT NULL,
+  reason TEXT,
+  quantity NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT '',
+  unit_price NUMERIC(14,4) CHECK (unit_price IS NULL OR unit_price >= 0),
+  total_price NUMERIC(14,2) CHECK (total_price IS NULL OR total_price >= 0),
+  status TEXT NOT NULL DEFAULT 'entwurf' CHECK (status IN ('entwurf','eingereicht','beauftragt','abgelehnt')),
+  requested_on DATE NOT NULL DEFAULT CURRENT_DATE,
+  decided_on DATE,
+  decision_note TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_lv_nachtraege_project ON lv_nachtraege(project_id);
+
+-- Änderungshistorie für LV und Kalkulation (wer, wann, was)
+CREATE TABLE IF NOT EXISTS aenderungshistorie (
+  id SERIAL PRIMARY KEY,
+  bereich TEXT NOT NULL CHECK (bereich IN ('lv','kalkulation')),
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  kalkulation_id INTEGER REFERENCES kalkulationen(id) ON DELETE SET NULL,
+  entity_type TEXT NOT NULL,
+  entity_id INTEGER,
+  action TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  details JSONB,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_aenderungshistorie_project ON aenderungshistorie(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_aenderungshistorie_kalk ON aenderungshistorie(kalkulation_id, created_at DESC);
 `;
 
 const COLORS = {

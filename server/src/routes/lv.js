@@ -3,6 +3,7 @@ import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { HttpError, clean, round2 } from '../utils.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
+import { logHistory, describeChanges } from '../history.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -109,6 +110,7 @@ router.put('/header', PLANNER, async (req, res) => {
   if (bidder && bidder.length > 200) throw new HttpError(400, 'Der Bieter ist zu lang.');
   if (tender_number && tender_number.length > 100) throw new HttpError(400, 'Die Vergabenummer ist zu lang.');
 
+  const before = await fetchHeader(projectId);
   const { rows } = await pool.query(
     `INSERT INTO lv_headers (project_id, project_name, client, bidder, tender_number, phase, currency, tax_rate, updated_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
@@ -119,6 +121,26 @@ router.put('/header', PLANNER, async (req, res) => {
      RETURNING project_id, project_name, client, bidder, tender_number, phase, currency, tax_rate, updated_at`,
     [projectId, project_name, client, bidder, tender_number, phase, currency, tax_rate]
   );
+  const changes = describeChanges(before, rows[0], [
+    ['project_name', 'Baumaßnahme'],
+    ['client', 'Auftraggeber'],
+    ['bidder', 'Bieter'],
+    ['tender_number', 'Vergabenummer'],
+    ['phase', 'Phase'],
+    ['currency', 'Währung'],
+    ['tax_rate', 'USt.-Satz'],
+  ]);
+  if (!before.updated_at || changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'lv',
+      projectId,
+      entityType: 'lv',
+      action: before.updated_at ? 'geaendert' : 'angelegt',
+      summary: before.updated_at ? 'Kopfdaten des LV geändert' : 'Kopfdaten des LV angelegt',
+      details: changes.length ? { changes } : null,
+      userId: req.user.id,
+    });
+  }
   res.json({ header: rows[0] });
 });
 
@@ -171,9 +193,9 @@ async function insertTitleNodes(client, projectId, nodes, parentId, startOrder) 
     for (const item of node.items || []) {
       iOrder += 1;
       await client.query(
-        `INSERT INTO lv_items (title_id, position_no, short_text, description, quantity, unit,
+        `INSERT INTO lv_items (title_id, position_no, short_text, description, quantity, unit, hours,
                                unit_price, total_price, position_type, sort_order)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           titleId,
           item.position_no ?? null,
@@ -181,6 +203,7 @@ async function insertTitleNodes(client, projectId, nodes, parentId, startOrder) 
           item.description,
           item.quantity ?? 0,
           item.unit ?? '',
+          item.hours ?? null,
           item.unit_price ?? null,
           item.total_price ?? null,
           POSITION_TYPES.includes(item.position_type) ? item.position_type : 'normal',
@@ -256,6 +279,15 @@ router.post('/import', PLANNER, async (req, res) => {
     const startOrder = mode === 'append' ? Number(maxRes.rows[0].m) || 0 : 0;
     const inserted = await insertTitleNodes(client, projectId, parsed.titles, null, startOrder);
 
+    await logHistory(client, {
+      bereich: 'lv',
+      projectId,
+      entityType: 'lv',
+      action: 'import',
+      summary: `GAEB-Import „${filename}“ (${mode === 'replace' ? 'ersetzt' : 'ergänzt'}): ${inserted.titles} Titel, ${inserted.items} Positionen`,
+      details: { filename, mode, format: parsed.format, titles: inserted.titles, items: inserted.items },
+      userId: req.user.id,
+    });
     await client.query('COMMIT');
     res.status(201).json({
       header: await fetchHeader(projectId),
@@ -314,6 +346,15 @@ router.post('/titles', PLANNER, async (req, res) => {
      RETURNING id, project_id, parent_id, kind, title_no, name, sort_order`,
     [projectId, parentId, kind, titleNo, name]
   );
+  await logHistory(pool, {
+    bereich: 'lv',
+    projectId,
+    entityType: 'titel',
+    entityId: rows[0].id,
+    action: 'angelegt',
+    summary: `Titel angelegt: ${[rows[0].title_no, rows[0].name].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.status(201).json({ title: { ...rows[0], items: [], children: [] } });
 });
 
@@ -347,12 +388,41 @@ router.put('/titles/:id', PLANNER, async (req, res) => {
      RETURNING id, project_id, parent_id, kind, title_no, name, sort_order`,
     [parentId, kind, titleNo, name, id]
   );
+  const changes = describeChanges(existing, rows[0], [
+    ['title_no', 'Nummer'],
+    ['name', 'Bezeichnung'],
+    ['kind', 'Art'],
+    ['parent_id', 'Überordnung'],
+  ]);
+  if (changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'lv',
+      projectId: existing.project_id,
+      entityType: 'titel',
+      entityId: id,
+      action: 'geaendert',
+      summary: `Titel geändert: ${[rows[0].title_no, rows[0].name].filter(Boolean).join(' ')}`,
+      details: { changes },
+      userId: req.user.id,
+    });
+  }
   res.json({ title: rows[0] });
 });
 
 router.delete('/titles/:id', PLANNER, async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM lv_titles WHERE id = $1', [Number(req.params.id)]);
-  if (!rowCount) throw new HttpError(404, 'Titel nicht gefunden.');
+  const id = Number(req.params.id);
+  const existing = (await pool.query('SELECT * FROM lv_titles WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Titel nicht gefunden.');
+  await pool.query('DELETE FROM lv_titles WHERE id = $1', [id]);
+  await logHistory(pool, {
+    bereich: 'lv',
+    projectId: existing.project_id,
+    entityType: 'titel',
+    entityId: id,
+    action: 'geloescht',
+    summary: `Titel gelöscht: ${[existing.title_no, existing.name].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.json({ ok: true });
 });
 
@@ -388,7 +458,7 @@ function parseItemBody(body) {
 router.post('/items', PLANNER, async (req, res) => {
   const titleId = Number(req.body?.title_id);
   if (!titleId) throw new HttpError(400, 'Bitte einen Titel auswählen.');
-  const t = await pool.query('SELECT id FROM lv_titles WHERE id = $1', [titleId]);
+  const t = await pool.query('SELECT id, project_id, title_no FROM lv_titles WHERE id = $1', [titleId]);
   if (!t.rows[0]) throw new HttpError(400, 'Titel nicht gefunden.');
 
   const data = parseItemBody(req.body || {});
@@ -411,13 +481,28 @@ router.post('/items', PLANNER, async (req, res) => {
       data.position_type,
     ]
   );
+  await logHistory(pool, {
+    bereich: 'lv',
+    projectId: t.rows[0].project_id,
+    entityType: 'position',
+    entityId: rows[0].id,
+    action: 'angelegt',
+    summary: `Position angelegt: ${[rows[0].position_no, rows[0].short_text || rows[0].description].filter(Boolean).join(' ')}`,
+    details: { menge: rows[0].quantity, einheit: rows[0].unit, ep: rows[0].unit_price },
+    userId: req.user.id,
+  });
   res.status(201).json({ item: rows[0] });
 });
 
 router.put('/items/:id', PLANNER, async (req, res) => {
   const id = Number(req.params.id);
-  const existing = await pool.query('SELECT id FROM lv_items WHERE id = $1', [id]);
-  if (!existing.rows[0]) throw new HttpError(404, 'Position nicht gefunden.');
+  const existing = (
+    await pool.query(
+      `SELECT i.*, t.project_id FROM lv_items i JOIN lv_titles t ON t.id = i.title_id WHERE i.id = $1`,
+      [id]
+    )
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Position nicht gefunden.');
 
   const data = parseItemBody(req.body || {});
   const { rows } = await pool.query(
@@ -439,13 +524,227 @@ router.put('/items/:id', PLANNER, async (req, res) => {
       id,
     ]
   );
+  const changes = describeChanges(existing, rows[0], [
+    ['position_no', 'OZ'],
+    ['short_text', 'Kurztext'],
+    ['description', 'Langtext'],
+    ['quantity', 'Menge'],
+    ['unit', 'Einheit'],
+    ['unit_price', 'EP'],
+    ['total_price', 'GP'],
+    ['position_type', 'Positionsart'],
+  ]);
+  if (changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'lv',
+      projectId: existing.project_id,
+      entityType: 'position',
+      entityId: id,
+      action: 'geaendert',
+      summary: `Position geändert: ${[rows[0].position_no, rows[0].short_text || rows[0].description].filter(Boolean).join(' ')}`,
+      details: { changes },
+      userId: req.user.id,
+    });
+  }
   res.json({ item: rows[0] });
 });
 
 router.delete('/items/:id', PLANNER, async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM lv_items WHERE id = $1', [Number(req.params.id)]);
-  if (!rowCount) throw new HttpError(404, 'Position nicht gefunden.');
+  const id = Number(req.params.id);
+  const existing = (
+    await pool.query(
+      `SELECT i.id, i.position_no, i.short_text, i.description, t.project_id
+         FROM lv_items i JOIN lv_titles t ON t.id = i.title_id WHERE i.id = $1`,
+      [id]
+    )
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Position nicht gefunden.');
+  await pool.query('DELETE FROM lv_items WHERE id = $1', [id]);
+  await logHistory(pool, {
+    bereich: 'lv',
+    projectId: existing.project_id,
+    entityType: 'position',
+    entityId: id,
+    action: 'geloescht',
+    summary: `Position gelöscht: ${[existing.position_no, existing.short_text || existing.description].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.json({ ok: true });
+});
+
+// --- LV kopieren / Vorlagen / Positionen aus anderem LV übernehmen ---
+
+function countTree(nodes = []) {
+  let titles = 0;
+  let items = 0;
+  for (const node of nodes) {
+    titles += 1;
+    items += (node.items || []).length;
+    const sub = countTree(node.children || []);
+    titles += sub.titles;
+    items += sub.items;
+  }
+  return { titles, items };
+}
+
+// Gewählte Titel (inkl. Untertitel/Positionen) und/oder einzelne Positionen aus einem LV-Baum herausfiltern
+function filterTreeForSelection(nodes, titleIds, itemIds) {
+  const wantTitles = new Set((titleIds || []).map(Number).filter((n) => Number.isInteger(n)));
+  const wantItems = new Set((itemIds || []).map(Number).filter((n) => Number.isInteger(n)));
+  if (wantTitles.size === 0 && wantItems.size === 0) return nodes;
+  const walk = (node) => {
+    if (wantTitles.has(Number(node.id))) return node;
+    const items = (node.items || []).filter((it) => wantItems.has(Number(it.id)));
+    const children = (node.children || []).map(walk).filter(Boolean);
+    if (items.length === 0 && children.length === 0) return null;
+    return { ...node, items, children };
+  };
+  return (nodes || []).map(walk).filter(Boolean);
+}
+
+// LV aus einem anderen Projekt, einer Vorlage oder ausgewählten Titeln/Positionen übernehmen
+router.post('/copy', PLANNER, async (req, res) => {
+  const body = req.body || {};
+  const targetId = Number(body.project_id ?? body.target_project_id);
+  if (!Number.isInteger(targetId) || targetId <= 0) throw new HttpError(400, 'Bitte ein Zielprojekt auswählen.');
+  const mode = body.mode === 'replace' ? 'replace' : 'append';
+  const sourceProjectId = body.source_project_id ? Number(body.source_project_id) : null;
+  const templateId = body.template_id ? Number(body.template_id) : null;
+  if (!sourceProjectId && !templateId) throw new HttpError(400, 'Bitte ein Quell-LV oder eine Vorlage auswählen.');
+  if (sourceProjectId && templateId) throw new HttpError(400, 'Bitte entweder Quell-LV oder Vorlage angeben.');
+  if (sourceProjectId === targetId) throw new HttpError(400, 'Das Zielprojekt darf nicht die Quelle sein.');
+
+  const target = await pool.query('SELECT id FROM projects WHERE id = $1', [targetId]);
+  if (!target.rows[0]) throw new HttpError(404, 'Zielprojekt nicht gefunden.');
+
+  let nodes = [];
+  let sourceLabel = '';
+  let sourceDetails = {};
+  if (sourceProjectId) {
+    const src = (await pool.query('SELECT id, project_number, name FROM projects WHERE id = $1', [sourceProjectId]))
+      .rows[0];
+    if (!src) throw new HttpError(404, 'Quellprojekt nicht gefunden.');
+    nodes = await fetchTitles(sourceProjectId, true);
+    if (nodes.length === 0) throw new HttpError(400, 'Das Quellprojekt hat noch kein Leistungsverzeichnis.');
+    sourceLabel = `LV aus Projekt ${[src.project_number, src.name ? `„${src.name}“` : null].filter(Boolean).join(' ')}`;
+    sourceDetails = { source_project_id: sourceProjectId };
+  } else {
+    const tpl = (await pool.query('SELECT id, name, data FROM lv_vorlagen WHERE id = $1', [templateId])).rows[0];
+    if (!tpl) throw new HttpError(404, 'Vorlage nicht gefunden.');
+    nodes = Array.isArray(tpl.data?.titles) ? tpl.data.titles : [];
+    if (nodes.length === 0) throw new HttpError(400, 'Die Vorlage ist leer.');
+    sourceLabel = `Vorlage „${tpl.name}“`;
+    sourceDetails = { template_id: templateId };
+  }
+
+  const titleIds = Array.isArray(body.title_ids) ? body.title_ids : [];
+  const itemIds = Array.isArray(body.item_ids) ? body.item_ids : [];
+  const hasSelection = titleIds.length > 0 || itemIds.length > 0;
+  const filtered = hasSelection ? filterTreeForSelection(nodes, titleIds, itemIds) : nodes;
+  if (filtered.length === 0) throw new HttpError(400, 'Bitte mindestens einen Titel oder eine Position auswählen.');
+
+  const client = await pool.connect();
+  let inserted;
+  try {
+    await client.query('BEGIN');
+    if (mode === 'replace') await client.query('DELETE FROM lv_titles WHERE project_id = $1', [targetId]);
+    const maxRes = await client.query(
+      'SELECT COALESCE(MAX(sort_order), 0) AS m FROM lv_titles WHERE project_id = $1 AND parent_id IS NULL',
+      [targetId]
+    );
+    const startOrder = mode === 'replace' ? 0 : Number(maxRes.rows[0].m) || 0;
+    inserted = await insertTitleNodes(client, targetId, filtered, null, startOrder);
+    await logHistory(client, {
+      bereich: 'lv',
+      projectId: targetId,
+      entityType: 'lv',
+      action: templateId ? 'vorlage' : hasSelection ? 'uebernommen' : 'kopiert',
+      summary: `${sourceLabel}${hasSelection ? ' (Auswahl)' : ''} übernommen (${mode === 'replace' ? 'ersetzt' : 'ergänzt'}): ${inserted.titles} Titel, ${inserted.items} Positionen`,
+      details: { ...sourceDetails, mode, selection: hasSelection, titles: inserted.titles, items: inserted.items },
+      userId: req.user.id,
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({
+    header: await fetchHeader(targetId),
+    titles: await fetchTitles(targetId, true),
+    imported: inserted,
+  });
+});
+
+// Gespeicherte LV-Vorlagen: Liste (inkl. Baum für die Vorschau/Auswahl)
+router.get('/templates', PLANNER, async (req, res) => {
+  const rows = (
+    await pool.query(
+      `SELECT t.id, t.name, t.note, t.created_by, u.name AS created_by_name, t.created_at, t.updated_at, t.data
+         FROM lv_vorlagen t
+         LEFT JOIN users u ON u.id = t.created_by
+        ORDER BY t.updated_at DESC, t.id DESC`
+    )
+  ).rows;
+  res.json({
+    templates: rows.map(({ data, ...t }) => {
+      const titles = Array.isArray(data?.titles) ? data.titles : [];
+      const counts = countTree(titles);
+      return { ...t, title_count: counts.titles, item_count: counts.items, titles };
+    }),
+  });
+});
+
+// Aktuelles LV eines Projekts als Vorlage speichern
+router.post('/templates', PLANNER, async (req, res) => {
+  const body = req.body || {};
+  const projectId = Number(body.project_id);
+  const name = clean(body.name);
+  const note = clean(body.note);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
+  if (!name) throw new HttpError(400, 'Bitte einen Namen für die Vorlage angeben.');
+  if (name.length > 200) throw new HttpError(400, 'Der Name der Vorlage ist zu lang.');
+  if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz der Vorlage ist zu lang.');
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const titles = await fetchTitles(projectId, true);
+  if (titles.length === 0) throw new HttpError(400, 'Das Leistungsverzeichnis ist leer und kann nicht als Vorlage gespeichert werden.');
+  const counts = countTree(titles);
+  const { rows } = await pool.query(
+    `INSERT INTO lv_vorlagen (name, note, data, created_by) VALUES ($1,$2,$3::jsonb,$4)
+     RETURNING id, name, note, created_at, updated_at`,
+    [name, note, JSON.stringify({ titles }), req.user.id]
+  );
+  res.status(201).json({
+    template: { ...rows[0], title_count: counts.titles, item_count: counts.items, titles },
+  });
+});
+
+router.delete('/templates/:id', PLANNER, async (req, res) => {
+  const id = Number(req.params.id);
+  const { rowCount } = await pool.query('DELETE FROM lv_vorlagen WHERE id = $1', [id]);
+  if (!rowCount) throw new HttpError(404, 'Vorlage nicht gefunden.');
+  res.json({ ok: true });
+});
+
+// Änderungshistorie des Projekt-LV
+router.get('/historie', async (req, res) => {
+  const projectId = Number(req.query.project_id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Bitte project_id angeben.');
+  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
+  const { rows } = await pool.query(
+    `SELECT h.id, h.entity_type, h.entity_id, h.action, h.summary, h.details, h.created_at,
+            h.created_by, u.name AS created_by_name
+       FROM aenderungshistorie h
+       LEFT JOIN users u ON u.id = h.created_by
+      WHERE h.bereich = 'lv' AND h.project_id = $1
+      ORDER BY h.created_at DESC, h.id DESC
+      LIMIT 200`,
+    [projectId]
+  );
+  res.json({ entries: rows });
 });
 
 export default router;

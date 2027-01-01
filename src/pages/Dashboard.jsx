@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { api } from '../lib/api.js';
-import { fmtNum, fmtDateShort, greet, projectProgress, todayISO } from '../lib/format.js';
+import { fmtDate, fmtNum, fmtDateShort, greet, projectProgress, todayISO } from '../lib/format.js';
 import { KALK_STATUS_OPTIONS } from '../lib/kalkulation.js';
 import { Avatar, Loading, StatusBadge } from '../components/ui.jsx';
 
@@ -329,13 +329,13 @@ function AngebotePipelineCard({ pipeline = {} }) {
           <h3>Angebote &amp; Aufträge</h3>
           <p>Status aller Vorkalkulationen im Überblick</p>
         </div>
-        <Link to="/kalkulation" className="link-more">
-          Kalkulation <ArrowRight size={15} />
+        <Link to="/angebote" className="link-more">
+          Übersicht <ArrowRight size={15} />
         </Link>
       </div>
       <div className="dash-pipeline-grid">
         {KALK_STATUS_OPTIONS.map((o) => (
-          <Link key={o.value} to="/kalkulation" className={`dash-pipeline-item dash-tone-${o.tone}`}>
+          <Link key={o.value} to={`/angebote?status=${o.value}`} className={`dash-pipeline-item dash-tone-${o.tone}`}>
             <span className={`badge badge-${o.tone}`}>
               <span className="badge-dot" />
               {o.label}
@@ -348,10 +348,58 @@ function AngebotePipelineCard({ pipeline = {} }) {
         <span>
           {total} {total === 1 ? 'Vorkalkulation' : 'Vorkalkulationen'} insgesamt
         </span>
-        <Link to="/kalkulation" className="inline-link">
-          Zur Kalkulation <ArrowRight size={14} />
+        <Link to="/angebote" className="inline-link">
+          Zu Angeboten &amp; Aufträgen <ArrowRight size={14} />
         </Link>
       </div>
+    </div>
+  );
+}
+
+function DeviceDueCard({ items = [] }) {
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h3>Geräte: Prüfung &amp; Wartung</h3>
+          <p>
+            {items.length === 0
+              ? 'Alle Prüf- und Wartungsfristen sind aktuell'
+              : `${items.length} fällige oder bald fällige ${items.length === 1 ? 'Frist' : 'Fristen'}`}
+          </p>
+        </div>
+        <Link to="/geraete" className="link-more">
+          Geräte <ArrowRight size={15} />
+        </Link>
+      </div>
+      {items.length === 0 ? (
+        <div className="mini-empty">
+          <CheckCircle2 size={16} /> Keine Prüfungen oder Wartungen fällig.
+        </div>
+      ) : (
+        <div className="dash-pending-list">
+          {items.map((it, idx) => (
+            <div key={`${it.device_id}-${it.due_kind}-${idx}`} className="dash-pending-row">
+              <div className="dash-pending-info">
+                <strong>{it.device_name}</strong>
+                <span>
+                  {it.due_kind === 'pruefung' ? 'Prüfung (TÜV/UVV)' : 'Wartung'} · fällig am {fmtDate(it.due_date)}
+                </span>
+              </div>
+              <div className="dash-pending-meta">
+                <span className={`badge badge-${it.overdue ? 'red' : 'amber'}`}>
+                  <span className="badge-dot" />
+                  {it.overdue
+                    ? `${Math.abs(it.days_left)} ${Math.abs(it.days_left) === 1 ? 'Tag' : 'Tage'} überfällig`
+                    : it.days_left === 0
+                      ? 'heute fällig'
+                      : `in ${it.days_left} ${it.days_left === 1 ? 'Tag' : 'Tagen'}`}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -426,6 +474,7 @@ export default function Dashboard() {
   const todayPlan = data.today_planning || [];
   const pendingEntries = data.pending_entries || [];
   const myPlanning = data.my_planning || [];
+  const deviceDue = data.device_due || [];
   const firstName = user.name.split(' ')[0];
   const today = todayISO();
   const hero = HERO_CONFIG[role] || HERO_CONFIG.mitarbeiter;
@@ -532,6 +581,10 @@ export default function Dashboard() {
             />
           </section>
 
+          <section className="dash-grid dash-single">
+            <DeviceDueCard items={deviceDue} />
+          </section>
+
           <section className="dash-grid">
             <WeeklyChartCard week={week} total={stats.week_hours} title="Wochenstunden" subtitle="Alle Mitarbeiter, Mo–So" />
             <TodayTeamCard items={todayPlan} today={today} canPlan={canPlan} />
@@ -589,6 +642,10 @@ export default function Dashboard() {
               pendingHours={stats.pending_hours}
             />
             <TodayTeamCard items={todayPlan} today={today} canPlan={canPlan} />
+          </section>
+
+          <section className="dash-grid dash-single">
+            <DeviceDueCard items={deviceDue} />
           </section>
 
           <section className="dash-grid dash-single">

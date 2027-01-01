@@ -37,6 +37,8 @@ import {
   ClipboardCheck,
   ShoppingCart,
   ExternalLink,
+  History,
+  Copy,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
@@ -45,6 +47,10 @@ import { fmtDate, fmtDateLong, fmtDateShort, fmtEuro, fmtEuroUnit, fmtNum, fmtTi
 import { DEVICE_KIND_MAP } from '../lib/devices.js';
 import ProjectWeather from '../components/ProjectWeather.jsx';
 import ProjectCockpit from '../components/ProjectCockpit.jsx';
+import ProjektAufmass from '../components/ProjektAufmass.jsx';
+import ProjektNachtraege from '../components/ProjektNachtraege.jsx';
+import VerlaufModal from '../components/VerlaufModal.jsx';
+import { LvVorlageModal, LvCopyModal } from '../components/LvToolsModals.jsx';
 import InlinePriceInput from '../components/InlinePriceInput.jsx';
 import LexwareInvoiceModal from '../components/LexwareInvoiceModal.jsx';
 import { MaterialFormModal } from './Materials.jsx';
@@ -3648,6 +3654,9 @@ function ProjectDetailInner({ initialSection = '' }) {
   const [itemModal, setItemModal] = useState(null);
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
+  const [lvCopyOpen, setLvCopyOpen] = useState(false);
+  const [lvVorlageOpen, setLvVorlageOpen] = useState(false);
+  const [lvVerlaufOpen, setLvVerlaufOpen] = useState(false);
   const [btModal, setBtModal] = useState(null);
   const [btRejectDay, setBtRejectDay] = useState(null);
   const [btReview, setBtReview] = useState(null);
@@ -4838,6 +4847,30 @@ function ProjectDetailInner({ initialSection = '' }) {
         onAddFile={(kind, files = null) => setFileUpload({ kind, files })}
       />
 
+      {canPlan && (
+        <CollapsibleCard
+          section="aufmass"
+          icon={<Ruler size={18} />}
+          title="Aufmaß / Mengennachweis"
+          summary="Aufmaßblätter erfassen · Zeilen mit LV-Positionen verknüpfen · Mengen abgleichen"
+          initialOpen={initialSection === 'aufmass'}
+        >
+          <ProjektAufmass projectId={project.id} />
+        </CollapsibleCard>
+      )}
+
+      {canPlan && (
+        <CollapsibleCard
+          section="nachtraege"
+          icon={<FileText size={18} />}
+          title="Nachträge"
+          summary="Nachträge mit Begründung und Status (Entwurf, eingereicht, beauftragt, abgelehnt)"
+          initialOpen={initialSection === 'nachtraege'}
+        >
+          <ProjektNachtraege projectId={project.id} />
+        </CollapsibleCard>
+      )}
+
       <CollapsibleCard
         section="lv"
         icon={<ListChecks size={18} />}
@@ -4878,6 +4911,30 @@ function ProjectDetailInner({ initialSection = '' }) {
               </button>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGaebOpen(true)}>
                 <Upload size={15} /> GAEB importieren
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setLvCopyOpen(true)}
+                title="LV aus einem anderen Projekt, einer Vorlage oder einzelne Positionen übernehmen"
+              >
+                <Copy size={15} /> LV kopieren / übernehmen
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setLvVorlageOpen(true)}
+                disabled={lvPositionCount === 0}
+                title={
+                  lvPositionCount === 0
+                    ? 'Zuerst LV-Positionen anlegen – danach als Vorlage speichern'
+                    : 'Aktuelles LV als Vorlage für andere Projekte speichern'
+                }
+              >
+                <Save size={15} /> Als Vorlage
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLvVerlaufOpen(true)}>
+                <History size={15} /> Verlauf
               </button>
               <button
                 type="button"
@@ -5046,6 +5103,31 @@ function ProjectDetailInner({ initialSection = '' }) {
           existingPositions={lvPositionCount}
           onClose={() => setGaebOpen(false)}
           onSaved={reload}
+        />
+      )}
+
+      {lvCopyOpen && (
+        <LvCopyModal
+          projectId={project.id}
+          onClose={() => setLvCopyOpen(false)}
+          onSaved={(res) => {
+            if (res?.titles) setLvTitles(res.titles);
+            if (res?.header) setLvHeader(res.header);
+            reload();
+          }}
+        />
+      )}
+
+      {lvVorlageOpen && (
+        <LvVorlageModal projectId={project.id} onClose={() => setLvVorlageOpen(false)} onSaved={reload} />
+      )}
+
+      {lvVerlaufOpen && (
+        <VerlaufModal
+          title="Verlauf des Leistungsverzeichnisses"
+          subtitle={`${project.project_number ? `${project.project_number} · ` : ''}${project.name}`}
+          path={`/lv/historie?project_id=${project.id}`}
+          onClose={() => setLvVerlaufOpen(false)}
         />
       )}
 

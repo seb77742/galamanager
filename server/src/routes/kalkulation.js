@@ -20,6 +20,7 @@ import {
   isoDateOnly,
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
+import { logHistory, describeChanges } from '../history.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
 import { generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
 import { sendEfb221Pdf, sendEfb223Pdf } from '../efbPdf.js';
@@ -42,6 +43,12 @@ const router = Router();
 router.use(requireAuth, requireRole('admin', 'bauleiter'));
 
 const PROJECT_COLORS = ['#2f855a', '#0e7490', '#b45309', '#7c3aed', '#be123c', '#4338ca', '#0f766e', '#a16207'];
+const KALK_STATUS_LABELS = {
+  angebot_in_bearbeitung: 'Angebot in Bearbeitung',
+  angebot_abgegeben: 'Angebot abgegeben',
+  auftrag_erhalten: 'Auftrag erhalten',
+  auftrag_nicht_erhalten: 'Auftrag nicht erhalten',
+};
 const TITLE_KINDS = ['los', 'titel', 'untertitel'];
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -740,10 +747,10 @@ router.delete('/stammdaten-positionen/:id', async (req, res) => {
 // --- Kataloge (z. B. je Baustoffhändler / Lieferant) mit Materialien ---
 
 const KATALOG_ARTIKEL_COLUMNS =
-  'id, katalog_id, category, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
+  'id, katalog_id, category, article_no, matchcode, warengruppe, name, unit, unit_price, supplier_address_id, supplier_name, note, sort_order, created_at, updated_at';
 
 function normalizeKatalogArtikel(row) {
-  return { ...row, unit_price: Number(row.unit_price) || 0 };
+  return { ...row, unit_price: Number(row.unit_price) || 0, staffelpreise: [], supplier_address_name: null };
 }
 
 async function fetchKataloge(db = pool, katalogId = null) {
@@ -767,6 +774,41 @@ async function fetchKataloge(db = pool, katalogId = null) {
       [kats.map((k) => k.id)]
     )
   ).rows.map(normalizeKatalogArtikel);
+  if (artikel.length > 0) {
+    const artIds = artikel.map((a) => a.id);
+    // Staffelpreise je Artikel (nach Mindestmenge aufsteigend)
+    const staffelRows = (
+      await db.query(
+        `SELECT id, article_id, min_quantity, unit_price
+           FROM kalkulation_katalog_staffelpreise
+          WHERE article_id = ANY($1::int[])
+          ORDER BY article_id, min_quantity, id`,
+        [artIds]
+      )
+    ).rows;
+    const staffelByArticle = new Map();
+    for (const s of staffelRows) {
+      if (!staffelByArticle.has(s.article_id)) staffelByArticle.set(s.article_id, []);
+      staffelByArticle.get(s.article_id).push({
+        id: s.id,
+        min_quantity: Number(s.min_quantity) || 0,
+        unit_price: Number(s.unit_price) || 0,
+      });
+    }
+    // Lieferanten-Adressen (Name) nachladen
+    const supplierIds = [...new Set(artikel.map((a) => a.supplier_address_id).filter(Boolean))];
+    const supplierNames = new Map();
+    if (supplierIds.length) {
+      const addrRows = (
+        await db.query('SELECT id, name FROM addresses WHERE id = ANY($1::int[])', [supplierIds])
+      ).rows;
+      for (const a of addrRows) supplierNames.set(a.id, a.name);
+    }
+    for (const a of artikel) {
+      a.staffelpreise = staffelByArticle.get(a.id) || [];
+      a.supplier_address_name = a.supplier_address_id ? supplierNames.get(a.supplier_address_id) || null : null;
+    }
+  }
   const byKatalog = new Map();
   for (const a of artikel) {
     if (!byKatalog.has(a.katalog_id)) byKatalog.set(a.katalog_id, []);
@@ -806,7 +848,66 @@ function parseKatalogArtikelBody(body, existing = null) {
   );
   const note = clean(b.note !== undefined ? b.note : existing?.note);
   if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz des Katalogmaterials ist zu lang.');
-  return { category, article_no, name, unit, unit_price, note };
+  const matchcode = clean(b.matchcode !== undefined ? b.matchcode : existing?.matchcode);
+  if (matchcode && matchcode.length > 100) throw new HttpError(400, 'Der Matchcode ist zu lang.');
+  const warengruppe = clean(b.warengruppe !== undefined ? b.warengruppe : existing?.warengruppe);
+  if (warengruppe && warengruppe.length > 100) throw new HttpError(400, 'Die Warengruppe ist zu lang.');
+  let supplier_address_id = existing?.supplier_address_id ?? null;
+  if (b.supplier_address_id !== undefined) {
+    if (b.supplier_address_id === null || b.supplier_address_id === '') supplier_address_id = null;
+    else {
+      const sid = Number(b.supplier_address_id);
+      if (!Number.isInteger(sid) || sid <= 0) throw new HttpError(400, 'Der Lieferant ist ungültig.');
+      supplier_address_id = sid;
+    }
+  }
+  let supplier_name = clean(b.supplier_name !== undefined ? b.supplier_name : existing?.supplier_name);
+  if (supplier_name && supplier_name.length > 200) throw new HttpError(400, 'Der Lieferantenname ist zu lang.');
+
+  // Staffelpreise: undefined = unverändert (bei Update), Array = neu setzen
+  let staffelpreise = null;
+  if (b.staffelpreise !== undefined) {
+    if (!Array.isArray(b.staffelpreise)) throw new HttpError(400, 'Die Staffelpreise müssen als Liste übergeben werden.');
+    const seen = new Set();
+    staffelpreise = b.staffelpreise.map((s, i) => {
+      const q = Number(String(s?.min_quantity ?? '').trim().replace(',', '.'));
+      if (!Number.isFinite(q) || q <= 0 || q > 100000000) {
+        throw new HttpError(400, `Staffelpreis ${i + 1}: Die Mindestmenge muss größer als 0 sein.`);
+      }
+      if (seen.has(q)) throw new HttpError(400, 'Staffelpreise dürfen je Mindestmenge nur einmal vorkommen.');
+      seen.add(q);
+      const p = parsePrice(s?.unit_price, `Staffelpreis ${i + 1}: Der Preis`);
+      return { min_quantity: q, unit_price: p };
+    });
+    staffelpreise.sort((a, b2) => a.min_quantity - b2.min_quantity);
+  }
+  return { category, article_no, matchcode, warengruppe, supplier_address_id, supplier_name, name, unit, unit_price, note, staffelpreise };
+}
+
+// Lieferantenname zur Adresse auflösen (Fallback: übergebener Freitext)
+async function resolveSupplierName(db, data) {
+  if (!data.supplier_address_id) return data.supplier_name || null;
+  const addr = (await db.query('SELECT name FROM addresses WHERE id = $1', [data.supplier_address_id])).rows[0];
+  if (!addr) throw new HttpError(400, 'Der gewählte Lieferant wurde nicht gefunden.');
+  return addr.name;
+}
+
+// Staffelpreise eines Artikels ersetzen
+async function replaceStaffelpreise(db, articleId, staffelpreise) {
+  await db.query('DELETE FROM kalkulation_katalog_staffelpreise WHERE article_id = $1', [articleId]);
+  for (const s of staffelpreise || []) {
+    await db.query(
+      'INSERT INTO kalkulation_katalog_staffelpreise (article_id, min_quantity, unit_price) VALUES ($1,$2,$3)',
+      [articleId, s.min_quantity, s.unit_price]
+    );
+  }
+}
+
+async function recordKatalogPreisHistorie(db, articleId, unitPrice, note, userId) {
+  await db.query(
+    'INSERT INTO kalkulation_katalog_preis_historie (article_id, unit_price, note, changed_by) VALUES ($1,$2,$3,$4)',
+    [articleId, unitPrice, note, userId || null]
+  );
 }
 
 router.get('/kataloge', async (req, res) => {
@@ -852,14 +953,45 @@ router.post('/kataloge/:id/artikel', async (req, res) => {
   const existing = (await pool.query('SELECT id FROM kalkulation_kataloge WHERE id = $1', [id])).rows[0];
   if (!existing) throw new HttpError(404, 'Katalog nicht gefunden.');
   const data = parseKatalogArtikelBody(req.body || {});
-  const { rows } = await pool.query(
-    `INSERT INTO kalkulation_katalog_artikel (katalog_id, category, article_no, name, unit, unit_price, note, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
-     RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-    [id, data.category, data.article_no, data.name, data.unit, data.unit_price, data.note]
-  );
-  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
-  res.status(201).json({ artikel: normalizeKatalogArtikel(rows[0]) });
+  const supplierName = await resolveSupplierName(pool, data);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `INSERT INTO kalkulation_katalog_artikel
+         (katalog_id, category, article_no, matchcode, warengruppe, name, unit, unit_price,
+          supplier_address_id, supplier_name, note, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+               COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
+       RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+      [
+        id,
+        data.category,
+        data.article_no,
+        data.matchcode,
+        data.warengruppe,
+        data.name,
+        data.unit,
+        data.unit_price,
+        data.supplier_address_id,
+        supplierName,
+        data.note,
+      ]
+    );
+    if (data.staffelpreise !== null) await replaceStaffelpreise(client, rows[0].id, data.staffelpreise);
+    await recordKatalogPreisHistorie(client, rows[0].id, data.unit_price, 'Preis angelegt', req.user.id);
+    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+    await client.query('COMMIT');
+    const artikel = normalizeKatalogArtikel(rows[0]);
+    artikel.supplier_address_name = supplierName;
+    artikel.staffelpreise = data.staffelpreise || [];
+    res.status(201).json({ artikel });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
@@ -873,15 +1005,77 @@ router.put('/kataloge/:id/artikel/:artikelId', async (req, res) => {
   ).rows[0];
   if (!existing) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
   const data = parseKatalogArtikelBody(req.body || {}, existing);
+  const supplierName = await resolveSupplierName(pool, data);
+  const oldPrice = Number(existing.unit_price) || 0;
+  const priceChanged = Math.abs(oldPrice - Number(data.unit_price)) > 0.00001;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE kalkulation_katalog_artikel
+          SET category = $1, article_no = $2, matchcode = $3, warengruppe = $4, name = $5, unit = $6,
+              unit_price = $7, supplier_address_id = $8, supplier_name = $9, note = $10, updated_at = now()
+        WHERE id = $11 AND katalog_id = $12
+        RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
+      [
+        data.category,
+        data.article_no,
+        data.matchcode,
+        data.warengruppe,
+        data.name,
+        data.unit,
+        data.unit_price,
+        data.supplier_address_id,
+        supplierName,
+        data.note,
+        artikelId,
+        id,
+      ]
+    );
+    if (data.staffelpreise !== null) await replaceStaffelpreise(client, artikelId, data.staffelpreise);
+    if (priceChanged) {
+      await recordKatalogPreisHistorie(
+        client,
+        artikelId,
+        data.unit_price,
+        `Preis geändert (vorher ${oldPrice.toFixed(2).replace('.', ',')} €)`,
+        req.user.id
+      );
+    }
+    await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
+    await client.query('COMMIT');
+    const artikel = normalizeKatalogArtikel(rows[0]);
+    artikel.supplier_address_name = supplierName;
+    res.json({ artikel });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+// Preis-Historie eines Katalogartikels
+router.get('/kataloge/:id/artikel/:artikelId/historie', async (req, res) => {
+  const id = Number(req.params.id);
+  const artikelId = Number(req.params.artikelId);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(artikelId) || artikelId <= 0) {
+    throw new HttpError(400, 'Katalog- oder Artikel-ID ist ungültig.');
+  }
+  const art = (
+    await pool.query('SELECT id FROM kalkulation_katalog_artikel WHERE id = $1 AND katalog_id = $2', [artikelId, id])
+  ).rows[0];
+  if (!art) throw new HttpError(404, 'Katalogsartikel nicht gefunden.');
   const { rows } = await pool.query(
-    `UPDATE kalkulation_katalog_artikel
-        SET category = $1, article_no = $2, name = $3, unit = $4, unit_price = $5, note = $6, updated_at = now()
-      WHERE id = $7 AND katalog_id = $8
-      RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-    [data.category, data.article_no, data.name, data.unit, data.unit_price, data.note, artikelId, id]
+    `SELECT h.id, h.article_id, h.unit_price, h.note, h.changed_by, u.name AS changed_by_name, h.changed_at
+       FROM kalkulation_katalog_preis_historie h
+       LEFT JOIN users u ON u.id = h.changed_by
+      WHERE h.article_id = $1
+      ORDER BY h.changed_at DESC, h.id DESC
+      LIMIT 100`,
+    [artikelId]
   );
-  await pool.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);
-  res.json({ artikel: normalizeKatalogArtikel(rows[0]) });
+  res.json({ entries: rows.map((r) => ({ ...r, unit_price: Number(r.unit_price) || 0 })) });
 });
 
 // Katalogeintrag zurück in die Kostenarten-Stammdaten verschieben
@@ -1123,6 +1317,15 @@ router.post('/', async (req, res) => {
         req.user.id,
       ]
     );
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId: rows[0].id,
+      entityType: 'kalkulation',
+      entityId: rows[0].id,
+      action: 'angelegt',
+      summary: `Vorkalkulation ${number} angelegt: ${data.title}`,
+      userId: req.user.id,
+    });
     await client.query('COMMIT');
     res.status(201).json(await fetchKalkulationDetail(rows[0].id));
   } catch (err) {
@@ -1269,6 +1472,15 @@ router.post('/:id/titles', async (req, res) => {
     [kalkulationId, data.parent_id, data.kind, data.title_no, data.name, sortOrder]
   );
   await touchKalkulation(pool, kalkulationId);
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    kalkulationId,
+    entityType: 'titel',
+    entityId: rows[0].id,
+    action: 'angelegt',
+    summary: `Titel angelegt: ${[rows[0].title_no, rows[0].name].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.status(201).json({ title: { ...rows[0], items: [], children: [] } });
 });
 
@@ -1288,6 +1500,24 @@ router.put('/:id/titles/:titleId', async (req, res) => {
     [data.parent_id, data.kind, data.title_no, data.name, titleId, kalkulationId]
   );
   await touchKalkulation(pool, kalkulationId);
+  const changes = describeChanges(existing, rows[0], [
+    ['title_no', 'Nummer'],
+    ['name', 'Bezeichnung'],
+    ['kind', 'Art'],
+    ['parent_id', 'Überordnung'],
+  ]);
+  if (changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'kalkulation',
+      kalkulationId,
+      entityType: 'titel',
+      entityId: titleId,
+      action: 'geaendert',
+      summary: `Titel geändert: ${[rows[0].title_no, rows[0].name].filter(Boolean).join(' ')}`,
+      details: { changes },
+      userId: req.user.id,
+    });
+  }
   res.json({ title: rows[0] });
 });
 
@@ -1295,12 +1525,21 @@ router.delete('/:id/titles/:titleId', async (req, res) => {
   const kalkulationId = Number(req.params.id);
   const titleId = Number(req.params.titleId);
   await requireKalkulation(kalkulationId);
-  const { rowCount } = await pool.query('DELETE FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [
-    titleId,
-    kalkulationId,
-  ]);
-  if (!rowCount) throw new HttpError(404, 'Titel nicht gefunden.');
+  const existing = (
+    await pool.query('SELECT * FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [titleId, kalkulationId])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Titel nicht gefunden.');
+  await pool.query('DELETE FROM kalkulation_titles WHERE id = $1 AND kalkulation_id = $2', [titleId, kalkulationId]);
   await touchKalkulation(pool, kalkulationId);
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    kalkulationId,
+    entityType: 'titel',
+    entityId: titleId,
+    action: 'geloescht',
+    summary: `Titel gelöscht: ${[existing.title_no, existing.name].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.json({ ok: true });
 });
 
@@ -1620,6 +1859,16 @@ router.post('/:id/positions', async (req, res) => {
       components.push(normalizeComponentRow(compRes.rows[0]));
     }
     await touchKalkulation(client, kalkulationId);
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId,
+      entityType: 'position',
+      entityId: positionRow.id,
+      action: 'angelegt',
+      summary: `Position angelegt: ${[positionRow.position_no, positionRow.short_text || positionRow.description].filter(Boolean).join(' ')}`,
+      details: { menge: positionRow.quantity, einheit: positionRow.unit, bestandteile: components.length },
+      userId: req.user.id,
+    });
     await client.query('COMMIT');
     res.status(201).json({ position: { ...normalizePositionRow(positionRow), components } });
   } catch (err) {
@@ -1660,6 +1909,27 @@ router.put('/:id/positions/:positionId', async (req, res) => {
     ]
   );
   await touchKalkulation(pool, kalkulationId);
+  const changes = describeChanges(existing, rows[0], [
+    ['position_no', 'OZ'],
+    ['short_text', 'Kurztext'],
+    ['description', 'Langtext'],
+    ['quantity', 'Menge'],
+    ['unit', 'Einheit'],
+    ['position_type', 'Positionsart'],
+    ['price_override', 'EP (manuell)'],
+  ]);
+  if (changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'kalkulation',
+      kalkulationId,
+      entityType: 'position',
+      entityId: positionId,
+      action: 'geaendert',
+      summary: `Position geändert: ${[rows[0].position_no, rows[0].short_text || rows[0].description].filter(Boolean).join(' ')}`,
+      details: { changes },
+      userId: req.user.id,
+    });
+  }
   res.json({ position: normalizePositionRow(rows[0]) });
 });
 
@@ -1667,12 +1937,27 @@ router.delete('/:id/positions/:positionId', async (req, res) => {
   const kalkulationId = Number(req.params.id);
   const positionId = Number(req.params.positionId);
   await requireKalkulation(kalkulationId);
-  const { rowCount } = await pool.query(
-    'DELETE FROM kalkulation_positions WHERE id = $1 AND kalkulation_id = $2',
-    [positionId, kalkulationId]
-  );
-  if (!rowCount) throw new HttpError(404, 'Position nicht gefunden.');
+  const existing = (
+    await pool.query('SELECT * FROM kalkulation_positions WHERE id = $1 AND kalkulation_id = $2', [
+      positionId,
+      kalkulationId,
+    ])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Position nicht gefunden.');
+  await pool.query('DELETE FROM kalkulation_positions WHERE id = $1 AND kalkulation_id = $2', [
+    positionId,
+    kalkulationId,
+  ]);
   await touchKalkulation(pool, kalkulationId);
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    kalkulationId,
+    entityType: 'position',
+    entityId: positionId,
+    action: 'geloescht',
+    summary: `Position gelöscht: ${[existing.position_no, existing.short_text || existing.description].filter(Boolean).join(' ')}`,
+    userId: req.user.id,
+  });
   res.json({ ok: true });
 });
 
@@ -1861,6 +2146,15 @@ router.post('/:id/positions/:positionId/components', async (req, res) => {
     [positionId, data.category, data.stammdaten_id, data.description, data.quantity, data.unit, data.unit_cost, sortOrder]
   );
   await touchKalkulation(pool, kalkulationId);
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    kalkulationId,
+    entityType: 'bestandteil',
+    entityId: rows[0].id,
+    action: 'angelegt',
+    summary: `Bestandteil angelegt: ${data.description} (${data.quantity} ${data.unit} × ${data.unit_cost} €)`,
+    userId: req.user.id,
+  });
   res.status(201).json({ component: normalizeComponentRow(rows[0]) });
 });
 
@@ -1943,6 +2237,25 @@ router.put('/:id/positions/:positionId/components/:componentId', async (req, res
     ]
   );
   await touchKalkulation(pool, kalkulationId);
+  const compChanges = describeChanges(existing, rows[0], [
+    ['category', 'Kostenart'],
+    ['description', 'Bezeichnung'],
+    ['quantity', 'Menge'],
+    ['unit', 'Einheit'],
+    ['unit_cost', 'Einzelpreis'],
+  ]);
+  if (compChanges.length > 0) {
+    await logHistory(pool, {
+      bereich: 'kalkulation',
+      kalkulationId,
+      entityType: 'bestandteil',
+      entityId: componentId,
+      action: 'geaendert',
+      summary: `Bestandteil geändert: ${rows[0].description}`,
+      details: { changes: compChanges },
+      userId: req.user.id,
+    });
+  }
   res.json({ component: normalizeComponentRow(rows[0]) });
 });
 
@@ -1952,12 +2265,21 @@ router.delete('/:id/positions/:positionId/components/:componentId', async (req, 
   const componentId = Number(req.params.componentId);
   await requireKalkulation(kalkulationId);
   await requirePosition(pool, kalkulationId, positionId);
-  const { rowCount } = await pool.query(
-    'DELETE FROM kalkulation_components WHERE id = $1 AND position_id = $2',
-    [componentId, positionId]
-  );
-  if (!rowCount) throw new HttpError(404, 'Bestandteil nicht gefunden.');
+  const existing = (
+    await pool.query('SELECT * FROM kalkulation_components WHERE id = $1 AND position_id = $2', [componentId, positionId])
+  ).rows[0];
+  if (!existing) throw new HttpError(404, 'Bestandteil nicht gefunden.');
+  await pool.query('DELETE FROM kalkulation_components WHERE id = $1 AND position_id = $2', [componentId, positionId]);
   await touchKalkulation(pool, kalkulationId);
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    kalkulationId,
+    entityType: 'bestandteil',
+    entityId: componentId,
+    action: 'geloescht',
+    summary: `Bestandteil gelöscht: ${existing.description}`,
+    userId: req.user.id,
+  });
   res.json({ ok: true });
 });
 
@@ -2098,6 +2420,15 @@ router.post('/:id/import', async (req, res) => {
     );
     const startOrder = mode === 'append' ? Number(maxRes.rows[0].m) || 0 : 0;
     const inserted = await insertGaebTree(client, kalkulationId, parsed.titles, null, startOrder);
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId,
+      entityType: 'kalkulation',
+      action: 'import',
+      summary: `GAEB-Import „${filename}“ (${mode === 'replace' ? 'ersetzt' : 'ergänzt'}): ${inserted.titles} Titel, ${inserted.positions} Positionen`,
+      details: { filename, mode, format: parsed.format, titles: inserted.titles, positions: inserted.positions },
+      userId: req.user.id,
+    });
     await client.query('COMMIT');
     const detail = await fetchKalkulationDetail(kalkulationId);
     res.status(201).json({
@@ -2453,6 +2784,25 @@ router.post('/:id/auftrag', async (req, res) => {
         note: `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
       });
     }
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId: id,
+      entityType: 'kalkulation',
+      entityId: id,
+      action: 'auftrag',
+      summary: `Als Auftrag übernommen: Projekt ${projectNumber} „${kalk.title}“ angelegt`,
+      details: { project_id: projectId, project_number: projectNumber },
+      userId: req.user.id,
+    });
+    await logHistory(client, {
+      bereich: 'lv',
+      projectId,
+      entityType: 'lv',
+      action: 'uebernommen',
+      summary: `LV aus Vorkalkulation ${kalk.kalkulation_number} übernommen (Auftragserteilung)`,
+      details: { kalkulation_id: id, kalkulation_number: kalk.kalkulation_number },
+      userId: req.user.id,
+    });
     await client.query('COMMIT');
     const detail = await fetchKalkulationDetail(id);
     res.status(201).json(detail);
@@ -2981,6 +3331,349 @@ router.get('/:id/preisspiegel-pdf', async (req, res) => {
   res.send(pdf);
 });
 
+// --- Angebotsübersicht & Auftragsbestand ---
+
+router.get('/uebersicht', async (req, res) => {
+  const rows = (await pool.query(`${KALK_SELECT} ORDER BY k.created_at DESC, k.id DESC`)).rows;
+  const docRows = (
+    await pool.query(
+      `SELECT kalkulation_id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date
+         FROM kalkulation_documents ORDER BY id`
+    )
+  ).rows;
+  const docsByKalk = new Map();
+  for (const d of docRows) {
+    if (!docsByKalk.has(d.kalkulation_id)) docsByKalk.set(d.kalkulation_id, {});
+    docsByKalk.get(d.kalkulation_id)[d.doc_type] = { doc_number: d.doc_number, doc_date: d.doc_date };
+  }
+  const nachtragRows = (
+    await pool.query(
+      `SELECT project_id, COUNT(*)::int AS count, COALESCE(SUM(total_price), 0) AS sum
+         FROM lv_nachtraege WHERE status = 'beauftragt' AND project_id IS NOT NULL GROUP BY project_id`
+    )
+  ).rows;
+  const nachtragByProject = new Map(nachtragRows.map((r) => [r.project_id, { count: r.count, sum: Number(r.sum) || 0 }]));
+
+  let kalkulationen = [];
+  if (rows.length > 0) {
+    const ids = rows.map((r) => r.id);
+    const { positionRows, componentsByPosition } = await fetchTreeRows(pool, ids);
+    const posByKalk = new Map();
+    for (const p of positionRows) {
+      if (!posByKalk.has(p.kalkulation_id)) posByKalk.set(p.kalkulation_id, []);
+      posByKalk.get(p.kalkulation_id).push({ ...p, components: componentsByPosition.get(p.id) || [] });
+    }
+    kalkulationen = rows.map((row) => {
+      const kalk = normalizeKalkulation(row);
+      const calc = calcKalkulation(kalk, posByKalk.get(row.id) || []);
+      const docs = docsByKalk.get(row.id) || {};
+      const lastOffer = docs.angebot || docs.kostenvoranschlag || null;
+      return {
+        id: row.id,
+        kalkulation_number: row.kalkulation_number,
+        title: row.title,
+        client_name: row.client_name,
+        site_address: row.site_address,
+        status: kalk.status,
+        project_id: row.project_id,
+        project_number: row.project_number,
+        project_name: row.linked_project_name,
+        project_status: row.project_status,
+        auftrag_datum: row.auftrag_datum,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        position_count: calc.position_count,
+        open_count: calc.open_position_count,
+        net_total: calc.net_total,
+        gross_total: calc.gross_total,
+        lohn_hours: calc.lohn_hours,
+        angebot_doc_number: lastOffer?.doc_number || null,
+        angebot_doc_date: lastOffer?.doc_date || null,
+        auftragsbestaetigung_doc_number: docs.auftragsbestaetigung?.doc_number || null,
+        nachtrag_count: row.project_id ? nachtragByProject.get(row.project_id)?.count || 0 : 0,
+        nachtrag_sum: row.project_id ? round2(nachtragByProject.get(row.project_id)?.sum || 0) : 0,
+      };
+    });
+  }
+
+  const counts = Object.fromEntries(KALK_STATUSES.map((s) => [s, 0]));
+  const sums = Object.fromEntries(KALK_STATUSES.map((s) => [s, 0]));
+  for (const k of kalkulationen) {
+    counts[k.status] = (counts[k.status] || 0) + 1;
+    sums[k.status] = round2((sums[k.status] || 0) + (Number(k.net_total) || 0));
+  }
+  const orderedProjects = new Set(
+    kalkulationen.filter((k) => k.status === 'auftrag_erhalten' && k.project_id).map((k) => k.project_id)
+  );
+  let orderedNachtraege = 0;
+  for (const pid of orderedProjects) orderedNachtraege += nachtragByProject.get(pid)?.sum || 0;
+  const summary = {
+    counts,
+    sums,
+    auftragsbestand: round2(sums.auftrag_erhalten + orderedNachtraege),
+    auftragsbestand_kalkulationen: sums.auftrag_erhalten,
+    auftragsbestand_nachtraege: round2(orderedNachtraege),
+    angebotssumme_offen: sums.angebot_abgegeben,
+    angebotssumme_bearbeitung: sums.angebot_in_bearbeitung,
+    angebote_gesamt: kalkulationen.length,
+    auftraege_count: counts.auftrag_erhalten,
+    angebote_abgegeben_count: counts.angebot_abgegeben,
+  };
+  res.json({ kalkulationen, summary });
+});
+
+// --- Kalkulation kopieren / Positionen aus anderem LV übernehmen / Historie ---
+
+// Gefilterten Baum (nach Titel-IDs und Positions-IDs) zurückgeben; leere Auswahl = ganzer Baum
+function filterKalkTree(nodes, titleIds, positionIds) {
+  const wantTitles = new Set((titleIds || []).map(Number).filter((n) => Number.isInteger(n)));
+  const wantPositions = new Set((positionIds || []).map(Number).filter((n) => Number.isInteger(n)));
+  if (wantTitles.size === 0 && wantPositions.size === 0) return nodes;
+  const walk = (node) => {
+    if (wantTitles.has(Number(node.id))) return node;
+    const items = (node.items || []).filter((it) => wantPositions.has(Number(it.id)));
+    const children = (node.children || []).map(walk).filter(Boolean);
+    if (items.length === 0 && children.length === 0) return null;
+    return { ...node, items, children };
+  };
+  return (nodes || []).map(walk).filter(Boolean);
+}
+
+// Titel/Positionen (inkl. Bestandteile) in eine Kalkulation einfügen; gibt Anzahl zurück
+async function insertKalkTree(db, kalkulationId, nodes, parentId, startOrder) {
+  let order = startOrder;
+  let titles = 0;
+  let positions = 0;
+  for (const node of nodes || []) {
+    order += 1;
+    const kind = TITLE_KINDS.includes(node.kind) ? node.kind : parentId ? 'untertitel' : 'titel';
+    const tr = await db.query(
+      `INSERT INTO kalkulation_titles (kalkulation_id, parent_id, kind, title_no, name, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [kalkulationId, parentId, kind, node.title_no ?? null, node.name || 'Titel', order]
+    );
+    const titleId = tr.rows[0].id;
+    titles += 1;
+    let pOrder = 0;
+    for (const it of node.items || []) {
+      pOrder += 1;
+      positions += 1;
+      const priceOverride = it.price_override !== undefined ? it.price_override : it.unit_price ?? null;
+      const ansatzOverride = it.ansatz_override ? JSON.stringify(it.ansatz_override) : null;
+      const pr = await db.query(
+        `INSERT INTO kalkulation_positions (
+           kalkulation_id, title_id, position_no, short_text, description, quantity, unit, position_type,
+           sort_order, ansatz_override, price_override)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING id`,
+        [
+          kalkulationId,
+          titleId,
+          it.position_no ?? null,
+          it.short_text ?? null,
+          it.description || it.short_text || `Position ${pOrder}`,
+          it.quantity ?? 0,
+          it.unit ?? '',
+          POSITION_TYPES.includes(it.position_type) ? it.position_type : 'normal',
+          pOrder,
+          ansatzOverride,
+          priceOverride === undefined ? null : priceOverride,
+        ]
+      );
+      for (const c of it.components || []) {
+        await db.query(
+          `INSERT INTO kalkulation_components (
+             position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [pr.rows[0].id, c.category, c.stammdaten_id ?? null, c.description, c.quantity ?? 0, c.unit ?? '', c.unit_cost ?? 0, c.sort_order ?? pOrder]
+        );
+      }
+    }
+    if (node.children?.length) {
+      const sub = await insertKalkTree(db, kalkulationId, node.children, titleId, 0);
+      titles += sub.titles;
+      positions += sub.positions;
+    }
+  }
+  return { titles, positions };
+}
+
+// Vorkalkulation als Kopie anlegen (Kopf, Ansatz, LV inkl. Positionen und Bestandteilen)
+router.post('/:id/copy', async (req, res) => {
+  const sourceId = Number(req.params.id);
+  if (!Number.isInteger(sourceId) || sourceId <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  const source = (await pool.query('SELECT * FROM kalkulationen WHERE id = $1', [sourceId])).rows[0];
+  if (!source) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const body = req.body || {};
+  const title = clean(body.title) || `${source.title} (Kopie)`.slice(0, 200);
+  if (title.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
+  const { titleRows, positionRows, componentsByPosition } = await fetchTreeRows(pool, sourceId);
+  const nodes = buildTitleTree(
+    titleRows,
+    positionRows.map((p) => ({ ...p, components: componentsByPosition.get(p.id) || [] }))
+  );
+  const client = await pool.connect();
+  let newId;
+  try {
+    await client.query('BEGIN');
+    const number = await nextKalkulationNumber(client);
+    const ins = await client.query(
+      `INSERT INTO kalkulationen (
+         kalkulation_number, title, client_name, client_address, site_address, description, note,
+         bidder, tender_number, phase, project_name, service_name, tender_date,
+         vat_rate, currency, arbeitsbereich_id, ansatz, component_basis, status, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20)
+       RETURNING id`,
+      [
+        number,
+        title,
+        source.client_name,
+        source.client_address,
+        source.site_address,
+        source.description,
+        source.note,
+        source.bidder,
+        source.tender_number,
+        source.phase,
+        source.project_name,
+        source.service_name,
+        source.tender_date,
+        source.vat_rate,
+        source.currency || 'EUR',
+        source.arbeitsbereich_id,
+        JSON.stringify(normalizeStoredAnsatz(source.ansatz)),
+        source.component_basis || 'einheit',
+        'angebot_in_bearbeitung',
+        req.user.id,
+      ]
+    );
+    newId = ins.rows[0].id;
+    const inserted = await insertKalkTree(client, newId, nodes, null, 0);
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId: newId,
+      entityType: 'kalkulation',
+      entityId: newId,
+      action: 'kopiert',
+      summary: `Kopie aus Vorkalkulation ${source.kalkulation_number} „${source.title}“ erstellt (${inserted.titles} Titel, ${inserted.positions} Positionen)`,
+      details: { source_kalkulation_id: sourceId, source_number: source.kalkulation_number },
+      userId: req.user.id,
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json(await fetchKalkulationDetail(newId));
+});
+
+// Titel/Positionen aus einem anderen LV (andere Vorkalkulation oder Projekt-LV) übernehmen
+router.post('/:id/import-positions', async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  const target = (await pool.query('SELECT * FROM kalkulationen WHERE id = $1', [targetId])).rows[0];
+  if (!target) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const body = req.body || {};
+  const sourceKalkId = body.source_kalkulation_id ? Number(body.source_kalkulation_id) : null;
+  const sourceProjectId = body.source_project_id ? Number(body.source_project_id) : null;
+  if (!sourceKalkId && !sourceProjectId) throw new HttpError(400, 'Bitte ein Quell-LV auswählen.');
+  if (sourceKalkId && sourceProjectId) throw new HttpError(400, 'Bitte entweder eine Vorkalkulation oder ein Projekt-LV als Quelle angeben.');
+  if (sourceKalkId === targetId) throw new HttpError(400, 'Die Vorkalkulation kann nicht aus sich selbst übernehmen.');
+
+  const titleIds = Array.isArray(body.title_ids) ? body.title_ids : [];
+  const positionIds = Array.isArray(body.position_ids) ? body.position_ids : [];
+
+  let nodes = [];
+  let sourceLabel = '';
+  let sourceDetails = {};
+  if (sourceKalkId) {
+    const src = (await pool.query('SELECT id, kalkulation_number, title FROM kalkulationen WHERE id = $1', [sourceKalkId]))
+      .rows[0];
+    if (!src) throw new HttpError(404, 'Quell-Vorkalkulation nicht gefunden.');
+    const { titleRows, positionRows, componentsByPosition } = await fetchTreeRows(pool, sourceKalkId);
+    nodes = buildTitleTree(
+      titleRows,
+      positionRows.map((p) => ({ ...p, components: componentsByPosition.get(p.id) || [] }))
+    );
+    sourceLabel = `Vorkalkulation ${src.kalkulation_number} „${src.title}“`;
+    sourceDetails = { source_kalkulation_id: sourceKalkId };
+  } else {
+    const src = (await pool.query('SELECT id, project_number, name FROM projects WHERE id = $1', [sourceProjectId])).rows[0];
+    if (!src) throw new HttpError(404, 'Quellprojekt nicht gefunden.');
+    const titles = (
+      await pool.query(
+        `SELECT id, project_id, parent_id, kind, title_no, name, sort_order
+           FROM lv_titles WHERE project_id = $1 ORDER BY sort_order, id`,
+        [sourceProjectId]
+      )
+    ).rows;
+    const items = (
+      await pool.query(
+        `SELECT i.id, i.title_id, i.position_no, i.short_text, i.description, i.quantity, i.unit,
+                i.position_type, i.sort_order, i.unit_price
+           FROM lv_items i JOIN lv_titles t ON t.id = i.title_id
+          WHERE t.project_id = $1 ORDER BY i.sort_order, i.id`,
+        [sourceProjectId]
+      )
+    ).rows;
+    nodes = buildTitleTree(titles, items.map((it) => ({ ...it, price_override: it.unit_price ?? null })));
+    sourceLabel = `Projekt-LV ${[src.project_number, src.name ? `„${src.name}“` : null].filter(Boolean).join(' ')}`;
+    sourceDetails = { source_project_id: sourceProjectId };
+  }
+
+  const hasSelection = titleIds.length > 0 || positionIds.length > 0;
+  const filtered = filterKalkTree(nodes, titleIds, positionIds);
+  if (!filtered.length) throw new HttpError(400, 'Bitte mindestens einen Titel oder eine Position auswählen.');
+  if (!hasSelection && filtered.length === 0) throw new HttpError(400, 'Die Quelle enthält kein LV.');
+
+  const client = await pool.connect();
+  let inserted;
+  try {
+    await client.query('BEGIN');
+    const maxRes = await client.query(
+      'SELECT COALESCE(MAX(sort_order), 0) AS m FROM kalkulation_titles WHERE kalkulation_id = $1 AND parent_id IS NULL',
+      [targetId]
+    );
+    inserted = await insertKalkTree(client, targetId, filtered, null, Number(maxRes.rows[0].m) || 0);
+    await touchKalkulation(client, targetId);
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      kalkulationId: targetId,
+      entityType: 'lv',
+      action: 'uebernommen',
+      summary: `Positionen aus ${sourceLabel}${hasSelection ? ' (Auswahl)' : ''} übernommen: ${inserted.titles} Titel, ${inserted.positions} Positionen`,
+      details: { ...sourceDetails, selection: hasSelection, titles: inserted.titles, positions: inserted.positions },
+      userId: req.user.id,
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.status(201).json({ ...(await fetchKalkulationDetail(targetId)), imported: inserted });
+});
+
+// Änderungshistorie einer Vorkalkulation
+router.get('/:id/historie', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
+  await requireKalkulation(id);
+  const { rows } = await pool.query(
+    `SELECT h.id, h.entity_type, h.entity_id, h.action, h.summary, h.details, h.created_at,
+            h.created_by, u.name AS created_by_name
+       FROM aenderungshistorie h
+       LEFT JOIN users u ON u.id = h.created_by
+      WHERE h.bereich = 'kalkulation' AND h.kalkulation_id = $1
+      ORDER BY h.created_at DESC, h.id DESC
+      LIMIT 200`,
+    [id]
+  );
+  res.json({ entries: rows });
+});
+
 // --- Detail, Bearbeiten, Löschen ---
 
 router.get('/:id', async (req, res) => {
@@ -2999,11 +3692,23 @@ router.put('/:id/status', async (req, res) => {
   if (!KALK_STATUSES.includes(status)) {
     throw new HttpError(400, 'Bitte einen gültigen Status auswählen.');
   }
+  const existing = await requireKalkulation(id);
   const { rows } = await pool.query(
     'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
     [status, id]
   );
-  if (!rows[0]) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  if (existing.status !== rows[0].status) {
+    await logHistory(pool, {
+      bereich: 'kalkulation',
+      kalkulationId: id,
+      entityType: 'kalkulation',
+      entityId: id,
+      action: 'status',
+      summary: `Status geändert: ${KALK_STATUS_LABELS[existing.status] || existing.status} → ${KALK_STATUS_LABELS[rows[0].status] || rows[0].status}`,
+      details: { from: existing.status, to: rows[0].status },
+      userId: req.user.id,
+    });
+  }
   res.json({ id: rows[0].id, status: rows[0].status });
 });
 
@@ -3022,13 +3727,14 @@ router.put('/:id', async (req, res) => {
     arbeitsbereichId = ab ? ab.id : null;
   }
   const data = parseKalkBody(b, existing, ansatz);
-  await pool.query(
+  const { rows: updatedRows } = await pool.query(
     `UPDATE kalkulationen
         SET title = $1, client_name = $2, client_address = $3, site_address = $4, description = $5, note = $6,
             vat_rate = $7, arbeitsbereich_id = $8, ansatz = $9::jsonb,
             bidder = $10, tender_number = $11, phase = $12, currency = $13,
             project_name = $14, service_name = $15, tender_date = $16, updated_at = now()
-      WHERE id = $17`,
+      WHERE id = $17
+      RETURNING *`,
     [
       data.title,
       data.client_name,
@@ -3049,14 +3755,54 @@ router.put('/:id', async (req, res) => {
       id,
     ]
   );
+  const updated = updatedRows[0];
+  const changes = describeChanges(existing, updated, [
+    ['title', 'Bezeichnung'],
+    ['client_name', 'Kunde / Auftraggeber'],
+    ['client_address', 'Anschrift'],
+    ['site_address', 'Baustellenadresse'],
+    ['description', 'Beschreibung'],
+    ['note', 'Hinweise'],
+    ['vat_rate', 'USt.-Satz'],
+    ['bidder', 'Bieter'],
+    ['tender_number', 'Vergabenummer'],
+    ['phase', 'Phase'],
+    ['currency', 'Währung'],
+    ['project_name', 'Baumaßnahme'],
+    ['service_name', 'Leistung'],
+    ['tender_date', 'Angebotsdatum'],
+    ['arbeitsbereich_id', 'Arbeitsbereich'],
+  ]);
+  const ansatzChanged = JSON.stringify(normalizeStoredAnsatz(existing.ansatz)) !== JSON.stringify(data.ansatz);
+  if (ansatzChanged) changes.push('Kalkulationsansatz: geändert');
+  if (changes.length > 0) {
+    await logHistory(pool, {
+      bereich: 'kalkulation',
+      kalkulationId: id,
+      entityType: 'kalkulation',
+      entityId: id,
+      action: 'geaendert',
+      summary: `Vorkalkulation geändert: ${data.title}`,
+      details: { changes },
+      userId: req.user.id,
+    });
+  }
   res.json(await fetchKalkulationDetail(id));
 });
 
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
-  const { rowCount } = await pool.query('DELETE FROM kalkulationen WHERE id = $1', [id]);
-  if (!rowCount) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  const existing = (await pool.query('SELECT id, kalkulation_number, title FROM kalkulationen WHERE id = $1', [id])).rows[0];
+  if (!existing) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+  await logHistory(pool, {
+    bereich: 'kalkulation',
+    entityType: 'kalkulation',
+    action: 'geloescht',
+    summary: `Vorkalkulation gelöscht: ${existing.kalkulation_number} „${existing.title}“`,
+    userId: req.user.id,
+  });
+  await pool.query('DELETE FROM kalkulationen WHERE id = $1', [id]);
   res.json({ ok: true });
 });
 

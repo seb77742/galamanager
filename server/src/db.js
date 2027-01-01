@@ -2,6 +2,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import { defaultAnsatz, KALK_CATEGORY_KEYS } from './kalkulationCalc.js';
+import { ensureCommissionedNachtragLv } from './nachtragLv.js';
 
 // --- Typ-Parser: numeric/int8 als Number, date als 'YYYY-MM-DD'-String ---
 pg.types.setTypeParser(1700, (v) => parseFloat(v));
@@ -1096,6 +1097,11 @@ ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_type TEXT NOT N
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_pct NUMERIC(6,2);
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_days INTEGER;
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS payment_terms_text TEXT;
+-- Kopierte Nachtrags-Leistungsverzeichnisse im Projekt-LV (Herkunft: Nachtrag-Kalkulation)
+ALTER TABLE lv_titles ADD COLUMN IF NOT EXISTS nachtrag_kalkulation_id INTEGER REFERENCES kalkulationen(id) ON DELETE SET NULL;
+ALTER TABLE lv_items ADD COLUMN IF NOT EXISTS nachtrag_kalkulation_id INTEGER REFERENCES kalkulationen(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_lv_titles_nachtrag ON lv_titles(nachtrag_kalkulation_id);
+CREATE INDEX IF NOT EXISTS idx_lv_items_nachtrag ON lv_items(nachtrag_kalkulation_id);
 
 -- Änderungshistorie für LV und Kalkulation (wer, wann, was)
 CREATE TABLE IF NOT EXISTS aenderungshistorie (
@@ -1676,6 +1682,7 @@ export async function initDb() {
   try {
     await client.query(SCHEMA);
     await migrateLegacyNachtraege(client);
+    await ensureCommissionedNachtragLv(client);
     await migrateLegacyKalkulationItems(client);
     await migrateComponentBasis(client);
     await migrateKalkulationAnsatz(client);

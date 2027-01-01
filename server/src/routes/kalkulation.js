@@ -20,6 +20,7 @@ import {
 } from '../kalkulationCalc.js';
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { logHistory, describeChanges } from '../history.js';
+import { syncNachtragLv, removeNachtragLvCopy } from '../nachtragLv.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
 import {
   generateKalkulationPdfBuffer,
@@ -3641,51 +3642,69 @@ router.put('/:id/status', async (req, res) => {
   if (!KALK_STATUSES.includes(status)) {
     throw new HttpError(400, 'Bitte einen gültigen Status auswählen.');
   }
-  const existing = await requireKalkulation(id);
-  let rows;
-  if (existing.kind === 'nachtrag') {
-    const upd = await pool.query(
-      `UPDATE kalkulationen
-          SET status = $1,
-              auftrag_datum = CASE WHEN $1 = 'auftrag_erhalten'
-                                   THEN COALESCE(auftrag_datum, (now() AT TIME ZONE 'Europe/Berlin')::date)
-                                   ELSE NULL END,
-              updated_at = now()
-        WHERE id = $2
-        RETURNING id, status, to_char(auftrag_datum, 'YYYY-MM-DD') AS auftrag_datum`,
-      [status, id]
-    );
-    rows = upd.rows;
-  } else {
-    const upd = await pool.query(
-      'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
-      [status, id]
-    );
-    rows = upd.rows;
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query('BEGIN');
+    const existing = (await client.query('SELECT * FROM kalkulationen WHERE id = $1 FOR UPDATE', [id])).rows[0];
+    if (!existing) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+    let rows;
+    if (existing.kind === 'nachtrag') {
+      const upd = await client.query(
+        `UPDATE kalkulationen
+            SET status = $1,
+                auftrag_datum = CASE WHEN $1 = 'auftrag_erhalten'
+                                     THEN COALESCE(auftrag_datum, (now() AT TIME ZONE 'Europe/Berlin')::date)
+                                     ELSE NULL END,
+                updated_at = now()
+          WHERE id = $2
+          RETURNING id, status, to_char(auftrag_datum, 'YYYY-MM-DD') AS auftrag_datum`,
+        [status, id]
+      );
+      rows = upd.rows;
+    } else {
+      const upd = await client.query(
+        'UPDATE kalkulationen SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status',
+        [status, id]
+      );
+      rows = upd.rows;
+    }
+    const updated = rows[0];
+    if (existing.status !== updated.status) {
+      // Nachtrag bei Beauftragung ins Projekt-Leistungsverzeichnis übernehmen (bzw. bei Rücknahme entfernen)
+      if (existing.kind === 'nachtrag') {
+        await syncNachtragLv(client, id, { userId: req.user.id });
+      }
+      const label = (s) =>
+        existing.kind === 'nachtrag'
+          ? s === 'angebot_in_bearbeitung'
+            ? 'Entwurf'
+            : s === 'angebot_abgegeben'
+              ? 'Eingereicht'
+              : s === 'auftrag_erhalten'
+                ? 'Beauftragt'
+                : 'Abgelehnt'
+          : KALK_STATUS_LABELS[s] || s;
+      await logHistory(client, {
+        bereich: 'kalkulation',
+        kalkulationId: id,
+        entityType: 'kalkulation',
+        entityId: id,
+        action: 'status',
+        summary: `${existing.kind === 'nachtrag' ? 'Nachtragsstatus' : 'Status'} geändert: ${label(existing.status)} → ${label(updated.status)}`,
+        details: { from: existing.status, to: updated.status },
+        userId: req.user.id,
+      });
+    }
+    await client.query('COMMIT');
+    result = { id: updated.id, status: updated.status, auftrag_datum: updated.auftrag_datum ?? null };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
-  if (existing.status !== rows[0].status) {
-    const label = (s) =>
-      existing.kind === 'nachtrag'
-        ? s === 'angebot_in_bearbeitung'
-          ? 'Entwurf'
-          : s === 'angebot_abgegeben'
-            ? 'Eingereicht'
-            : s === 'auftrag_erhalten'
-              ? 'Beauftragt'
-              : 'Abgelehnt'
-        : KALK_STATUS_LABELS[s] || s;
-    await logHistory(pool, {
-      bereich: 'kalkulation',
-      kalkulationId: id,
-      entityType: 'kalkulation',
-      entityId: id,
-      action: 'status',
-      summary: `${existing.kind === 'nachtrag' ? 'Nachtragsstatus' : 'Status'} geändert: ${label(existing.status)} → ${label(rows[0].status)}`,
-      details: { from: existing.status, to: rows[0].status },
-      userId: req.user.id,
-    });
-  }
-  res.json({ id: rows[0].id, status: rows[0].status, auftrag_datum: rows[0].auftrag_datum ?? null });
+  res.json(result);
 });
 
 router.put('/:id', async (req, res) => {
@@ -3801,16 +3820,34 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Vorkalkulation-ID ist ungültig.');
-  const existing = (await pool.query('SELECT id, kalkulation_number, title FROM kalkulationen WHERE id = $1', [id])).rows[0];
-  if (!existing) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
-  await logHistory(pool, {
-    bereich: 'kalkulation',
-    entityType: 'kalkulation',
-    action: 'geloescht',
-    summary: `Vorkalkulation gelöscht: ${existing.kalkulation_number} „${existing.title}“`,
-    userId: req.user.id,
-  });
-  await pool.query('DELETE FROM kalkulationen WHERE id = $1', [id]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = (
+      await client.query('SELECT id, kalkulation_number, title, kind, project_id FROM kalkulationen WHERE id = $1 FOR UPDATE', [
+        id,
+      ])
+    ).rows[0];
+    if (!existing) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
+    if (existing.kind === 'nachtrag') {
+      // Kopie im Projekt-Leistungsverzeichnis entfernen, bevor der Nachtrag gelöscht wird
+      await removeNachtragLvCopy(client, id);
+    }
+    await logHistory(client, {
+      bereich: 'kalkulation',
+      entityType: 'kalkulation',
+      action: 'geloescht',
+      summary: `${existing.kind === 'nachtrag' ? 'Nachtrag' : 'Vorkalkulation'} gelöscht: ${existing.kalkulation_number} „${existing.title}“`,
+      userId: req.user.id,
+    });
+    await client.query('DELETE FROM kalkulationen WHERE id = $1', [id]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   res.json({ ok: true });
 });
 

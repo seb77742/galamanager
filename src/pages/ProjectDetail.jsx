@@ -3800,12 +3800,15 @@ function ProjectDetailInner({ initialSection = '' }) {
     return s;
   }, [entries]);
 
-  const lvCounts = useMemo(() => countLv(lvTitles), [lvTitles]);
+  // Haupt-Leistungsverzeichnis ohne die aus beauftragten Nachträgen übernommenen Positionen
+  // (Nachträge werden im Bereich „Nachträge“ mit demselben LV-Aufbau angezeigt)
+  const mainLvTitles = useMemo(() => lvTitles.filter((t) => !t.nachtrag_kalkulation_id), [lvTitles]);
+  const lvCounts = useMemo(() => countLv(mainLvTitles), [mainLvTitles]);
   const lvTitleCount = lvCounts.titles;
   const lvPositionCount = lvCounts.items;
-  const lvHasPrices = useMemo(() => lvTreeHasPrices(lvTitles), [lvTitles]);
-  const lvTotal = useMemo(() => lvTreeTotal(lvTitles), [lvTitles]);
-  const lvHoursTotal = useMemo(() => lvTreeHours(lvTitles), [lvTitles]);
+  const lvHasPrices = useMemo(() => lvTreeHasPrices(mainLvTitles), [mainLvTitles]);
+  const lvTotal = useMemo(() => lvTreeTotal(mainLvTitles), [mainLvTitles]);
+  const lvHoursTotal = useMemo(() => lvTreeHours(mainLvTitles), [mainLvTitles]);
 
   // Im Bautagebuch auf LV-Positionen gebuchte Ist-Stunden (für die Spalte Soll/Ist im Leistungsverzeichnis)
   const lvActualHours = useMemo(() => {
@@ -5021,7 +5024,7 @@ function ProjectDetailInner({ initialSection = '' }) {
           />
         ) : (
           <div className="lv-list">
-            {lvTitles.map((t) => (
+            {mainLvTitles.map((t) => (
               <LvTitleNode
                 key={t.id}
                 node={t}
@@ -5054,7 +5057,11 @@ function ProjectDetailInner({ initialSection = '' }) {
           summary="Beauftragte Nachträge aus der Kalkulation"
           initialOpen={initialSection === 'nachtraege'}
         >
-          <ProjektNachtraege projectId={project.id} />
+          <ProjektNachtraege
+            projectId={project.id}
+            lvTitles={lvTitles}
+            actualHoursByItem={lvActualHours}
+          />
         </CollapsibleCard>
       )}
 
@@ -5063,7 +5070,7 @@ function ProjectDetailInner({ initialSection = '' }) {
           projectId={project.id}
           title={titleModal.title}
           defaultParentId={titleModal.parentId || ''}
-          titles={lvTitles}
+          titles={mainLvTitles}
           onClose={() => setTitleModal(null)}
           onSaved={reload}
         />

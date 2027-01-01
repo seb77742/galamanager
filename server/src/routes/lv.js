@@ -43,7 +43,7 @@ async function fetchHeader(projectId) {
 async function fetchTitles(projectId, withPrices = true) {
   const titleRows = (
     await pool.query(
-      `SELECT id, project_id, parent_id, kind, title_no, name, sort_order
+      `SELECT id, project_id, parent_id, kind, title_no, name, sort_order, nachtrag_kalkulation_id
          FROM lv_titles WHERE project_id = $1 ORDER BY sort_order, id`,
       [projectId]
     )
@@ -53,7 +53,7 @@ async function fetchTitles(projectId, withPrices = true) {
   const allItems = (
     await pool.query(
       `SELECT id, title_id, position_no, short_text, description, quantity, unit, hours, unit_price, total_price,
-              position_type, sort_order
+              position_type, sort_order, nachtrag_kalkulation_id
          FROM lv_items WHERE title_id = ANY($1::int[]) ORDER BY sort_order, id`,
       [titleRows.map((t) => t.id)]
     )

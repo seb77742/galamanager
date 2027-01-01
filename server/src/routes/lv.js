@@ -572,20 +572,7 @@ router.delete('/items/:id', PLANNER, async (req, res) => {
   res.json({ ok: true });
 });
 
-// --- LV kopieren / Vorlagen / Positionen aus anderem LV übernehmen ---
-
-function countTree(nodes = []) {
-  let titles = 0;
-  let items = 0;
-  for (const node of nodes) {
-    titles += 1;
-    items += (node.items || []).length;
-    const sub = countTree(node.children || []);
-    titles += sub.titles;
-    items += sub.items;
-  }
-  return { titles, items };
-}
+// --- LV kopieren / Positionen aus anderem LV übernehmen ---
 
 // Gewählte Titel (inkl. Untertitel/Positionen) und/oder einzelne Positionen aus einem LV-Baum herausfiltern
 function filterTreeForSelection(nodes, titleIds, itemIds) {
@@ -602,40 +589,24 @@ function filterTreeForSelection(nodes, titleIds, itemIds) {
   return (nodes || []).map(walk).filter(Boolean);
 }
 
-// LV aus einem anderen Projekt, einer Vorlage oder ausgewählten Titeln/Positionen übernehmen
+// LV aus einem anderen Projekt oder ausgewählten Titeln/Positionen übernehmen
 router.post('/copy', PLANNER, async (req, res) => {
   const body = req.body || {};
   const targetId = Number(body.project_id ?? body.target_project_id);
   if (!Number.isInteger(targetId) || targetId <= 0) throw new HttpError(400, 'Bitte ein Zielprojekt auswählen.');
   const mode = body.mode === 'replace' ? 'replace' : 'append';
   const sourceProjectId = body.source_project_id ? Number(body.source_project_id) : null;
-  const templateId = body.template_id ? Number(body.template_id) : null;
-  if (!sourceProjectId && !templateId) throw new HttpError(400, 'Bitte ein Quell-LV oder eine Vorlage auswählen.');
-  if (sourceProjectId && templateId) throw new HttpError(400, 'Bitte entweder Quell-LV oder Vorlage angeben.');
+  if (!sourceProjectId) throw new HttpError(400, 'Bitte ein Quellprojekt auswählen.');
   if (sourceProjectId === targetId) throw new HttpError(400, 'Das Zielprojekt darf nicht die Quelle sein.');
 
   const target = await pool.query('SELECT id FROM projects WHERE id = $1', [targetId]);
   if (!target.rows[0]) throw new HttpError(404, 'Zielprojekt nicht gefunden.');
 
-  let nodes = [];
-  let sourceLabel = '';
-  let sourceDetails = {};
-  if (sourceProjectId) {
-    const src = (await pool.query('SELECT id, project_number, name FROM projects WHERE id = $1', [sourceProjectId]))
-      .rows[0];
-    if (!src) throw new HttpError(404, 'Quellprojekt nicht gefunden.');
-    nodes = await fetchTitles(sourceProjectId, true);
-    if (nodes.length === 0) throw new HttpError(400, 'Das Quellprojekt hat noch kein Leistungsverzeichnis.');
-    sourceLabel = `LV aus Projekt ${[src.project_number, src.name ? `„${src.name}“` : null].filter(Boolean).join(' ')}`;
-    sourceDetails = { source_project_id: sourceProjectId };
-  } else {
-    const tpl = (await pool.query('SELECT id, name, data FROM lv_vorlagen WHERE id = $1', [templateId])).rows[0];
-    if (!tpl) throw new HttpError(404, 'Vorlage nicht gefunden.');
-    nodes = Array.isArray(tpl.data?.titles) ? tpl.data.titles : [];
-    if (nodes.length === 0) throw new HttpError(400, 'Die Vorlage ist leer.');
-    sourceLabel = `Vorlage „${tpl.name}“`;
-    sourceDetails = { template_id: templateId };
-  }
+  const src = (await pool.query('SELECT id, project_number, name FROM projects WHERE id = $1', [sourceProjectId])).rows[0];
+  if (!src) throw new HttpError(404, 'Quellprojekt nicht gefunden.');
+  const nodes = await fetchTitles(sourceProjectId, true);
+  if (nodes.length === 0) throw new HttpError(400, 'Das Quellprojekt hat noch kein Leistungsverzeichnis.');
+  const sourceLabel = `LV aus Projekt ${[src.project_number, src.name ? `„${src.name}“` : null].filter(Boolean).join(' ')}`;
 
   const titleIds = Array.isArray(body.title_ids) ? body.title_ids : [];
   const itemIds = Array.isArray(body.item_ids) ? body.item_ids : [];
@@ -658,9 +629,9 @@ router.post('/copy', PLANNER, async (req, res) => {
       bereich: 'lv',
       projectId: targetId,
       entityType: 'lv',
-      action: templateId ? 'vorlage' : hasSelection ? 'uebernommen' : 'kopiert',
+      action: hasSelection ? 'uebernommen' : 'kopiert',
       summary: `${sourceLabel}${hasSelection ? ' (Auswahl)' : ''} übernommen (${mode === 'replace' ? 'ersetzt' : 'ergänzt'}): ${inserted.titles} Titel, ${inserted.items} Positionen`,
-      details: { ...sourceDetails, mode, selection: hasSelection, titles: inserted.titles, items: inserted.items },
+      details: { source_project_id: sourceProjectId, mode, selection: hasSelection, titles: inserted.titles, items: inserted.items },
       userId: req.user.id,
     });
     await client.query('COMMIT');
@@ -675,57 +646,6 @@ router.post('/copy', PLANNER, async (req, res) => {
     titles: await fetchTitles(targetId, true),
     imported: inserted,
   });
-});
-
-// Gespeicherte LV-Vorlagen: Liste (inkl. Baum für die Vorschau/Auswahl)
-router.get('/templates', PLANNER, async (req, res) => {
-  const rows = (
-    await pool.query(
-      `SELECT t.id, t.name, t.note, t.created_by, u.name AS created_by_name, t.created_at, t.updated_at, t.data
-         FROM lv_vorlagen t
-         LEFT JOIN users u ON u.id = t.created_by
-        ORDER BY t.updated_at DESC, t.id DESC`
-    )
-  ).rows;
-  res.json({
-    templates: rows.map(({ data, ...t }) => {
-      const titles = Array.isArray(data?.titles) ? data.titles : [];
-      const counts = countTree(titles);
-      return { ...t, title_count: counts.titles, item_count: counts.items, titles };
-    }),
-  });
-});
-
-// Aktuelles LV eines Projekts als Vorlage speichern
-router.post('/templates', PLANNER, async (req, res) => {
-  const body = req.body || {};
-  const projectId = Number(body.project_id);
-  const name = clean(body.name);
-  const note = clean(body.note);
-  if (!Number.isInteger(projectId) || projectId <= 0) throw new HttpError(400, 'Bitte ein Projekt auswählen.');
-  if (!name) throw new HttpError(400, 'Bitte einen Namen für die Vorlage angeben.');
-  if (name.length > 200) throw new HttpError(400, 'Der Name der Vorlage ist zu lang.');
-  if (note && note.length > 1000) throw new HttpError(400, 'Die Notiz der Vorlage ist zu lang.');
-  const proj = await pool.query('SELECT id FROM projects WHERE id = $1', [projectId]);
-  if (!proj.rows[0]) throw new HttpError(404, 'Projekt nicht gefunden.');
-  const titles = await fetchTitles(projectId, true);
-  if (titles.length === 0) throw new HttpError(400, 'Das Leistungsverzeichnis ist leer und kann nicht als Vorlage gespeichert werden.');
-  const counts = countTree(titles);
-  const { rows } = await pool.query(
-    `INSERT INTO lv_vorlagen (name, note, data, created_by) VALUES ($1,$2,$3::jsonb,$4)
-     RETURNING id, name, note, created_at, updated_at`,
-    [name, note, JSON.stringify({ titles }), req.user.id]
-  );
-  res.status(201).json({
-    template: { ...rows[0], title_count: counts.titles, item_count: counts.items, titles },
-  });
-});
-
-router.delete('/templates/:id', PLANNER, async (req, res) => {
-  const id = Number(req.params.id);
-  const { rowCount } = await pool.query('DELETE FROM lv_vorlagen WHERE id = $1', [id]);
-  if (!rowCount) throw new HttpError(404, 'Vorlage nicht gefunden.');
-  res.json({ ok: true });
 });
 
 // Änderungshistorie des Projekt-LV

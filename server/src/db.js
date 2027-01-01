@@ -1027,16 +1027,8 @@ ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS warengruppe;
 ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS supplier_address_id;
 ALTER TABLE kalkulation_katalog_artikel DROP COLUMN IF EXISTS supplier_name;
 
--- LV-Vorlagen: gespeicherte Leistungsverzeichnisse (Titel + Positionen als JSONB-Snapshot)
-CREATE TABLE IF NOT EXISTS lv_vorlagen (
-  id SERIAL PRIMARY KEY,
-  name TEXT NOT NULL,
-  note TEXT,
-  data JSONB NOT NULL,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+-- Rückbau LV-Vorlagen (LV als Vorlage speichern / Vorlagen verwalten): nicht mehr benötigte Tabelle entfernen
+DROP TABLE IF EXISTS lv_vorlagen;
 
 -- Aufmaß / Mengennachweis: Blätter je Projekt mit Zeilen, die auf LV-Positionen verweisen
 CREATE TABLE IF NOT EXISTS lv_aufmasse (

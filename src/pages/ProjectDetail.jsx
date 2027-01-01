@@ -50,7 +50,7 @@ import ProjectCockpit from '../components/ProjectCockpit.jsx';
 import ProjektAufmass from '../components/ProjektAufmass.jsx';
 import ProjektNachtraege from '../components/ProjektNachtraege.jsx';
 import VerlaufModal from '../components/VerlaufModal.jsx';
-import { LvVorlageModal, LvCopyModal } from '../components/LvToolsModals.jsx';
+import { LvCopyModal } from '../components/LvToolsModals.jsx';
 import InlinePriceInput from '../components/InlinePriceInput.jsx';
 import LexwareInvoiceModal from '../components/LexwareInvoiceModal.jsx';
 import { MaterialFormModal } from './Materials.jsx';
@@ -3655,7 +3655,6 @@ function ProjectDetailInner({ initialSection = '' }) {
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
   const [gaebOpen, setGaebOpen] = useState(false);
   const [lvCopyOpen, setLvCopyOpen] = useState(false);
-  const [lvVorlageOpen, setLvVorlageOpen] = useState(false);
   const [lvVerlaufOpen, setLvVerlaufOpen] = useState(false);
   const [btModal, setBtModal] = useState(null);
   const [btRejectDay, setBtRejectDay] = useState(null);
@@ -4916,22 +4915,9 @@ function ProjectDetailInner({ initialSection = '' }) {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={() => setLvCopyOpen(true)}
-                title="LV aus einem anderen Projekt, einer Vorlage oder einzelne Positionen übernehmen"
+                title="LV aus einem anderen Projekt oder einzelne Titel/Positionen übernehmen"
               >
                 <Copy size={15} /> LV kopieren / übernehmen
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => setLvVorlageOpen(true)}
-                disabled={lvPositionCount === 0}
-                title={
-                  lvPositionCount === 0
-                    ? 'Zuerst LV-Positionen anlegen – danach als Vorlage speichern'
-                    : 'Aktuelles LV als Vorlage für andere Projekte speichern'
-                }
-              >
-                <Save size={15} /> Als Vorlage
               </button>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLvVerlaufOpen(true)}>
                 <History size={15} /> Verlauf
@@ -5116,10 +5102,6 @@ function ProjectDetailInner({ initialSection = '' }) {
             reload();
           }}
         />
-      )}
-
-      {lvVorlageOpen && (
-        <LvVorlageModal projectId={project.id} onClose={() => setLvVorlageOpen(false)} onSaved={reload} />
       )}
 
       {lvVerlaufOpen && (

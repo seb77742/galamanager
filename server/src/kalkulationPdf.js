@@ -76,6 +76,72 @@ function drawTableHead(doc, y) {
   return y + 22;
 }
 
+const LV_KIND_LABELS = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
+
+function lvTitleText(node) {
+  const kind = ['los', 'titel', 'untertitel'].includes(node?.kind) ? node.kind : 'titel';
+  const no = String(node?.title_no || '').trim();
+  const name = String(node?.name || '').trim();
+  const prefix = [LV_KIND_LABELS[kind], no].filter(Boolean).join(' ');
+  return [prefix, name].filter(Boolean).join('  ');
+}
+
+// LV-Zeilen in Gliederungsreihenfolge: Los/Titel/Untertitel als Überschriften, dazwischen die Positionen.
+function collectLvRows(kalkulation, calc) {
+  const rows = [];
+  const walk = (nodes, depth = 0) => {
+    for (const node of nodes || []) {
+      rows.push({ type: 'title', title: node, depth });
+      for (const item of node.items || []) rows.push({ type: 'position', item });
+      walk(node.children || [], depth + 1);
+    }
+  };
+  if (Array.isArray(kalkulation?.titles) && kalkulation.titles.length > 0) {
+    walk(kalkulation.titles);
+  } else {
+    for (const item of calc?.positions || []) rows.push({ type: 'position', item });
+  }
+  return rows;
+}
+
+// Überschriftenzeile für Los / Titel / Untertitel (volle Tabellenbreite, keine Beträge)
+function drawLvTitleRow(doc, y, node, depth) {
+  const kind = ['los', 'titel', 'untertitel'].includes(node?.kind) ? node.kind : 'titel';
+  const text = lvTitleText(node);
+  const isLos = kind === 'los';
+  const isSub = kind === 'untertitel';
+  const indent = 4 + (isSub ? 8 + Math.max(0, depth - 1) * 10 : 0);
+  const font = isLos ? F.headingBold : kind === 'titel' ? F.heading : F.headingMedium;
+  const size = isLos ? 10.2 : kind === 'titel' ? 9.6 : 8.7;
+  const textW = WIDTH - indent - 6;
+  doc.font(font).fontSize(size);
+  const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });
+  const rowH = Math.max(isSub ? 19 : 24, Math.ceil(textH) + (isSub ? 9 : 11));
+  // Überschrift nicht allein am Seitenende stehen lassen
+  if (y + rowH + 24 > PAGE_BOTTOM) {
+    doc.addPage();
+    y = PAGE.followTop;
+    y = drawTableHead(doc, y);
+  }
+  if (isLos) {
+    doc.rect(LEFT, y, WIDTH, rowH).fill(C.tableHead);
+    doc.rect(LEFT, y, WIDTH, 1.1).fill(C.forest);
+  } else if (kind === 'titel') {
+    doc.rect(LEFT, y, WIDTH, rowH).fill(C.soft);
+    doc.rect(LEFT, y, WIDTH, 0.7).fill(C.brand);
+  }
+  doc
+    .fillColor(isSub ? C.ink : C.forest)
+    .font(font)
+    .fontSize(size)
+    .text(text, LEFT + indent, y + (rowH - textH) / 2 - 0.5, {
+      width: textW,
+      lineGap: 1.4,
+    });
+  doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
+  return y + rowH;
+}
+
 const DOC_FILENAMES = {
   kostenvoranschlag: 'Kostenvoranschlag',
   angebot: 'Angebot',
@@ -158,10 +224,17 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
   doc.text(intro, LEFT, y, { width: WIDTH, lineGap: 2.5 });
   y += introH + 16;
 
-  // Positionstabelle: LV-Positionen (Kurz-/Langtext, Menge, Einheit, kalkulierter EP/GP netto)
-  const positions = calc?.positions || [];
+  // Positionstabelle: Gliederung (Los/Titel/Untertitel) und LV-Positionen (Kurz-/Langtext, Menge, Einheit, EP/GP netto)
+  const lvRows = collectLvRows(kalkulation, calc);
+  let positionCounter = 0;
   y = drawTableHead(doc, y);
-  positions.forEach((it, idx) => {
+  lvRows.forEach((row) => {
+    if (row.type === 'title') {
+      y = drawLvTitleRow(doc, y, row.title, row.depth);
+      return;
+    }
+    positionCounter += 1;
+    const it = row.item;
     const mainText = String(it.short_text || it.description || '');
     const subText =
       it.short_text && it.description && it.description !== it.short_text ? String(it.description) : '';
@@ -179,7 +252,7 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
       y = drawTableHead(doc, y);
     }
     doc.fillColor(C.muted).font(F.body).fontSize(8.4);
-    doc.text(String(it.position_no || idx + 1), COLUMNS[0].x, y + 7, {
+    doc.text(String(it.position_no || positionCounter), COLUMNS[0].x, y + 7, {
       width: COLUMNS[0].w,
       lineBreak: false,
     });

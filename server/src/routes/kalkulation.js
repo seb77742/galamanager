@@ -2507,6 +2507,38 @@ async function fetchPreisanfrageDetail(id, db = pool) {
       [id]
     )
   ).rows.map((p) => ({ ...p, quantity: Number(p.quantity) || 0 }));
+  // Ältere Preisanfragen ohne gespeicherten Titelpfad: Gliederung aus dem aktuellen LV der Vorkalkulation ergänzen
+  if (positions.some((p) => !Array.isArray(p.title_path) || p.title_path.length === 0)) {
+    const posRows = (
+      await db.query('SELECT id, title_id FROM kalkulation_positions WHERE kalkulation_id = $1', [row.kalkulation_id])
+    ).rows;
+    const titleRows = (
+      await db.query(
+        'SELECT id, parent_id, kind, title_no, name FROM kalkulation_titles WHERE kalkulation_id = $1',
+        [row.kalkulation_id]
+      )
+    ).rows;
+    const titleById = new Map(titleRows.map((t) => [t.id, t]));
+    const pathCache = new Map();
+    const titlePathFor = (titleId) => {
+      if (pathCache.has(titleId)) return pathCache.get(titleId);
+      const chain = [];
+      let cur = titleById.get(titleId);
+      for (let guard = 0; cur && guard < 20; guard += 1) {
+        chain.unshift({ title_no: cur.title_no || null, name: cur.name || 'Titel', kind: cur.kind || 'titel' });
+        cur = cur.parent_id ? titleById.get(cur.parent_id) : null;
+      }
+      pathCache.set(titleId, chain);
+      return chain;
+    };
+    const titleIdByPosition = new Map(posRows.map((p) => [p.id, p.title_id]));
+    for (const p of positions) {
+      if ((!Array.isArray(p.title_path) || p.title_path.length === 0) && p.source_position_id) {
+        const titleId = titleIdByPosition.get(p.source_position_id);
+        if (titleId) p.title_path = titlePathFor(titleId);
+      }
+    }
+  }
   const suppliers = (
     await db.query(
       `SELECT s.id, s.address_id, s.supplier_name, s.contact_name, s.email, s.status, s.sent_at, s.offered_at,

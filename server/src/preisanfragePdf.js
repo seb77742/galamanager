@@ -220,7 +220,53 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
   }
   drawHead();
 
+  const kindLabels = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
+  const drawnTitleKeys = new Set();
+  // Gliederungsebene (Los/Titel/Untertitel) aus dem Titelpfad der Position als Überschrift
+  const drawTitlePathRow = (seg, depth) => {
+    const kind = ['los', 'titel', 'untertitel'].includes(seg?.kind) ? seg.kind : 'titel';
+    const isLos = kind === 'los';
+    const isSub = kind === 'untertitel';
+    const no = String(seg?.title_no || '').trim();
+    const name = String(seg?.name || '').trim();
+    const text = [[kindLabels[kind], no].filter(Boolean).join(' '), name].filter(Boolean).join('  ');
+    const indent = 4 + (isSub ? 8 + Math.max(0, depth - 1) * 10 : 0);
+    const font = isLos ? F.headingBold : kind === 'titel' ? F.heading : F.headingMedium;
+    const size = isLos ? 10.2 : kind === 'titel' ? 9.6 : 8.7;
+    const textW = WIDTH - indent - 6;
+    doc.font(font).fontSize(size);
+    const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });
+    const rowH = Math.max(isSub ? 19 : 24, Math.ceil(textH) + (isSub ? 9 : 11));
+    if (y + rowH + 26 > PAGE_BOTTOM) {
+      doc.addPage();
+      y = PAGE.followTop;
+      drawHead();
+    }
+    if (isLos) {
+      doc.rect(LEFT, y, WIDTH, rowH).fill(C.tableHead);
+      doc.rect(LEFT, y, WIDTH, 1.1).fill(C.forest);
+    } else if (kind === 'titel') {
+      doc.rect(LEFT, y, WIDTH, rowH).fill(C.soft);
+      doc.rect(LEFT, y, WIDTH, 0.7).fill(C.brand);
+    }
+    doc
+      .fillColor(isSub ? C.ink : C.forest)
+      .font(font)
+      .fontSize(size)
+      .text(text, LEFT + indent, y + (rowH - textH) / 2 - 0.5, { width: textW, lineGap: 1.4 });
+    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
+    y += rowH;
+  };
+
   for (const pos of preisanfrage.positions || []) {
+    const titlePath = Array.isArray(pos.title_path) ? pos.title_path : [];
+    let titleKey = '';
+    titlePath.forEach((seg, depth) => {
+      titleKey += `|${seg?.kind || 'titel'}:${seg?.title_no || ''}:${seg?.name || ''}`;
+      if (drawnTitleKeys.has(titleKey)) return;
+      drawnTitleKeys.add(titleKey);
+      drawTitlePathRow(seg, depth);
+    });
     const short = String(pos.short_text || '').trim();
     const desc = String(pos.description || '').trim();
     const name = short || desc.split('\n')[0] || '-';

@@ -76,14 +76,11 @@ function drawTableHead(doc, y) {
   return y + 22;
 }
 
-const LV_KIND_LABELS = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
-
 function lvTitleText(node) {
-  const kind = ['los', 'titel', 'untertitel'].includes(node?.kind) ? node.kind : 'titel';
   const no = String(node?.title_no || '').trim();
   const name = String(node?.name || '').trim();
-  const prefix = [LV_KIND_LABELS[kind], no].filter(Boolean).join(' ');
-  return [prefix, name].filter(Boolean).join('  ');
+  // Wie bei Lexware nur Nummer und Bezeichnung, ohne die Wörter Los/Titel/Untertitel
+  return [no, name].filter(Boolean).join('  ');
 }
 
 // LV-Zeilen in Gliederungsreihenfolge: Los/Titel/Untertitel als Überschriften, dazwischen die Positionen.
@@ -113,7 +110,7 @@ function drawLvTitleRow(doc, y, node, depth) {
   const indent = 4 + (isSub ? 10 + Math.max(0, depth - 1) * 10 : 0);
   // Wie im Lexware-Angebot: schlichte schwarze Überschrift ohne Farbfläche, etwas größer als die Positionstexte (9,5 pt)
   const font = isSub ? F.heading : F.headingBold;
-  const size = isLos ? 11.2 : kind === 'titel' ? 10.9 : 10.2;
+  const size = isLos ? 10.6 : kind === 'titel' ? 10.3 : 9.9;
   const textW = WIDTH - indent - 6;
   doc.font(font).fontSize(size);
   const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });

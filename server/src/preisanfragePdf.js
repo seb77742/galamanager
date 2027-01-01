@@ -220,7 +220,6 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
   }
   drawHead();
 
-  const kindLabels = { los: 'Los', titel: 'Titel', untertitel: 'Untertitel' };
   const drawnTitleKeys = new Set();
   // Gliederungsebene (Los/Titel/Untertitel) aus dem Titelpfad der Position als Überschrift
   const drawTitlePathRow = (seg, depth) => {
@@ -229,11 +228,12 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
     const isSub = kind === 'untertitel';
     const no = String(seg?.title_no || '').trim();
     const name = String(seg?.name || '').trim();
-    const text = [[kindLabels[kind], no].filter(Boolean).join(' '), name].filter(Boolean).join('  ');
+    // Wie bei Lexware nur Nummer und Bezeichnung, ohne die Wörter Los/Titel/Untertitel
+    const text = [no, name].filter(Boolean).join('  ');
     const indent = 4 + (isSub ? 10 + Math.max(0, depth - 1) * 10 : 0);
     // Wie im Lexware-Angebot: schlichte schwarze Überschrift ohne Farbfläche, etwas größer als die Positionstexte
     const font = isSub ? F.heading : F.headingBold;
-    const size = isLos ? 11.2 : kind === 'titel' ? 10.9 : 10.2;
+    const size = isLos ? 10.6 : kind === 'titel' ? 10.3 : 9.9;
     const textW = WIDTH - indent - 6;
     doc.font(font).fontSize(size);
     const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });

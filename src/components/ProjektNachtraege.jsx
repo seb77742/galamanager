@@ -68,7 +68,7 @@ export default function ProjektNachtraege({
           {' · '}Nachträge werden in der Kalkulation angelegt und kalkuliert
         </span>
         <div className="spacer" />
-        <Link to="/kalkulation?tab=kalkulationen&nachtrag=1" className="btn btn-sm btn-primary">
+        <Link to="/kalkulation?nachtrag=1" className="btn btn-sm btn-primary">
           <FilePlus2 size={15} /> Neuen Nachtrag kalkulieren
         </Link>
       </div>
@@ -79,7 +79,7 @@ export default function ProjektNachtraege({
           title="Noch keine beauftragten Nachträge"
           text="Nachträge werden zuerst im Bereich Kalkulation angelegt und mit demselben Aufbau wie eine Vorkalkulation kalkuliert (Leistungsverzeichnis, Bestandteile, Zuschlagskalkulation, Dokumente). Sobald ein Nachtrag den Status „Beauftragt“ erhält, erscheint er hier in den Projektdetails – sein Leistungsverzeichnis steht dann auch im Bautagebuch zur Zeiterfassung zur Verfügung."
           action={
-            <Link to="/kalkulation?tab=kalkulationen&nachtrag=1" className="btn btn-primary">
+            <Link to="/kalkulation?nachtrag=1" className="btn btn-primary">
               <FilePlus2 size={17} /> Nachtrag in Kalkulation anlegen
             </Link>
           }

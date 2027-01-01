@@ -48,10 +48,10 @@ router.use(requireAuth, requireRole('admin', 'bauleiter'));
 
 const PROJECT_COLORS = ['#2f855a', '#0e7490', '#b45309', '#7c3aed', '#be123c', '#4338ca', '#0f766e', '#a16207'];
 const KALK_STATUS_LABELS = {
-  angebot_in_bearbeitung: 'Angebot in Bearbeitung',
-  angebot_abgegeben: 'Angebot abgegeben',
-  auftrag_erhalten: 'Auftrag erhalten',
-  auftrag_nicht_erhalten: 'Auftrag nicht erhalten',
+  angebot_in_bearbeitung: 'Entwurf',
+  angebot_abgegeben: 'Eingereicht',
+  auftrag_erhalten: 'Beauftragt',
+  auftrag_nicht_erhalten: 'Abgelehnt',
 };
 const TITLE_KINDS = ['los', 'titel', 'untertitel'];
 const GAEB_MAX_BYTES = 10 * 1024 * 1024;
@@ -3675,16 +3675,7 @@ router.put('/:id/status', async (req, res) => {
       if (existing.kind === 'nachtrag') {
         await syncNachtragLv(client, id, { userId: req.user.id });
       }
-      const label = (s) =>
-        existing.kind === 'nachtrag'
-          ? s === 'angebot_in_bearbeitung'
-            ? 'Entwurf'
-            : s === 'angebot_abgegeben'
-              ? 'Eingereicht'
-              : s === 'auftrag_erhalten'
-                ? 'Beauftragt'
-                : 'Abgelehnt'
-          : KALK_STATUS_LABELS[s] || s;
+      const label = (s) => KALK_STATUS_LABELS[s] || s;
       await logHistory(client, {
         bereich: 'kalkulation',
         kalkulationId: id,

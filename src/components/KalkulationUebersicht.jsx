@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calculator, Euro, FileText, FilterX, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
+import { Calculator, Euro, FileText, FilterX, Plus, RefreshCw, Search, Trash2, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fmtDate, fmtEuro } from '../lib/format.js';
-import { KALK_STATUS_OPTIONS, NACHTRAG_STATUS_LABELS } from '../lib/kalkulation.js';
+import { KALK_STATUS_OPTIONS } from '../lib/kalkulation.js';
 import KalkulationStatusSelect from './KalkulationStatusSelect.jsx';
 import { EmptyState, Loading } from './ui.jsx';
 
@@ -26,7 +26,7 @@ function SummaryCard({ icon: Icon, tone, label, value, sub }) {
 
 // Übersicht im Bereich Kalkulation: Kennzahlen (Auftragsbestand, offene Angebote, in Bearbeitung, nicht erhalten)
 // und Tabelle aller Vorkalkulationen/Angebote.
-export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewKalkulation, onNewNachtrag }) {
+export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewKalkulation, onNewNachtrag, onDelete }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -106,7 +106,7 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
           <option value="">Alle Status</option>
           {KALK_STATUS_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label} / {NACHTRAG_STATUS_LABELS[o.value] || o.label}
+              {o.label}
             </option>
           ))}
         </select>
@@ -153,23 +153,23 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
               <SummaryCard
                 icon={FileText}
                 tone="amber"
-                label="Offene Angebote (abgegeben)"
+                label="Eingereichte Angebote"
                 value={fmtEuro(summary.angebotssumme_offen)}
-                sub={`${summary.angebote_abgegeben_count} ${summary.angebote_abgegeben_count === 1 ? 'Angebot' : 'Angebote'} beim Kunden`}
+                sub={`${summary.angebote_abgegeben_count} eingereicht beim Kunden`}
               />
               <SummaryCard
                 icon={Calculator}
                 tone="blue"
-                label="In Bearbeitung"
+                label="Entwürfe"
                 value={fmtEuro(summary.angebotssumme_bearbeitung)}
                 sub={`${summary.counts.angebot_in_bearbeitung} ${
-                  summary.counts.angebot_in_bearbeitung === 1 ? 'Kalkulation' : 'Kalkulationen'
+                  summary.counts.angebot_in_bearbeitung === 1 ? 'Entwurf' : 'Entwürfe'
                 }`}
               />
               <SummaryCard
                 icon={Euro}
                 tone="red"
-                label="Nicht erhalten"
+                label="Abgelehnt"
                 value={String(summary.counts.auftrag_nicht_erhalten)}
                 sub={`${fmtEuro(summary.sums.auftrag_nicht_erhalten)} Angebotssumme`}
               />
@@ -299,9 +299,19 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
                           )}
                         </td>
                         <td className="actions-col">
-                          <Link to={`/kalkulation/${k.id}`} className="btn btn-sm btn-ghost">
-                            Öffnen
-                          </Link>
+                          <div className="row-actions">
+                            <Link to={`/kalkulation/${k.id}`} className="btn btn-sm btn-ghost">
+                              Öffnen
+                            </Link>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-danger"
+                              title={k.kind === 'nachtrag' ? 'Nachtrag löschen' : 'Vorkalkulation löschen'}
+                              onClick={() => onDelete?.(k)}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}

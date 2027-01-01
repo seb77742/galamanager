@@ -210,15 +210,15 @@ export function calcComponent({ category, quantity, unitCost, ansatz, override =
   };
 }
 
-// Status einer Vorkalkulation / eines Angebots
+// Status einer Vorkalkulation / eines Nachtrags (gleiche Bezeichnungen für beide)
 export const KALK_STATUS_OPTIONS = [
-  { value: 'angebot_in_bearbeitung', label: 'Angebot in Bearbeitung', tone: 'blue' },
-  { value: 'angebot_abgegeben', label: 'Angebot abgegeben', tone: 'amber' },
-  { value: 'auftrag_erhalten', label: 'Auftrag erhalten', tone: 'green' },
-  { value: 'auftrag_nicht_erhalten', label: 'Auftrag nicht erhalten', tone: 'red' },
+  { value: 'angebot_in_bearbeitung', label: 'Entwurf', tone: 'blue' },
+  { value: 'angebot_abgegeben', label: 'Eingereicht', tone: 'amber' },
+  { value: 'auftrag_erhalten', label: 'Beauftragt', tone: 'green' },
+  { value: 'auftrag_nicht_erhalten', label: 'Abgelehnt', tone: 'red' },
 ];
 
-// Statusbezeichnungen für Nachträge (gleiche Statuswerte wie Vorkalkulationen)
+// Statusbezeichnungen (identisch zu KALK_STATUS_OPTIONS; Export bleibt für bestehende Aufrufer erhalten)
 export const NACHTRAG_STATUS_LABELS = {
   angebot_in_bearbeitung: 'Entwurf',
   angebot_abgegeben: 'Eingereicht',
@@ -226,15 +226,12 @@ export const NACHTRAG_STATUS_LABELS = {
   auftrag_nicht_erhalten: 'Abgelehnt',
 };
 
-export function kalkStatusOptions(kind = 'kalkulation') {
-  if (kind !== 'nachtrag') return KALK_STATUS_OPTIONS;
-  return KALK_STATUS_OPTIONS.map((o) => ({ ...o, label: NACHTRAG_STATUS_LABELS[o.value] || o.label }));
+export function kalkStatusOptions() {
+  return KALK_STATUS_OPTIONS;
 }
 
-export function kalkStatusMeta(status, kind = 'kalkulation') {
-  const base = KALK_STATUS_OPTIONS.find((o) => o.value === status) || KALK_STATUS_OPTIONS[0];
-  if (kind !== 'nachtrag') return base;
-  return { ...base, label: NACHTRAG_STATUS_LABELS[base.value] || base.label };
+export function kalkStatusMeta(status) {
+  return KALK_STATUS_OPTIONS.find((o) => o.value === status) || KALK_STATUS_OPTIONS[0];
 }
 
 export function customerAddress(a) {

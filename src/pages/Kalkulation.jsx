@@ -1,5 +1,5 @@
 ﻿import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
   Search,
@@ -8,11 +8,6 @@ import {
   RefreshCw,
   Calculator,
   Layers,
-  FileText,
-  ArrowRight,
-  Building2,
-  MapPin,
-  FolderOpen,
   GripVertical,
   ChevronDown,
   ChevronRight,
@@ -20,7 +15,7 @@ import {
 import { useAuth } from '../hooks/useAuth.js';
 import { useToast } from '../hooks/useToast.js';
 import { api } from '../lib/api.js';
-import { fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js';
+import { fmtEuro, fmtEuroUnit, fmtNum } from '../lib/format.js';
 import {
   KALK_CATEGORIES,
   KALK_CATEGORY_MAP,
@@ -33,7 +28,6 @@ import {
 import AnsatzFields from '../components/KalkulationAnsatz.jsx';
 import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosition.jsx';
 import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx';
-import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationKataloge from '../components/KalkulationKataloge.jsx';
 import KalkulationUebersicht from '../components/KalkulationUebersicht.jsx';
 import StammdatenEintragModal from '../components/StammdatenEintragModal.jsx';
@@ -435,12 +429,10 @@ export default function Kalkulation() {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
     const t = searchParams.get('tab');
-    if (searchParams.get('nachtrag') === '1') return 'kalkulationen';
-    if (t === 'kalkulationen' || t === 'stammdaten' || t === 'arbeitsbereiche') return t;
+    if (t === 'stammdaten' || t === 'arbeitsbereiche') return t;
     if (t === 'jahresplanung' && me?.role === 'admin') return 'jahresplanung';
     return 'uebersicht';
   });
-  const [kalkulationen, setKalkulationen] = useState([]);
   const [stammdaten, setStammdaten] = useState([]);
   const [stammPositionen, setStammPositionen] = useState([]);
   const [kataloge, setKataloge] = useState([]);
@@ -452,7 +444,6 @@ export default function Kalkulation() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [search, setSearch] = useState('');
   const [stammSearch, setStammSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [expandedStammPos, setExpandedStammPos] = useState(null);
@@ -475,7 +466,6 @@ export default function Kalkulation() {
   useEffect(() => {
     let alive = true;
     Promise.all([
-      api('/kalkulation'),
       api('/kalkulation/stammdaten'),
       api('/kalkulation/arbeitsbereiche'),
       api('/kalkulation/stammdaten-positionen'),
@@ -484,9 +474,8 @@ export default function Kalkulation() {
       api('/devices'),
       api('/kalkulation/kataloge'),
     ])
-      .then(([k, s, a, sp, m, st, d, kat]) => {
+      .then(([s, a, sp, m, st, d, kat]) => {
         if (!alive) return;
-        setKalkulationen(k.kalkulationen || []);
         setStammdaten(s.items || []);
         setArbeitsbereiche(a.items || []);
         setStammPositionen(sp.items || []);
@@ -515,16 +504,6 @@ export default function Kalkulation() {
     setLoading(true);
     reload();
   }
-
-  const filteredKalk = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return kalkulationen;
-    return kalkulationen.filter((k) =>
-      [k.kalkulation_number, k.title, k.client_name, k.site_address, k.project_number, k.project_name].some((v) =>
-        (v || '').toLowerCase().includes(q)
-      )
-    );
-  }, [kalkulationen, search]);
 
   const filteredStamm = useMemo(() => {
     const q = stammSearch.trim().toLowerCase();
@@ -636,7 +615,7 @@ export default function Kalkulation() {
     setDeleteError('');
     try {
       await api(`/kalkulation/${deletingKalk.id}`, { method: 'DELETE' });
-      toast(`Vorkalkulation „${deletingKalk.title}“ wurde gelöscht.`);
+      toast(`${deletingKalk.kind === 'nachtrag' ? 'Nachtrag' : 'Vorkalkulation'} „${deletingKalk.title}“ wurde gelöscht.`);
       setDeletingKalk(null);
       reload();
     } catch (err) {
@@ -709,14 +688,6 @@ export default function Kalkulation() {
         </button>
         <button
           type="button"
-          className={`view-switch-btn ${tab === 'kalkulationen' ? 'is-active' : ''}`}
-          aria-pressed={tab === 'kalkulationen'}
-          onClick={() => setTab('kalkulationen')}
-        >
-          Kalkulationen
-        </button>
-        <button
-          type="button"
           className={`view-switch-btn ${tab === 'stammdaten' ? 'is-active' : ''}`}
           aria-pressed={tab === 'stammdaten'}
           onClick={() => setTab('stammdaten')}
@@ -758,139 +729,11 @@ export default function Kalkulation() {
           onChanged={reload}
           onNewKalkulation={() => setKalkModalOpen(true)}
           onNewNachtrag={() => setNachtragModalOpen(true)}
+          onDelete={(k) => {
+            setDeleteError('');
+            setDeletingKalk(k);
+          }}
         />
-      ) : tab === 'kalkulationen' ? (
-        <>
-          <div className="page-toolbar">
-            <div className="search-box">
-              <Search size={17} />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Bezeichnung, Nummer oder Kunde suchen …"
-                aria-label="Vorkalkulationen durchsuchen"
-              />
-            </div>
-            <span className="toolbar-count">
-              {filteredKalk.length} {filteredKalk.length === 1 ? 'Vorkalkulation' : 'Vorkalkulationen'}
-            </span>
-            <div className="spacer" />
-            <button type="button" className="btn btn-ghost" onClick={() => setNachtragModalOpen(true)}>
-              <FileText size={17} /> Neuer Nachtrag
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => setKalkModalOpen(true)}>
-              <Plus size={17} /> Neue Kalkulation
-            </button>
-          </div>
-
-          {filteredKalk.length === 0 ? (
-            <div className="card">
-              <EmptyState
-                icon={Calculator}
-                title={kalkulationen.length === 0 ? 'Noch keine Vorkalkulationen' : 'Keine Vorkalkulationen gefunden'}
-                text={
-                  kalkulationen.length === 0
-                    ? 'Erstelle eine Vorkalkulation (Zuschlagskalkulation 1/2) auf Basis deiner Stammdaten (Lohn, Gerät, Material, Sonstiges, Pflanze, Entsorgung, Fremdleistung) und Arbeitsbereiche.'
-                    : 'Passe die Suche an, um andere Vorkalkulationen zu sehen.'
-                }
-                action={
-                  kalkulationen.length === 0 ? (
-                    <button type="button" className="btn btn-primary" onClick={() => setKalkModalOpen(true)}>
-                      <Plus size={17} /> Neue Kalkulation
-                    </button>
-                  ) : null
-                }
-              />
-            </div>
-          ) : (
-            <div className="kalk-grid">
-              {filteredKalk.map((k) => (
-                <article key={k.id} className="card kalk-card">
-                  <div className="kalk-card-head">
-                    <span className="project-number">{k.kalkulation_number}</span>
-                    {k.kind === 'nachtrag' && (
-                      <span className="badge badge-amber">
-                        <span className="badge-dot" />
-                        Nachtrag
-                      </span>
-                    )}
-                    <KalkulationStatusSelect
-                      kalkulationId={k.id}
-                      value={k.status}
-                      kind={k.kind || 'kalkulation'}
-                      onChange={(next) =>
-                        setKalkulationen((list) => list.map((x) => (x.id === k.id ? { ...x, status: next } : x)))
-                      }
-                    />
-                  </div>
-                  <h3>
-                    <Link to={`/kalkulation/${k.id}`} className="project-title-link">
-                      {k.title}
-                    </Link>
-                  </h3>
-                  <div className="project-facts">
-                    {k.client_name && (
-                      <span>
-                        <Building2 size={15} /> {k.client_name}
-                      </span>
-                    )}
-                    {k.site_address && (
-                      <span>
-                        <MapPin size={15} /> {k.site_address}
-                      </span>
-                    )}
-                    <span>
-                      <FileText size={15} /> {k.item_count} {k.item_count === 1 ? 'Position' : 'Positionen'}
-                    </span>
-                  </div>
-                  <div className="kalk-card-totals">
-                    <div>
-                      <span>Einzelkosten</span>
-                      <strong>{fmtEuro(k.base_total)}</strong>
-                    </div>
-                    <div title="W&G – Wagnis und Gewinn (Summe aus der Vorkalkulation)">
-                      <span>W&amp;G (Wagnis und Gewinn)</span>
-                      <strong>{fmtEuro(k.wug_total)}</strong>
-                    </div>
-                    <div>
-                      <span>Netto</span>
-                      <strong>{fmtEuro(k.net_total)}</strong>
-                    </div>
-                    <div className="is-strong">
-                      <span>Brutto</span>
-                      <strong>{fmtEuro(k.gross_total)}</strong>
-                    </div>
-                  </div>
-                  {k.project_id && (
-                    <Link to={`/projekte/${k.project_id}`} className="kalk-project-link">
-                      <FolderOpen size={14} /> Projekt {k.project_number}
-                      {k.project_name ? ` · ${k.project_name}` : ''}
-                    </Link>
-                  )}
-                  <div className="kalk-card-foot">
-                    <span className="cell-sub">Stand {fmtTimestampDate(k.updated_at || k.created_at)}</span>
-                    <div className="row-actions">
-                      <Link to={`/kalkulation/${k.id}`} className="btn btn-sm btn-ghost">
-                        Öffnen <ArrowRight size={15} />
-                      </Link>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn-danger"
-                        title="Vorkalkulation löschen"
-                        onClick={() => {
-                          setDeleteError('');
-                          setDeletingKalk(k);
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </>
       ) : tab === 'stammdaten' ? (
         <>
           <div className="page-toolbar">
@@ -1316,21 +1159,23 @@ export default function Kalkulation() {
 
       {deletingKalk && (
         <ConfirmDialog
-          title="Vorkalkulation löschen?"
-          confirmLabel="Vorkalkulation löschen"
+          title={deletingKalk.kind === 'nachtrag' ? 'Nachtrag löschen?' : 'Vorkalkulation löschen?'}
+          confirmLabel={deletingKalk.kind === 'nachtrag' ? 'Nachtrag löschen' : 'Vorkalkulation löschen'}
           busy={deleteBusy}
           error={deleteError}
           onCancel={() => setDeletingKalk(null)}
           onConfirm={confirmDeleteKalk}
         >
           <p>
-            Soll die Vorkalkulation <strong>„{deletingKalk.title}“</strong> ({deletingKalk.kalkulation_number}) wirklich
-            gelöscht werden?
+            Soll {deletingKalk.kind === 'nachtrag' ? 'der Nachtrag' : 'die Vorkalkulation'}{' '}
+            <strong>„{deletingKalk.title}“</strong> ({deletingKalk.kalkulation_number}) wirklich gelöscht werden?
           </p>
           <p className="muted">
-            {deletingKalk.project_id
-              ? 'Das bereits angelegte Projekt und sein Leistungsverzeichnis bleiben bestehen.'
-              : 'Alle Positionen und ausgegebenen Dokumente dieser Vorkalkulation werden entfernt.'}
+            {deletingKalk.kind === 'nachtrag'
+              ? 'Eine eventuell ins Projekt übernommene LV-Kopie des Nachtrags wird entfernt; das Projekt bleibt bestehen.'
+              : deletingKalk.project_id
+                ? 'Das bereits angelegte Projekt und sein Leistungsverzeichnis bleiben bestehen.'
+                : 'Alle Positionen und ausgegebenen Dokumente dieser Vorkalkulation werden entfernt.'}
           </p>
         </ConfirmDialog>
       )}

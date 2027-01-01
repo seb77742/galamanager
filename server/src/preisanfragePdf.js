@@ -229,15 +229,14 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
     const isSub = kind === 'untertitel';
     const no = String(seg?.title_no || '').trim();
     const name = String(seg?.name || '').trim();
-    // Wie bei Lexware nur Nummer und Bezeichnung, ohne die Wörter Los/Titel/Untertitel
-    const text = [no, name].filter(Boolean).join('  ');
-    // Text beginnt in der Spalte „Bezeichnung“ wie die Positionen, 10 pt, ohne Farbfläche
-    const x = cols[1].x + 2;
-    const textW = RIGHT - x - 2;
+    // Ordnungszahl in der Spalte „POS.“ (linksbündig wie die Positionsnummern), Bezeichnung in der Spalte „BEZEICHNUNG“
+    const numX = cols[0].x;
+    const nameX = cols[1].x + 2;
+    const textW = RIGHT - nameX - 2;
     const font = isSub ? F.heading : F.headingBold;
     const size = 10;
     doc.font(font).fontSize(size);
-    const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 0.8 });
+    const textH = doc.heightOfString(name || ' ', { width: textW, lineGap: 0.8 });
     const padTop = isSub ? 3 : 4;
     const padBottom = 2;
     const rowH = Math.max(isSub ? 16 : 19, Math.ceil(textH) + padTop + padBottom);
@@ -246,7 +245,10 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
       y = PAGE.followTop;
       drawHead();
     }
-    doc.fillColor(C.ink).font(font).fontSize(size).text(text, x, y + padTop, { width: textW, lineGap: 0.8 });
+    if (no) doc.fillColor(C.ink).font(font).fontSize(size).text(no, numX, y + padTop, { lineBreak: false });
+    if (name) {
+      doc.fillColor(C.ink).font(font).fontSize(size).text(name, nameX, y + padTop, { width: textW, lineGap: 0.8 });
+    }
     y += rowH;
   };
 

@@ -76,13 +76,6 @@ function drawTableHead(doc, y) {
   return y + 22;
 }
 
-function lvTitleText(node) {
-  const no = String(node?.title_no || '').trim();
-  const name = String(node?.name || '').trim();
-  // Wie bei Lexware nur Nummer und Bezeichnung, ohne die Wörter Los/Titel/Untertitel
-  return [no, name].filter(Boolean).join('  ');
-}
-
 // LV-Zeilen in Gliederungsreihenfolge: Los/Titel/Untertitel als Überschriften, dazwischen die Positionen.
 function collectLvRows(kalkulation, calc) {
   const rows = [];
@@ -105,14 +98,17 @@ function collectLvRows(kalkulation, calc) {
 // schlicht in 10 pt ohne Farbfläche (Lexware-Stil)
 function drawLvTitleRow(doc, y, node) {
   const kind = ['los', 'titel', 'untertitel'].includes(node?.kind) ? node.kind : 'titel';
-  const text = lvTitleText(node);
   const isSub = kind === 'untertitel';
-  const x = COLUMNS[1].x;
-  const textW = RIGHT - x - 2;
+  const no = String(node?.title_no || '').trim();
+  const name = String(node?.name || '').trim();
+  // Ordnungszahl in der Spalte „POS.“ (linksbündig wie die Positionsnummern), Bezeichnung in der Spalte „BEZEICHNUNG“
+  const numX = COLUMNS[0].x;
+  const nameX = COLUMNS[1].x;
+  const nameW = RIGHT - nameX - 2;
   const font = isSub ? F.heading : F.headingBold;
   const size = 10;
   doc.font(font).fontSize(size);
-  const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 0.8 });
+  const textH = doc.heightOfString(name || ' ', { width: nameW, lineGap: 0.8 });
   const padTop = isSub ? 3 : 4;
   const padBottom = 2;
   const rowH = Math.max(isSub ? 16 : 19, Math.ceil(textH) + padTop + padBottom);
@@ -122,10 +118,13 @@ function drawLvTitleRow(doc, y, node) {
     y = PAGE.followTop;
     y = drawTableHead(doc, y);
   }
-  doc.fillColor(C.ink).font(font).fontSize(size).text(text, x, y + padTop, {
-    width: textW,
-    lineGap: 0.8,
-  });
+  if (no) doc.fillColor(C.ink).font(font).fontSize(size).text(no, numX, y + padTop, { lineBreak: false });
+  if (name) {
+    doc.fillColor(C.ink).font(font).fontSize(size).text(name, nameX, y + padTop, {
+      width: nameW,
+      lineGap: 0.8,
+    });
+  }
   return y + rowH;
 }
 

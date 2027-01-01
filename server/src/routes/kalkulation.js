@@ -2592,7 +2592,36 @@ router.post('/:id/auftrag', async (req, res) => {
     const kalkRow = (await client.query('SELECT * FROM kalkulationen WHERE id = $1 FOR UPDATE', [id])).rows[0];
     if (!kalkRow) throw new HttpError(404, 'Vorkalkulation nicht gefunden.');
     if (kalkRow.kind === 'nachtrag') {
-      throw new HttpError(400, 'Nachträge werden direkt über den Status „Beauftragt“ freigegeben und benötigen kein neues Projekt.');
+      // Nachtrag als Auftrag übernehmen: Status „Beauftragt“ setzen und LV ins verknüpfte Projekt übernehmen
+      if (kalkRow.status === 'auftrag_erhalten') {
+        throw new HttpError(409, 'Dieser Nachtrag ist bereits beauftragt.');
+      }
+      const { positionRows } = await fetchTreeRows(client, id);
+      if (positionRows.length === 0) {
+        throw new HttpError(400, 'Bitte zuerst Positionen im Leistungsverzeichnis anlegen, bevor der Nachtrag beauftragt wird.');
+      }
+      await client.query(
+        `UPDATE kalkulationen
+            SET status = 'auftrag_erhalten',
+                auftrag_datum = COALESCE(auftrag_datum, (now() AT TIME ZONE 'Europe/Berlin')::date),
+                updated_at = now()
+          WHERE id = $1`,
+        [id]
+      );
+      await syncNachtragLv(client, id, { userId: req.user.id });
+      await logHistory(client, {
+        bereich: 'kalkulation',
+        kalkulationId: id,
+        entityType: 'kalkulation',
+        entityId: id,
+        action: 'auftrag',
+        summary: `Nachtrag als Auftrag übernommen: ${kalkRow.kalkulation_number} „${kalkRow.title}“ (Status Beauftragt)`,
+        details: { status_from: kalkRow.status, status_to: 'auftrag_erhalten', project_id: kalkRow.project_id },
+        userId: req.user.id,
+      });
+      await client.query('COMMIT');
+      const detail = await fetchKalkulationDetail(id);
+      return res.status(201).json(detail);
     }
     if (kalkRow.project_id) {
       throw new HttpError(409, 'Für diese Vorkalkulation wurde bereits ein Projekt als Auftrag angelegt.');

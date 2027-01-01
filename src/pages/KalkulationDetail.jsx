@@ -2033,7 +2033,13 @@ export default function KalkulationDetail() {
       const res = await api(`/kalkulation/${kalk.id}/auftrag`, { method: 'POST' });
       setData(res);
       setAuftragOpen(false);
-      toast(`Auftrag angelegt: Projekt ${res.project?.project_number || ''} – PDFs unter „Pläne und Dateien“ abgelegt.`);
+      if (kalk.kind === 'nachtrag') {
+        toast(
+          `Nachtrag ${res?.kalkulation?.kalkulation_number || kalk.kalkulation_number} wurde beauftragt und ins Projekt übernommen.`
+        );
+      } else {
+        toast(`Auftrag angelegt: Projekt ${res.project?.project_number || ''} – PDFs unter „Pläne und Dateien“ abgelegt.`);
+      }
       reload();
     } catch (err) {
       setAuftragError(err.message);
@@ -2165,7 +2171,7 @@ export default function KalkulationDetail() {
             <button type="button" className="btn btn-ghost" onClick={() => setVerlaufOpen(true)}>
               <History size={16} /> Verlauf
             </button>
-            {!project && kalk.kind !== 'nachtrag' && (
+            {((kalk.kind === 'nachtrag' && kalk.status !== 'auftrag_erhalten') || (!project && kalk.kind !== 'nachtrag')) && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -2853,28 +2859,50 @@ export default function KalkulationDetail() {
       {auftragOpen && (
         <ConfirmDialog
           title="Als Auftrag übernehmen?"
-          confirmLabel="Auftrag anlegen"
+          confirmLabel={kalk.kind === 'nachtrag' ? 'Nachtrag beauftragen' : 'Auftrag anlegen'}
           busy={auftragBusy}
           error={auftragError}
           onCancel={() => setAuftragOpen(false)}
           onConfirm={confirmAuftrag}
         >
-          <p>
-            Aus der Vorkalkulation <strong>„{kalk.title}“</strong> wird automatisch ein <strong>Projekt</strong> im Bereich
-            Projekte angelegt. Das Leistungsverzeichnis (Angebot) wird mit allen Gliederungsebenen und kalkulierten
-            Preisen ins Projekt übernommen.
-          </p>
-          <p>
-            Kopien von <strong>Angebot</strong> und <strong>Auftragsbestätigung</strong> (sowie vom{' '}
-            <strong>Kostenvoranschlag</strong>, falls vorhanden) werden als PDF-Dateien unter „Pläne und Dateien“ des
-            Projekts abgelegt – für Mitarbeiter nicht sichtbar.
-          </p>
-          <p className="muted">
-            Positionen: {positionCount}
-            {openCount > 0 ? ` (${openCount} noch nicht kalkuliert – werden ohne Preis übernommen)` : ''} · Netto{' '}
-            {fmtEuro(calc.net_total)} · Brutto {fmtEuro(calc.gross_total)}. Die Projektnummer wird automatisch vergeben
-            (GA-Jahr-NNN).
-          </p>
+          {kalk.kind === 'nachtrag' ? (
+            <>
+              <p>
+                Der Nachtrag <strong>„{kalk.title}“</strong> wird als <strong>beauftragt</strong> markiert (Status
+                „Beauftragt“, mit heutigem Auftragsdatum). Sein Leistungsverzeichnis wird automatisch in das Projekt{' '}
+                <strong>{project?.project_number || ''}</strong> übernommen und in den Projektdetails im Bereich
+                „Nachträge“ angezeigt.
+              </p>
+              <p>
+                Die Nachtragspositionen stehen anschließend im <strong>Bautagebuch</strong> zur Zeiterfassung zur
+                Verfügung.
+              </p>
+              <p className="muted">
+                Positionen: {positionCount}
+                {openCount > 0 ? ` (${openCount} noch nicht kalkuliert)` : ''} · Netto {fmtEuro(calc.net_total)} · Brutto{' '}
+                {fmtEuro(calc.gross_total)}.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                Aus der Vorkalkulation <strong>„{kalk.title}“</strong> wird automatisch ein <strong>Projekt</strong> im Bereich
+                Projekte angelegt. Das Leistungsverzeichnis (Angebot) wird mit allen Gliederungsebenen und kalkulierten
+                Preisen ins Projekt übernommen.
+              </p>
+              <p>
+                Kopien von <strong>Angebot</strong> und <strong>Auftragsbestätigung</strong> (sowie vom{' '}
+                <strong>Kostenvoranschlag</strong>, falls vorhanden) werden als PDF-Dateien unter „Pläne und Dateien“ des
+                Projekts abgelegt – für Mitarbeiter nicht sichtbar.
+              </p>
+              <p className="muted">
+                Positionen: {positionCount}
+                {openCount > 0 ? ` (${openCount} noch nicht kalkuliert – werden ohne Preis übernommen)` : ''} · Netto{' '}
+                {fmtEuro(calc.net_total)} · Brutto {fmtEuro(calc.gross_total)}. Die Projektnummer wird automatisch vergeben
+                (GA-Jahr-NNN).
+              </p>
+            </>
+          )}
         </ConfirmDialog>
       )}
     </div>

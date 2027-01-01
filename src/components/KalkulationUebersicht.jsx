@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Calculator, Euro, FileText, FilterX, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fmtDate, fmtEuro } from '../lib/format.js';
-import { KALK_STATUS_OPTIONS } from '../lib/kalkulation.js';
+import { KALK_STATUS_OPTIONS, NACHTRAG_STATUS_LABELS } from '../lib/kalkulation.js';
 import KalkulationStatusSelect from './KalkulationStatusSelect.jsx';
 import { EmptyState, Loading } from './ui.jsx';
 
@@ -61,7 +61,7 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
     return kalkulationen.filter((k) => {
       if (statusFilter && k.status !== statusFilter) return false;
       if (!q) return true;
-      return [k.kalkulation_number, k.title, k.client_name, k.project_name, k.project_number].some((v) =>
+      return [k.kalkulation_number, k.title, k.client_name, k.project_name, k.project_number, k.kind === 'nachtrag' ? 'Nachtrag' : 'Angebot'].some((v) =>
         String(v || '').toLowerCase().includes(q)
       );
     });
@@ -71,6 +71,8 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
     () => filtered.reduce((s, k) => s + (Number(k.net_total) || 0), 0),
     [filtered]
   );
+  const filteredNachtraege = filtered.filter((k) => k.kind === 'nachtrag').length;
+  const filteredAngebote = filtered.length - filteredNachtraege;
 
   function reload() {
     setOwnReloadKey((k) => k + 1);
@@ -104,12 +106,15 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
           <option value="">Alle Status</option>
           {KALK_STATUS_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label}
+              {o.label} / {NACHTRAG_STATUS_LABELS[o.value] || o.label}
             </option>
           ))}
         </select>
         <span className="toolbar-count">
-          {filtered.length} {filtered.length === 1 ? 'Angebot' : 'Angebote'}
+          {filteredAngebote} {filteredAngebote === 1 ? 'Angebot' : 'Angebote'}
+          {filteredNachtraege > 0
+            ? ` · ${filteredNachtraege} ${filteredNachtraege === 1 ? 'Nachtrag' : 'Nachträge'}`
+            : ''}
           {filtered.length > 0 ? ` · ${fmtEuro(filteredSum)} netto` : ''}
         </span>
         <div className="spacer" />
@@ -230,6 +235,12 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
                           <Link to={`/kalkulation/${k.id}`} className="project-number">
                             {k.kalkulation_number}
                           </Link>
+                          {k.kind === 'nachtrag' && (
+                            <span className="badge badge-amber badge-inline">
+                              <span className="badge-dot" />
+                              Nachtrag
+                            </span>
+                          )}
                         </td>
                         <td>
                           <Link to={`/kalkulation/${k.id}`} className="cell-activity">
@@ -241,6 +252,7 @@ export default function KalkulationUebersicht({ reloadKey = 0, onChanged, onNewK
                           <KalkulationStatusSelect
                             kalkulationId={k.id}
                             value={k.status}
+                            kind={k.kind || 'kalkulation'}
                             onChange={handleStatusChange}
                           />
                         </td>

@@ -6,7 +6,6 @@ import {
   KALK_CATEGORY_KEYS,
   KALK_DOC_TYPES,
   KALK_DOC_PREFIX,
-  KALK_DOC_LABELS,
   KALK_ANSATZ_METHODS,
   KALK_DISTRIBUTIONS,
   KALK_STATUSES,
@@ -22,7 +21,11 @@ import {
 import { parseGaebBuffer, POSITION_TYPES } from '../gaeb.js';
 import { logHistory, describeChanges } from '../history.js';
 import { buildGaebXml, kalkulationGaebFilename } from '../gaebExport.js';
-import { generateKalkulationPdfBuffer, kalkulationPdfFilename } from '../kalkulationPdf.js';
+import {
+  generateKalkulationPdfBuffer,
+  kalkulationPdfFilename,
+  kalkulationDocumentLabel,
+} from '../kalkulationPdf.js';
 import { sendEfb221Pdf, sendEfb223Pdf } from '../efbPdf.js';
 import { isMailConfigured, sendMail } from '../mailer.js';
 import {
@@ -2437,11 +2440,11 @@ async function createKalkulationDocument(kalkulationId, docType) {
 // Bei erneutem Ausgeben wird die vorhandene Datei aktualisiert (kein Duplikat).
 async function archiveKalkulationDocumentInBauakte(
   db,
-  { projectId, kalkulationId, docType, document, pdfBuf, userId, note }
+  { projectId, kalkulationId, docType, document, pdfBuf, userId, note, kind = 'kalkulation' }
 ) {
-  const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
+  const docLabel = kalkulationDocumentLabel(docType, kind);
   const title = `${docLabel} ${document.doc_number}`.slice(0, 200);
-  const filename = kalkulationPdfFilename(docType, document.doc_number);
+  const filename = kalkulationPdfFilename(docType, document.doc_number, kind);
   const finalNote = clean(note) ? String(note).slice(0, 1000) : null;
   // Jede Ausgabe ist eine eigene Datei (mit eigener Dokumentnummer); vorhandene Dateien werden nicht überschrieben.
   const inserted = await db.query(
@@ -2485,10 +2488,14 @@ router.get('/:id/pdf', async (req, res) => {
       document,
       pdfBuf,
       userId: req.user.id,
-      note: `Aus Vorkalkulation ${detail.kalkulation.kalkulation_number} als PDF ausgegeben (${document.doc_number}).`,
+      kind: detail.kalkulation.kind || 'kalkulation',
+      note:
+        detail.kalkulation.kind === 'nachtrag'
+          ? `Aus Nachtrag ${detail.kalkulation.kalkulation_number} als PDF ausgegeben (${document.doc_number}).`
+          : `Aus Vorkalkulation ${detail.kalkulation.kalkulation_number} als PDF ausgegeben (${document.doc_number}).`,
     });
   }
-  const filename = kalkulationPdfFilename(docType, document.doc_number);
+  const filename = kalkulationPdfFilename(docType, document.doc_number, detail.kalkulation.kind || 'kalkulation');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Cache-Control', 'no-store');
@@ -2679,6 +2686,7 @@ router.post('/:id/auftrag', async (req, res) => {
         document: docMeta,
         pdfBuf,
         userId: req.user.id,
+        kind: kalk.kind || 'kalkulation',
         note: `Automatisch bei Auftragserteilung aus Vorkalkulation ${kalk.kalkulation_number} übernommen.`,
       });
     }
@@ -3232,9 +3240,7 @@ router.get('/:id/preisspiegel-pdf', async (req, res) => {
 // --- Angebotsübersicht & Auftragsbestand ---
 
 router.get('/uebersicht', async (req, res) => {
-  const rows = (
-    await pool.query(`${KALK_SELECT} WHERE k.kind = 'kalkulation' ORDER BY k.created_at DESC, k.id DESC`)
-  ).rows;
+  const rows = (await pool.query(`${KALK_SELECT} ORDER BY k.created_at DESC, k.id DESC`)).rows;
   const docRows = (
     await pool.query(
       `SELECT kalkulation_id, doc_type, doc_number, to_char(doc_date, 'YYYY-MM-DD') AS doc_date
@@ -3291,7 +3297,8 @@ router.get('/uebersicht', async (req, res) => {
       const calc = calcKalkulation(kalk, posByKalk.get(row.id) || []);
       const docs = docsByKalk.get(row.id) || {};
       const lastOffer = docs.angebot || docs.kostenvoranschlag || null;
-      const projNachtrag = row.project_id ? nachtragByProject.get(row.project_id) : null;
+      const rowKind = row.kind || 'kalkulation';
+      const projNachtrag = rowKind !== 'nachtrag' && row.project_id ? nachtragByProject.get(row.project_id) : null;
       return {
         id: row.id,
         kalkulation_number: row.kalkulation_number,
@@ -3299,7 +3306,7 @@ router.get('/uebersicht', async (req, res) => {
         client_name: row.client_name,
         site_address: row.site_address,
         status: kalk.status,
-        kind: 'kalkulation',
+        kind: rowKind,
         project_id: row.project_id,
         project_number: row.project_number,
         project_name: row.linked_project_name,
@@ -3323,7 +3330,8 @@ router.get('/uebersicht', async (req, res) => {
 
   const counts = Object.fromEntries(KALK_STATUSES.map((s) => [s, 0]));
   const sums = Object.fromEntries(KALK_STATUSES.map((s) => [s, 0]));
-  for (const k of kalkulationen) {
+  const angebote = kalkulationen.filter((k) => k.kind !== 'nachtrag');
+  for (const k of angebote) {
     counts[k.status] = (counts[k.status] || 0) + 1;
     sums[k.status] = round2((sums[k.status] || 0) + (Number(k.net_total) || 0));
   }
@@ -3334,9 +3342,10 @@ router.get('/uebersicht', async (req, res) => {
     auftragsbestand_kalkulationen: sums.auftrag_erhalten,
     auftragsbestand_nachtraege: nachtragTotal,
     nachtraege_count: nachtragRows.length,
+    nachtraege_gesamt: kalkulationen.filter((k) => k.kind === 'nachtrag').length,
     angebotssumme_offen: sums.angebot_abgegeben,
     angebotssumme_bearbeitung: sums.angebot_in_bearbeitung,
-    angebote_gesamt: kalkulationen.length,
+    angebote_gesamt: angebote.length,
     auftraege_count: counts.auftrag_erhalten,
     angebote_abgegeben_count: counts.angebot_abgegeben,
   };

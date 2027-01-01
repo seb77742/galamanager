@@ -33,6 +33,7 @@ import {
   KALK_UNITS,
   KALK_ANSATZ_METHODS,
   customerAddress,
+  kalkDocLabel,
 } from '../lib/kalkulation.js';
 import { KalkulationsAnsatzPanel } from '../components/KalkulationAnsatz.jsx';
 import KalkulationPositionCalc from '../components/KalkulationPositionCalc.jsx';
@@ -2472,7 +2473,7 @@ export default function KalkulationDetail() {
                       <FileText size={20} />
                     </span>
                     <div className="kalk-doc-info">
-                      <strong>{d.label}</strong>
+                      <strong>{kalkDocLabel(d.key, kalk.kind || 'kalkulation')}</strong>
                       <span className="cell-sub">
                         {existing ? `${existing.doc_number} · ${fmtDate(existing.doc_date)}` : 'Noch nicht ausgegeben'}
                       </span>

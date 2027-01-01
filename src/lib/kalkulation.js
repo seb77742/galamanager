@@ -33,6 +33,18 @@ export const KALK_DOCS = [
 ];
 export const KALK_DOC_MAP = Object.fromEntries(KALK_DOCS.map((d) => [d.key, d]));
 
+// Dokumentbezeichnung für die PDF-Ausgabe: Nachträge mit Vorsatz „Nachtrags…“
+export const NACHTRAG_DOC_LABELS = {
+  kostenvoranschlag: 'Nachtragskostenvoranschlag',
+  angebot: 'Nachtragsangebot',
+  auftragsbestaetigung: 'Nachtragsauftragsbestätigung',
+};
+
+export function kalkDocLabel(key, kind = 'kalkulation') {
+  if (kind === 'nachtrag') return NACHTRAG_DOC_LABELS[key] || `Nachtrag – ${KALK_DOC_MAP[key]?.label || 'Dokument'}`;
+  return KALK_DOC_MAP[key]?.label || 'Dokument';
+}
+
 export const plantModeLabel = (mode) =>
   mode === 'katalog_vk' ? 'Katalogpreis abzgl. VK-Rabatt' : 'Preis kalkulieren (EK-Rabatt + Zuschläge)';
 

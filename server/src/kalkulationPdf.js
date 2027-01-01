@@ -176,15 +176,35 @@ const DOC_FILENAMES = {
   auftragsbestaetigung: 'Auftragsbestaetigung',
 };
 
-export function kalkulationPdfFilename(docType, docNumber) {
-  const base = DOC_FILENAMES[docType] || 'Dokument';
+const NACHTRAG_DOC_FILENAMES = {
+  kostenvoranschlag: 'Nachtragskostenvoranschlag',
+  angebot: 'Nachtragsangebot',
+  auftragsbestaetigung: 'Nachtragsauftragsbestaetigung',
+};
+
+// Dokumentbezeichnung für die PDF-Ausgabe (Nachträge mit Vorsatz „Nachtrags…“)
+export function kalkulationDocumentLabel(docType, kind = 'kalkulation') {
+  if (kind === 'nachtrag') {
+    if (docType === 'kostenvoranschlag') return 'Nachtragskostenvoranschlag';
+    if (docType === 'angebot') return 'Nachtragsangebot';
+    if (docType === 'auftragsbestaetigung') return 'Nachtragsauftragsbestaetigung';
+    return `Nachtrag – ${KALK_DOC_LABELS[docType] || 'Dokument'}`;
+  }
+  return KALK_DOC_LABELS[docType] || 'Dokument';
+}
+
+export function kalkulationPdfFilename(docType, docNumber, kind = 'kalkulation') {
+  const base =
+    kind === 'nachtrag'
+      ? NACHTRAG_DOC_FILENAMES[docType] || 'Nachtrag'
+      : DOC_FILENAMES[docType] || 'Dokument';
   const safe = String(docNumber || '').replace(/[^A-Za-z0-9_-]/g, '_');
   return `${base}_${safe}.pdf`;
 }
 
 // Zeichnet ein Kunden-Dokument (Kostenvoranschlag, Angebot oder Auftragsbestätigung) in ein PDFDocument
 function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType }) {
-  const docLabel = KALK_DOC_LABELS[docType] || 'Dokument';
+  const docLabel = kalkulationDocumentLabel(docType, kalkulation?.kind);
   const title = String(docLabel || 'Dokument').toUpperCase();
 
   // Titelzeile unter dem Briefpapier-Kopf: Dokumenttyp links, Nummer/Datum rechts
@@ -360,7 +380,7 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
 }
 
 function createDocument(input) {
-  const docLabel = KALK_DOC_LABELS[input.docType] || 'Dokument';
+  const docLabel = kalkulationDocumentLabel(input.docType, input.kalkulation?.kind);
   const doc = new PDFDocument({
     size: 'A4',
     margin: 50,

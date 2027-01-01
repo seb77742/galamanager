@@ -1068,22 +1068,9 @@ ALTER TABLE lv_aufmass_positionen DROP CONSTRAINT IF EXISTS lv_aufmass_positione
 ALTER TABLE lv_aufmass_positionen DROP CONSTRAINT IF EXISTS lv_aufmass_positionen_reference_kind_check;
 ALTER TABLE lv_aufmass_positionen ADD CONSTRAINT lv_aufmass_positionen_reference_kind_check
   CHECK (reference_kind IN ('menge','hilfswert','kommentar'));
--- Mengennachweiszusammenfassungen: mehrere Mengennachweise zu einer Zusammenfassung bündeln
-CREATE TABLE IF NOT EXISTS lv_aufmass_summaries (
-  id SERIAL PRIMARY KEY,
-  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  note TEXT,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_lv_aufmass_summaries_project ON lv_aufmass_summaries(project_id);
-CREATE TABLE IF NOT EXISTS lv_aufmass_summary_sheets (
-  summary_id INTEGER NOT NULL REFERENCES lv_aufmass_summaries(id) ON DELETE CASCADE,
-  aufmass_id INTEGER NOT NULL REFERENCES lv_aufmasse(id) ON DELETE CASCADE,
-  PRIMARY KEY (summary_id, aufmass_id)
-);
+-- Mengennachweiszusammenfassungen entfernt: nicht mehr genutzte Tabellen löschen (idempotent)
+DROP TABLE IF EXISTS lv_aufmass_summary_sheets;
+DROP TABLE IF EXISTS lv_aufmass_summaries;
 
 -- Nachträge sind Vorkalkulationen mit kind = 'nachtrag' (Aufbau wie Kalkulation, erscheinen bei Status auftrag_erhalten im Projekt)
 ALTER TABLE kalkulationen ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'kalkulation';

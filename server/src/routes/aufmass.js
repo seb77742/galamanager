@@ -11,8 +11,8 @@ import {
 import { generateMengennachweisPdfBuffer, mengennachweisPdfFilename } from '../mengennachweisPdf.js';
 import { sortiereMengenzeilen, sortiereNachOrdnungszahl } from '../../../shared/ordnungszahl.js';
 
-// Mengennachweis je Projekt: mehrere Mengennachweise mit Formel-Mengenzeilen,
-// Zusammenfassungen und Mengen-Soll/Ist-Vergleich (Admin/Bauleiter, LV-basiert).
+// Mengennachweis je Projekt: mehrere Mengennachweise mit Formel-Mengenzeilen
+// und Mengen-Soll/Ist-Vergleich (Admin/Bauleiter, LV-basiert).
 const router = Router();
 router.use(requireAuth, requireRole('admin', 'bauleiter'));
 
@@ -51,25 +51,6 @@ async function findProjectLvItem(lvItemId, projectId) {
   return row;
 }
 
-function parseIdList(raw) {
-  if (!Array.isArray(raw)) return [];
-  const ids = [];
-  for (const v of raw) {
-    const n = Number(v);
-    if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Ungültige Auswahl.');
-    if (!ids.includes(n)) ids.push(n);
-  }
-  return ids;
-}
-
-async function requireSummary(summaryId) {
-  const id = Number(summaryId);
-  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Zusammenfassungs-ID ist ungültig.');
-  const row = (await pool.query('SELECT * FROM lv_aufmass_summaries WHERE id = $1', [id])).rows[0];
-  if (!row) throw new HttpError(404, 'Zusammenfassung nicht gefunden.');
-  return row;
-}
-
 function normalizeLine(row) {
   return {
     ...row,
@@ -80,7 +61,7 @@ function normalizeLine(row) {
   };
 }
 
-// Alle Mengennachweise inkl. Mengenzeilen, Zusammenfassungen und LV-Positionen
+// Alle Mengennachweise inkl. Mengenzeilen und LV-Positionen
 async function fetchMengenData(projectId) {
   const sheets = (
     await pool.query(
@@ -116,33 +97,6 @@ async function fetchMengenData(projectId) {
     itemsBySheet.get(it.aufmass_id).push(it);
   }
 
-  const summaries = (
-    await pool.query(
-      `SELECT s.id, s.project_id, s.name, s.note, s.created_by, u.name AS created_by_name,
-              s.created_at, s.updated_at
-         FROM lv_aufmass_summaries s
-         LEFT JOIN users u ON u.id = s.created_by
-        WHERE s.project_id = $1
-        ORDER BY s.name, s.id`,
-      [projectId]
-    )
-  ).rows;
-  const summaryIds = summaries.map((s) => s.id);
-  const links = summaryIds.length
-    ? (
-        await pool.query(
-          `SELECT summary_id, aufmass_id FROM lv_aufmass_summary_sheets
-            WHERE summary_id = ANY($1::int[]) ORDER BY summary_id, aufmass_id`,
-          [summaryIds]
-        )
-      ).rows
-    : [];
-  const bySummary = new Map();
-  for (const l of links) {
-    if (!bySummary.has(l.summary_id)) bySummary.set(l.summary_id, []);
-    bySummary.get(l.summary_id).push(l.aufmass_id);
-  }
-
   const lvItems = (
     await pool.query(
       `SELECT i.id, i.title_id, i.position_no, i.short_text, i.description, i.quantity, i.unit,
@@ -161,7 +115,6 @@ async function fetchMengenData(projectId) {
 
   return {
     sheets: sheets.map((s) => ({ ...s, items: sortiereMengenzeilen(itemsBySheet.get(s.id) || []) })),
-    summaries: summaries.map((s) => ({ ...s, sheet_ids: bySummary.get(s.id) || [] })),
     lv_items: sortiereNachOrdnungszahl(lvItems, (li) => li.position_no),
   };
 }
@@ -351,18 +304,6 @@ router.delete('/sheets/:id', async (req, res) => {
   const id = Number(req.params.id);
   const existing = (await pool.query('SELECT * FROM lv_aufmasse WHERE id = $1', [id])).rows[0];
   if (!existing) throw new HttpError(404, 'Mengennachweis nicht gefunden.');
-  const used = await pool.query(
-    `SELECT s.name FROM lv_aufmass_summary_sheets x
-       JOIN lv_aufmass_summaries s ON s.id = x.summary_id
-      WHERE x.aufmass_id = $1 LIMIT 1`,
-    [id]
-  );
-  if (used.rows[0]) {
-    throw new HttpError(
-      409,
-      `Der Mengennachweis wird in der Zusammenfassung „${used.rows[0].name}“ verwendet und kann nicht gelöscht werden.`
-    );
-  }
   await pool.query('DELETE FROM lv_aufmasse WHERE id = $1', [id]);
   await logMn(pool, {
     projectId: existing.project_id,
@@ -686,124 +627,6 @@ router.delete('/items/:id', async (req, res) => {
     entityId: id,
     action: 'geloescht',
     summary: `Mengenzeile gelöscht in „${existing.sheet_title}“: ${existing.description}`,
-    userId: req.user.id,
-  });
-  res.json({ ok: true });
-});
-
-// --- Mengennachweiszusammenfassungen ---
-
-function parseSummaryBody(body, existing = null) {
-  const b = body || {};
-  const name = clean(b.name !== undefined ? b.name : existing?.name);
-  if (!name) throw new HttpError(400, 'Bitte eine Bezeichnung für die Zusammenfassung angeben.');
-  if (name.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
-  const note = clean(b.note !== undefined ? b.note : existing?.note);
-  if (note && note.length > 2000) throw new HttpError(400, 'Die Notiz ist zu lang.');
-  return { name, note };
-}
-
-async function validateSummarySheets(projectId, sheetIds) {
-  if (sheetIds.length === 0) return [];
-  const found = (
-    await pool.query('SELECT id FROM lv_aufmasse WHERE project_id = $1 AND id = ANY($2::int[])', [projectId, sheetIds])
-  ).rows.map((r) => r.id);
-  if (found.length !== sheetIds.length) {
-    throw new HttpError(400, 'Mindestens ein ausgewählter Mengennachweis gehört nicht zu diesem Projekt.');
-  }
-  return sheetIds;
-}
-
-router.post('/summaries', async (req, res) => {
-  const body = req.body || {};
-  const projectId = Number(body.project_id);
-  await requireProject(projectId);
-  const data = parseSummaryBody(body);
-  const sheetIds = await validateSummarySheets(projectId, parseIdList(body.sheet_ids || []));
-  const client = await pool.connect();
-  let summary;
-  try {
-    await client.query('BEGIN');
-    const ins = await client.query(
-      `INSERT INTO lv_aufmass_summaries (project_id, name, note, created_by)
-       VALUES ($1,$2,$3,$4) RETURNING id, project_id, name, note, created_at, updated_at`,
-      [projectId, data.name, data.note, req.user.id]
-    );
-    summary = ins.rows[0];
-    for (const sid of sheetIds) {
-      await client.query('INSERT INTO lv_aufmass_summary_sheets (summary_id, aufmass_id) VALUES ($1,$2)', [summary.id, sid]);
-    }
-    await logMn(client, {
-      projectId,
-      entityType: 'mengennachweis_summary',
-      entityId: summary.id,
-      action: 'angelegt',
-      summary: `Zusammenfassung angelegt: „${data.name}“ (${sheetIds.length} Mengennachweise)`,
-      userId: req.user.id,
-    });
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-  res.status(201).json({ summary: { ...summary, sheet_ids: sheetIds } });
-});
-
-router.put('/summaries/:id', async (req, res) => {
-  const existing = await requireSummary(req.params.id);
-  const body = req.body || {};
-  const data = parseSummaryBody(body, existing);
-  const client = await pool.connect();
-  let summary;
-  let sheetIds;
-  try {
-    await client.query('BEGIN');
-    const upd = await client.query(
-      `UPDATE lv_aufmass_summaries SET name = $1, note = $2, updated_at = now() WHERE id = $3
-       RETURNING id, project_id, name, note, created_at, updated_at`,
-      [data.name, data.note, existing.id]
-    );
-    summary = upd.rows[0];
-    if (body.sheet_ids !== undefined) {
-      sheetIds = await validateSummarySheets(existing.project_id, parseIdList(body.sheet_ids));
-      await client.query('DELETE FROM lv_aufmass_summary_sheets WHERE summary_id = $1', [existing.id]);
-      for (const sid of sheetIds) {
-        await client.query('INSERT INTO lv_aufmass_summary_sheets (summary_id, aufmass_id) VALUES ($1,$2)', [existing.id, sid]);
-      }
-    } else {
-      sheetIds = (
-        await client.query('SELECT aufmass_id FROM lv_aufmass_summary_sheets WHERE summary_id = $1 ORDER BY aufmass_id', [existing.id])
-      ).rows.map((r) => r.aufmass_id);
-    }
-    await logMn(client, {
-      projectId: existing.project_id,
-      entityType: 'mengennachweis_summary',
-      entityId: existing.id,
-      action: 'geaendert',
-      summary: `Zusammenfassung geändert: „${data.name}“ (${sheetIds.length} Mengennachweise)`,
-      userId: req.user.id,
-    });
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-  res.json({ summary: { ...summary, sheet_ids: sheetIds } });
-});
-
-router.delete('/summaries/:id', async (req, res) => {
-  const existing = await requireSummary(req.params.id);
-  await pool.query('DELETE FROM lv_aufmass_summaries WHERE id = $1', [existing.id]);
-  await logMn(pool, {
-    projectId: existing.project_id,
-    entityType: 'mengennachweis_summary',
-    entityId: existing.id,
-    action: 'geloescht',
-    summary: `Zusammenfassung gelöscht: „${existing.name}“`,
     userId: req.user.id,
   });
   res.json({ ok: true });

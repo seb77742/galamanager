@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Star,
   Copy,
-  Layers,
   AlertTriangle,
   Download,
   LoaderCircle,
@@ -113,100 +112,6 @@ function SheetModal({ projectId, sheet, onClose, onSaved }) {
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Mengennachweis anlegen'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function SummaryModal({ projectId, summary, sheets, onClose, onSaved }) {
-  const toast = useToast();
-  const isEdit = Boolean(summary);
-  const [form, setForm] = useState(() => ({
-    name: summary?.name || '',
-    note: summary?.note || '',
-  }));
-  const [sheetIds, setSheetIds] = useState(() => (summary?.sheet_ids || []).map(Number));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  function toggleSheet(id) {
-    setSheetIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
-  }
-
-  async function submit(e) {
-    e.preventDefault();
-    setError('');
-    if (!form.name.trim()) return setError('Bitte eine Bezeichnung für die Zusammenfassung angeben.');
-    setBusy(true);
-    try {
-      const body = { name: form.name.trim(), note: form.note.trim(), sheet_ids: sheetIds };
-      if (isEdit) {
-        await api(`/aufmass/summaries/${summary.id}`, { method: 'PUT', body });
-        toast('Zusammenfassung wurde aktualisiert.');
-      } else {
-        await api('/aufmass/summaries', { method: 'POST', body: { ...body, project_id: projectId } });
-        toast('Zusammenfassung wurde angelegt.');
-      }
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={isEdit ? 'Zusammenfassung bearbeiten' : 'Neue Zusammenfassung'}
-      subtitle="Mehrere Mengennachweise zu einer Mengennachweiszusammenfassung bündeln"
-      onClose={busy ? undefined : onClose}
-      size="md"
-    >
-      <form onSubmit={submit} className="form">
-        <Field label="Bezeichnung" required>
-          <input
-            value={form.name}
-            onChange={set('name')}
-            placeholder="z. B. Gesamtaufstellung Schlussrechnung"
-            required
-            autoFocus
-          />
-        </Field>
-        <Field label="Notiz" hint="optional">
-          <input value={form.note} onChange={set('note')} placeholder="z. B. AR 1–3 zusammengefasst" />
-        </Field>
-        <div className="field">
-          <span className="field-label">Enthaltene Mengennachweise</span>
-          {sheets.length === 0 ? (
-            <div className="form-static">Noch keine Mengennachweise vorhanden.</div>
-          ) : (
-            <div className="mn-check-list">
-              {sheets.map((s) => (
-                <label key={s.id} className="checkline">
-                  <input type="checkbox" checked={sheetIds.includes(s.id)} onChange={() => toggleSheet(s.id)} />
-                  <span>
-                    <strong>{s.title}</strong>{' '}
-                    <span className="cell-sub">
-                      · {fmtDate(s.measured_on)}
-                      {s.is_active ? ' · aktiv' : ''} · {s.items.length} {s.items.length === 1 ? 'Zeile' : 'Zeilen'}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Zusammenfassung anlegen'}
           </button>
         </div>
       </form>
@@ -501,17 +406,16 @@ function ItemModal({ sheet, item, lvItems, onClose, onSaved }) {
   );
 }
 
-// Mengennachweis: mehrere Mengennachweise je Projekt, formelbasierte Mengenzeilen,
-// Zusammenfassungen und Mengen-Soll/Ist-Vergleich je LV-Position
+// Mengennachweis: mehrere Mengennachweise je Projekt, formelbasierte Mengenzeilen
+// und Mengen-Soll/Ist-Vergleich je LV-Position
 export default function ProjektMengennachweis({ projectId, onArchived }) {
   const toast = useToast();
-  const [data, setData] = useState({ sheets: [], summaries: [], lv_items: [] });
+  const [data, setData] = useState({ sheets: [], lv_items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [sheetModal, setSheetModal] = useState(null);
   const [itemModal, setItemModal] = useState(null);
-  const [summaryModal, setSummaryModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -525,7 +429,6 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
         if (!alive) return;
         setData({
           sheets: (d.sheets || []).map((s) => ({ ...s, items: sortiereMengenzeilen(s.items || []) })),
-          summaries: d.summaries || [],
           lv_items: sortiereNachOrdnungszahl(d.lv_items || [], (li) => li.position_no),
         });
         setError('');
@@ -543,7 +446,7 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
 
   const reload = () => setReloadKey((k) => k + 1);
 
-  const { sheets, summaries, lv_items: lvItems } = data;
+  const { sheets, lv_items: lvItems } = data;
   const activeSheet = sheets.find((s) => s.is_active) || null;
   const totalLines = sheets.reduce((sum, s) => sum + s.items.length, 0);
 
@@ -554,12 +457,8 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
       const id = Number(source.slice(6));
       return sheets.some((s) => s.id === id) ? [id] : [];
     }
-    if (source.startsWith('summary:')) {
-      const id = Number(source.slice(8));
-      return summaries.find((s) => s.id === id)?.sheet_ids || [];
-    }
     return [];
-  }, [source, sheets, activeSheet, summaries]);
+  }, [source, sheets, activeSheet]);
 
   const vergleich = useMemo(
     () => computeMengenVergleich(lvItems, sheets, selectedSheetIds),
@@ -573,12 +472,8 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
       const id = Number(source.slice(6));
       return sheets.find((s) => s.id === id)?.title || 'Mengennachweis';
     }
-    if (source.startsWith('summary:')) {
-      const id = Number(source.slice(8));
-      return summaries.find((s) => s.id === id)?.name || 'Zusammenfassung';
-    }
     return '';
-  }, [source, activeSheet, sheets, summaries]);
+  }, [source, activeSheet, sheets]);
 
   async function runSheetAction(sheet, action) {
     setBusyKey(`${action}-${sheet.id}`);
@@ -653,10 +548,6 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
       } else if (deleting.type === 'item') {
         await api(`/aufmass/items/${deleting.item.id}`, { method: 'DELETE' });
         toast('Mengenzeile wurde gelöscht.');
-      } else if (deleting.type === 'summary') {
-        await api(`/aufmass/summaries/${deleting.summary.id}`, { method: 'DELETE' });
-        toast(`Zusammenfassung „${deleting.summary.name}“ wurde gelöscht.`);
-        if (source === `summary:${deleting.summary.id}`) setSource('active');
       }
       setDeleting(null);
       reload();
@@ -704,15 +595,6 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
                 {sheets.map((s) => (
                   <option key={s.id} value={`sheet:${s.id}`}>
                     {s.title} ({fmtDate(s.measured_on)})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {summaries.length > 0 && (
-              <optgroup label="Zusammenfassungen">
-                {summaries.map((s) => (
-                  <option key={s.id} value={`summary:${s.id}`}>
-                    {s.name} ({s.sheet_ids.length} Mengennachweise)
                   </option>
                 ))}
               </optgroup>
@@ -833,71 +715,6 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
               : ''}
           </p>
         </>
-      )}
-
-      <h4 className="section-subhead">Mengennachweiszusammenfassungen</h4>
-      <div className="mn-summary-bar">
-        <span className="cell-sub">
-          Mehrere Mengennachweise zu einer Zusammenfassung bündeln, z. B. für die Gesamtaufstellung zur Schlussrechnung.
-        </span>
-        <div className="spacer" />
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          onClick={() => setSummaryModal({ summary: null })}
-          disabled={sheets.length === 0}
-          title={sheets.length === 0 ? 'Zuerst einen Mengennachweis anlegen' : undefined}
-        >
-          <Layers size={15} /> Neue Zusammenfassung
-        </button>
-      </div>
-      {summaries.length > 0 && (
-        <div className="mn-summaries">
-          {summaries.map((s) => {
-            const contained = s.sheet_ids
-              .map((id) => sheets.find((x) => x.id === id))
-              .filter(Boolean);
-            return (
-              <div key={s.id} className="mn-summary">
-                <div className="mn-summary-head">
-                  <div>
-                    <strong>{s.name}</strong>
-                    <span className="cell-sub cell-block">
-                      {contained.length} {contained.length === 1 ? 'Mengennachweis' : 'Mengennachweise'}
-                      {s.note ? ` · ${s.note}` : ''}
-                    </span>
-                  </div>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title="Zusammenfassung bearbeiten"
-                      onClick={() => setSummaryModal({ summary: s })}
-                    >
-                      <Pencil size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn-danger"
-                      title="Zusammenfassung löschen"
-                      onClick={() => {
-                        setDeleteError('');
-                        setDeleting({ type: 'summary', summary: s });
-                      }}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-                <div className="cell-sub mn-summary-sheets">
-                  {contained.length === 0
-                    ? 'Keine Mengennachweise zugeordnet.'
-                    : contained.map((sh) => sh.title).join(' · ')}
-                </div>
-              </div>
-            );
-          })}
-        </div>
       )}
 
       <h4 className="section-subhead">Mengennachweise</h4>
@@ -1132,24 +949,9 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
           onSaved={reload}
         />
       )}
-      {summaryModal && (
-        <SummaryModal
-          projectId={projectId}
-          summary={summaryModal.summary}
-          sheets={sheets}
-          onClose={() => setSummaryModal(null)}
-          onSaved={reload}
-        />
-      )}
       {deleting && (
         <ConfirmDialog
-          title={
-            deleting.type === 'sheet'
-              ? 'Mengennachweis löschen?'
-              : deleting.type === 'summary'
-                ? 'Zusammenfassung löschen?'
-                : 'Mengenzeile löschen?'
-          }
+          title={deleting.type === 'sheet' ? 'Mengennachweis löschen?' : 'Mengenzeile löschen?'}
           confirmLabel="Löschen"
           busy={deleteBusy}
           error={deleteError}
@@ -1160,11 +962,6 @@ export default function ProjektMengennachweis({ projectId, onArchived }) {
             <p>
               Soll der Mengennachweis <strong>„{deleting.sheet.title}“</strong> mit allen {deleting.sheet.items.length}{' '}
               Mengenzeilen gelöscht werden?
-            </p>
-          ) : deleting.type === 'summary' ? (
-            <p>
-              Soll die Zusammenfassung <strong>„{deleting.summary.name}“</strong> gelöscht werden? Die enthaltenen
-              Mengennachweise bleiben erhalten.
             </p>
           ) : (
             <p>

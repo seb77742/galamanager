@@ -9278,12 +9278,6 @@ h4.lv-title-edit {
 .mn-warn-text { color: var(--red-600); font-weight: 700; }
 .mn-warn-badge { margin-left: 6px; vertical-align: middle; }
 .mn-note { margin-top: 6px; }
-.mn-summary-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.mn-summaries { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 6px; }
-.mn-summary { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); min-width: 0; }
-.mn-summary-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.mn-summary-sheets { margin-top: 6px; }
-.mn-check-list { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
 .mn-formula-fields { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface-2); }
 .mn-result { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--brand-50); color: var(--ink); font-size: 13px; }
 .mn-result strong { font-size: 16px; color: var(--brand-700); }

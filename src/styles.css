@@ -9298,7 +9298,53 @@ h4.lv-title-edit {
 
 .badge-inline { margin-left: 6px; vertical-align: middle; }
 
-/* Einheitliche Spaltenbreiten für LV-Tabellen (Haupt-Leistungsverzeichnis und Nachträge) */
-.lv-table { table-layout: fixed; width: 100%; min-width: 940px; }
-.lv-table .lv-text-cell { min-width: 0; max-width: none; }
-.lv-table th, .lv-table td { overflow-wrap: anywhere; }
+/* Einheitliche, responsive Spaltenbreiten für LV-Tabellen (Haupt-Leistungsverzeichnis und Nachträge).
+   Breiten kommen als Prozentwerte aus LvTitleNode (keine festen Pixelbreiten); Inhalte brechen um,
+   damit nichts überlappt. */
+.lv-standard {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 1040px;
+}
+.lv-standard th,
+.lv-standard td {
+  padding-left: 8px;
+  padding-right: 8px;
+  overflow-wrap: anywhere;
+}
+.lv-standard .lv-text-cell {
+  min-width: 0;
+  max-width: none;
+}
+.lv-standard td.nowrap,
+.lv-standard th.nowrap {
+  white-space: normal;
+}
+.lv-standard .badge {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+.lv-standard .actions-col {
+  width: auto;
+  white-space: nowrap;
+}
+.lv-standard .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.lv-standard .row-actions {
+  gap: 2px;
+}
+.lv-standard .lv-hours-pair {
+  max-width: 100%;
+}
+.lv-standard .lv-hours-ist {
+  white-space: normal;
+  text-align: right;
+}
+/* Nachtrags-LV bündig zur selben Breite wie das Haupt-LV (Karten-Innenabstand ausgleichen) */
+.nachtrag-lv-list {
+  margin-left: -15px;
+  margin-right: -15px;
+}

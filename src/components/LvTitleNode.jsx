@@ -19,6 +19,11 @@ const POSITION_TYPE_MAP = Object.fromEntries(
 const lvHasPrice = (it) => it?.unit_price !== null && it?.unit_price !== undefined;
 const lvSumTotal = (items) => items.reduce((sum, it) => sum + (Number(it.total_price) || 0), 0);
 
+// Spaltenbreiten in Prozent (keine festen Pixelbreiten): Haupt-LV und Nachträge teilen
+// dieselben relativen Breiten, passen sich der Tabellenbreite an und brechen Inhalte um.
+const LV_COLS_PLAN = ['7.5%', '26%', '8%', '7%', '11%', '12.5%', '9.5%', '10.5%', '8%'];
+const LV_COLS_READ = ['8%', '43%', '11%', '9%', '15%', '14%'];
+
 export default function LvTitleNode({
   node,
   depth,
@@ -84,17 +89,11 @@ export default function LvTitleNode({
 
         {items.length > 0 && (
           <div className="table-wrap">
-            <table className="table lv-table">
+            <table className="table lv-standard">
               <colgroup>
-                <col style={{ width: 88 }} />
-                <col />
-                <col style={{ width: 70 }} />
-                <col style={{ width: 58 }} />
-                <col style={{ width: 110 }} />
-                <col style={{ width: 122 }} />
-                {canPlan && <col style={{ width: 96 }} />}
-                {canPlan && <col style={{ width: 100 }} />}
-                {canPlan && <col style={{ width: 78 }} />}
+                {(canPlan ? LV_COLS_PLAN : LV_COLS_READ).map((w, i) => (
+                  <col key={i} style={{ width: w }} />
+                ))}
               </colgroup>
               <thead>
                 <tr>

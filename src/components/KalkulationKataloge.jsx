@@ -19,8 +19,9 @@ import {
 import { api } from '../lib/api.js';
 import { useToast } from '../hooks/useToast.js';
 import { fmtEuroUnit } from '../lib/format.js';
-import { KALK_CATEGORIES, KALK_CATEGORY_MAP, KALK_UNITS } from '../lib/kalkulation.js';
+import { KALK_CATEGORY_MAP } from '../lib/kalkulation.js';
 import { ConfirmDialog, EmptyState, Field, Modal } from './ui.jsx';
+import StammdatenEintragModal from './StammdatenEintragModal.jsx';
 
 const CATEGORY_ICONS = {
   lohn: HardHat,
@@ -100,134 +101,6 @@ function KatalogFormModal({ item, onClose, onSaved }) {
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Katalog anlegen'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function ArtikelFormModal({ katalog, artikel, defaultCategory = 'material', onClose, onSaved }) {
-  const toast = useToast();
-  const isEdit = Boolean(artikel);
-  const [form, setForm] = useState(() => ({
-    category: artikel?.category || defaultCategory || 'material',
-    article_no: artikel?.article_no || '',
-    name: artikel?.name || '',
-    unit: artikel?.unit || '',
-    unit_price: artikel?.unit_price !== null && artikel?.unit_price !== undefined ? String(Number(artikel.unit_price)) : '',
-    note: artikel?.note || '',
-  }));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-
-  async function submit(e) {
-    e.preventDefault();
-    setError('');
-    if (!form.name.trim()) return setError('Bitte eine Bezeichnung angeben.');
-    if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
-    const price = Number(String(form.unit_price).trim().replace(',', '.'));
-    if (String(form.unit_price).trim() === '' || !Number.isFinite(price) || price < 0) {
-      return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
-    }
-    setBusy(true);
-    try {
-      const body = {
-        category: form.category,
-        article_no: form.article_no.trim(),
-        name: form.name.trim(),
-        unit: form.unit.trim(),
-        unit_price: price,
-        note: form.note.trim(),
-      };
-      if (isEdit) {
-        await api(`/kalkulation/kataloge/${katalog.id}/artikel/${artikel.id}`, { method: 'PUT', body });
-        toast('Stammdaten wurden aktualisiert.');
-      } else {
-        await api(`/kalkulation/kataloge/${katalog.id}/artikel`, { method: 'POST', body });
-        toast('Stammdaten wurden hinzugefügt.');
-      }
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={isEdit ? 'Stammdaten bearbeiten' : 'Stammdaten hinzufügen'}
-      subtitle={`Katalog: ${katalog.name}`}
-      onClose={busy ? undefined : onClose}
-      size="lg"
-    >
-      <form onSubmit={submit} className="form">
-        <div className="form-grid form-grid-2">
-          <Field label="Kostenart" required hint="Lohn, Gerät, Material, Pflanze usw.">
-            <select value={form.category} onChange={set('category')} required>
-              {KALK_CATEGORIES.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Artikelnummer" hint="Optional – z. B. aus der Preisliste des Händlers">
-            <input value={form.article_no} onChange={set('article_no')} placeholder="z. B. 4711" autoFocus />
-          </Field>
-          <Field label="Bezeichnung" required className="span-2">
-            <input
-              value={form.name}
-              onChange={set('name')}
-              placeholder="z. B. Pflastersteine Beton oder Facharbeiter GaLaBau"
-              required
-            />
-          </Field>
-          <Field label="Einheit" required>
-            <input
-              value={form.unit}
-              onChange={set('unit')}
-              list="katalog-artikel-units"
-              placeholder="z. B. m², Stück, h"
-              required
-            />
-            <datalist id="katalog-artikel-units">
-              {KALK_UNITS.map((u) => (
-                <option key={u} value={u} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Preis (netto je Einheit)" required hint="Einkaufs-/Listenpreis netto">
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.unit_price}
-              onChange={set('unit_price')}
-              placeholder="z. B. 28,50"
-              required
-            />
-          </Field>
-          <Field label="Notiz" hint="Optional – z. B. Gebindegröße, Lieferzeit, Rabatt" className="span-2">
-            <textarea
-              rows={2}
-              value={form.note}
-              onChange={set('note')}
-              placeholder="z. B. Palette 60 m², Lieferzeit 5 Werktage"
-            />
-          </Field>
-        </div>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Stammdaten hinzufügen'}
           </button>
         </div>
       </form>
@@ -696,7 +569,9 @@ export default function KalkulationKataloge({
                     </td>
                     <td>
                       <span className="cell-activity kalk-stamm-name">
-                        <Icon size={15} /> {s.name}
+                        <Icon size={15} />
+                        {s.article_no && <span className="project-number">{s.article_no}</span>}
+                        {s.name}
                       </span>
                     </td>
                     <td>{s.unit}</td>
@@ -742,10 +617,11 @@ export default function KalkulationKataloge({
         />
       )}
       {artikelModal && (
-        <ArtikelFormModal
-          katalog={artikelModal.katalog}
-          artikel={artikelModal.artikel}
+        <StammdatenEintragModal
+          item={artikelModal.artikel}
           defaultCategory={artikelModal.defaultCategory}
+          target="katalog"
+          katalog={artikelModal.katalog}
           onClose={() => setArtikelModal(null)}
           onSaved={() => {
             onChanged?.();

@@ -508,6 +508,8 @@ CREATE INDEX IF NOT EXISTS idx_kalk_stammdaten_category ON kalkulation_stammdate
 ALTER TABLE kalkulation_stammdaten DROP CONSTRAINT IF EXISTS kalkulation_stammdaten_category_check;
 ALTER TABLE kalkulation_stammdaten ADD CONSTRAINT kalkulation_stammdaten_category_check
   CHECK (category IN ('lohn','geraet','material','sonstiges','pflanze','entsorgung','fremdunternehmer'));
+-- Nachrüstung: optionale Artikelnummer auch für Kostenarten-Stammdaten (einheitlich zu Katalogartikeln)
+ALTER TABLE kalkulation_stammdaten ADD COLUMN IF NOT EXISTS article_no TEXT;
 
 -- Vorkalkulationen: differenzierte Zuschlagssätze je Kostenart, USt., Kunde/Objekt, optional verknüpftes Projekt (Auftrag)
 CREATE TABLE IF NOT EXISTS kalkulationen (

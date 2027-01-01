@@ -58,7 +58,7 @@ const KALK_SELECT = `
     LEFT JOIN projects p ON p.id = k.project_id
 `;
 
-const STAMMDATEN_COLUMNS = 'id, category, name, unit, unit_price, note, sort_order, created_at, updated_at';
+const STAMMDATEN_COLUMNS = 'id, category, article_no, name, unit, unit_price, note, sort_order, created_at, updated_at';
 const STAMM_POSITION_COLUMNS = 'id, description, long_text, unit, note, sort_order, arbeitsbereich_id, created_at, updated_at';
 const STAMM_POSITION_COMPONENT_COLUMNS =
   'id, stammdaten_position_id, category, stammdaten_id, description, quantity, unit, unit_cost, sort_order, created_at';
@@ -368,13 +368,15 @@ function parseStammdatenBody(body) {
   const name = clean(b.name);
   if (!name) throw new HttpError(400, 'Bitte eine Bezeichnung angeben.');
   if (name.length > 200) throw new HttpError(400, 'Die Bezeichnung ist zu lang.');
+  const article_no = clean(b.article_no);
+  if (article_no && article_no.length > 100) throw new HttpError(400, 'Die Artikelnummer ist zu lang.');
   const unit = clean(b.unit);
   if (!unit) throw new HttpError(400, 'Bitte eine Einheit angeben.');
   if (unit.length > 20) throw new HttpError(400, 'Die Einheit ist zu lang.');
   const unit_price = parsePrice(b.unit_price, 'Der Preis');
   const note = clean(b.note);
   if (note && note.length > 500) throw new HttpError(400, 'Die Notiz ist zu lang.');
-  return { category, name, unit, unit_price, note };
+  return { category, article_no, name, unit, unit_price, note };
 }
 
 router.get('/stammdaten', async (req, res) => {
@@ -409,9 +411,9 @@ router.post('/stammdaten', async (req, res) => {
   const data = parseStammdatenBody(req.body || {});
   const sortOrder = await nextStammSortOrder();
   const { rows } = await pool.query(
-    `INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, sort_order, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${STAMMDATEN_COLUMNS}`,
-    [data.category, data.name, data.unit, data.unit_price, data.note, sortOrder, req.user.id]
+    `INSERT INTO kalkulation_stammdaten (category, article_no, name, unit, unit_price, note, sort_order, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${STAMMDATEN_COLUMNS}`,
+    [data.category, data.article_no, data.name, data.unit, data.unit_price, data.note, sortOrder, req.user.id]
   );
   res.status(201).json({ item: normalizeStammdaten(rows[0]) });
 });
@@ -464,10 +466,10 @@ router.post('/stammdaten/:id/in-katalog', async (req, res) => {
     if (!kat) throw new HttpError(404, 'Katalog nicht gefunden.');
     const { rows } = await client.query(
       `INSERT INTO kalkulation_katalog_artikel (katalog_id, category, article_no, name, unit, unit_price, note, sort_order)
-       VALUES ($1,$2,NULL,$3,$4,$5,$6,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,
                COALESCE((SELECT MAX(sort_order) + 1 FROM kalkulation_katalog_artikel WHERE katalog_id = $1), 1))
        RETURNING ${KATALOG_ARTIKEL_COLUMNS}`,
-      [katalogId, st.category, st.name, st.unit, st.unit_price, st.note]
+      [katalogId, st.category, st.article_no, st.name, st.unit, st.unit_price, st.note]
     );
     await client.query('DELETE FROM kalkulation_stammdaten WHERE id = $1', [id]);
     await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [katalogId]);
@@ -491,9 +493,9 @@ router.put('/stammdaten/:id', async (req, res) => {
   const data = parseStammdatenBody(req.body || {});
   const { rows } = await pool.query(
     `UPDATE kalkulation_stammdaten
-        SET category = $1, name = $2, unit = $3, unit_price = $4, note = $5, updated_at = now()
-      WHERE id = $6 RETURNING ${STAMMDATEN_COLUMNS}`,
-    [data.category, data.name, data.unit, data.unit_price, data.note, id]
+        SET category = $1, article_no = $2, name = $3, unit = $4, unit_price = $5, note = $6, updated_at = now()
+      WHERE id = $7 RETURNING ${STAMMDATEN_COLUMNS}`,
+    [data.category, data.article_no, data.name, data.unit, data.unit_price, data.note, id]
   );
   if (!rows[0]) throw new HttpError(404, 'Stammdaten-Position nicht gefunden.');
   res.json({ item: normalizeStammdaten(rows[0]) });
@@ -909,11 +911,10 @@ router.post('/kataloge/:id/artikel/:artikelId/in-stammdaten', async (req, res) =
     ).rows[0];
     if (!art) throw new HttpError(404, 'Katalogeintrag nicht gefunden.');
     const sortOrder = await nextStammSortOrder(client);
-    const note = [art.article_no ? `Art.-Nr. ${art.article_no}` : null, art.note].filter(Boolean).join(' · ') || null;
     const { rows } = await client.query(
-      `INSERT INTO kalkulation_stammdaten (category, name, unit, unit_price, note, sort_order, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${STAMMDATEN_COLUMNS}`,
-      [art.category, art.name, art.unit, art.unit_price, note, sortOrder, req.user.id]
+      `INSERT INTO kalkulation_stammdaten (category, article_no, name, unit, unit_price, note, sort_order, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${STAMMDATEN_COLUMNS}`,
+      [art.category, art.article_no, art.name, art.unit, art.unit_price, art.note, sortOrder, req.user.id]
     );
     await client.query('DELETE FROM kalkulation_katalog_artikel WHERE id = $1', [artikelId]);
     await client.query('UPDATE kalkulation_kataloge SET updated_at = now() WHERE id = $1', [id]);

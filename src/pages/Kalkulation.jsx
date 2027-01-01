@@ -24,7 +24,6 @@ import { fmtEuro, fmtEuroUnit, fmtNum, fmtTimestampDate } from '../lib/format.js
 import {
   KALK_CATEGORIES,
   KALK_CATEGORY_MAP,
-  KALK_UNITS,
   KALK_ANSATZ_METHODS,
   KALK_DISTRIBUTIONS,
   customerAddress,
@@ -36,6 +35,7 @@ import StammdatenPositionFormModal from '../components/KalkulationStammdatenPosi
 import KalkulationJahresplanung from '../components/KalkulationJahresplanung.jsx';
 import KalkulationStatusSelect from '../components/KalkulationStatusSelect.jsx';
 import KalkulationKataloge from '../components/KalkulationKataloge.jsx';
+import StammdatenEintragModal from '../components/StammdatenEintragModal.jsx';
 import { ConfirmDialog, EmptyState, Field, Loading, Modal } from '../components/ui.jsx';
 
 function ansatzSummary(ab) {
@@ -283,157 +283,6 @@ function ArbeitsbereichFormModal({ item, onClose, onSaved }) {
 
 // --- Stammdaten-Position erfassen / bearbeiten ---
 
-function StammdatenFormModal({ item, defaultCategory, materialSources = [], deviceSources = [], onClose, onSaved }) {
-  const toast = useToast();
-  const isEdit = Boolean(item);
-  const [form, setForm] = useState(() => ({
-    category: item?.category || defaultCategory || 'lohn',
-    name: item?.name || '',
-    unit: item?.unit || '',
-    unit_price: item?.unit_price !== undefined && item?.unit_price !== null ? String(item.unit_price) : '',
-    note: item?.note || '',
-  }));
-  const [sourceKey, setSourceKey] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const sourceList =
-    form.category === 'geraet' ? deviceSources : form.category === 'material' ? materialSources : [];
-
-  function changeCategory(e) {
-    setSourceKey('');
-    setForm((f) => ({ ...f, category: e.target.value }));
-  }
-
-  function pickSource(e) {
-    const key = e.target.value;
-    setSourceKey(key);
-    const src = sourceList.find((s) => s.key === key);
-    if (!src) return;
-    setForm((f) => ({
-      ...f,
-      name: src.name,
-      unit: src.unit,
-      unit_price: String(src.price),
-      note: src.note || f.note,
-    }));
-  }
-
-  async function submit(e) {
-    e.preventDefault();
-    setError('');
-    if (!form.name.trim()) return setError('Bitte eine Bezeichnung angeben.');
-    if (!form.unit.trim()) return setError('Bitte eine Einheit angeben.');
-    if (form.unit_price === '' || !Number.isFinite(Number(form.unit_price)) || Number(form.unit_price) < 0) {
-      return setError('Bitte einen gültigen Preis angeben (0 oder größer).');
-    }
-    setBusy(true);
-    try {
-      if (isEdit) {
-        await api(`/kalkulation/stammdaten/${item.id}`, { method: 'PUT', body: form });
-        toast('Stammdaten wurden aktualisiert.');
-      } else {
-        await api('/kalkulation/stammdaten', { method: 'POST', body: form });
-        toast('Stammdaten wurden angelegt.');
-      }
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={isEdit ? 'Stammdaten bearbeiten' : 'Neue Stammdaten'}
-      subtitle="Stammdaten der Kostenart Lohn, Gerät, Material usw. – Grundlage für Bestandteile in Vorkalkulation und Stammdatenpositionen"
-      onClose={busy ? undefined : onClose}
-      size="md"
-    >
-      <form onSubmit={submit} className="form">
-        <div className="form-grid form-grid-2">
-          <Field label="Kostenart" required>
-            <select value={form.category} onChange={changeCategory}>
-              {KALK_CATEGORIES.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {(form.category === 'material' || form.category === 'geraet') && (
-            <Field
-              label={form.category === 'geraet' ? 'Aus Geräte übernehmen' : 'Aus Material übernehmen'}
-              hint="Nur Einträge mit hinterlegtem Preis aus den Hauptbereichen Material und Geräte"
-            >
-              {sourceList.length > 0 ? (
-                <select value={sourceKey} onChange={pickSource} aria-label="Vorlage aus Hauptbereich übernehmen">
-                  <option value="">– manuell eingeben / Eintrag wählen –</option>
-                  {sourceList.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.source ? `${s.source}: ` : ''}
-                      {s.name} · {s.unit} · {fmtEuroUnit(s.price)}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className="form-static">
-                  {form.category === 'geraet'
-                    ? 'Keine Geräte mit Preis hinterlegt (Hauptbereich Geräte).'
-                    : 'Keine Materialien mit Preis hinterlegt (Hauptbereich Material).'}
-                </div>
-              )}
-            </Field>
-          )}
-          <Field label="Bezeichnung" required>
-            <input
-              value={form.name}
-              onChange={set('name')}
-              placeholder="z. B. Facharbeiter GaLaBau"
-              autoFocus
-              required
-            />
-          </Field>
-          <Field label="Einheit" required hint="z. B. h, m², Stück, pauschal">
-            <input value={form.unit} onChange={set('unit')} list="kalk-stammdaten-units" placeholder="h" required />
-            <datalist id="kalk-stammdaten-units">
-              {KALK_UNITS.map((u) => (
-                <option key={u} value={u} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Preis (netto je Einheit)" required>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.unit_price}
-              onChange={set('unit_price')}
-              placeholder="z. B. 32,00"
-              required
-            />
-          </Field>
-          <Field label="Notiz" hint="optional" className="span-2">
-            <input value={form.note} onChange={set('note')} placeholder="z. B. inkl. Betriebsstoffe" />
-          </Field>
-        </div>
-        {error && <div className="alert alert-error">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Speichern …' : isEdit ? 'Änderungen speichern' : 'Stammdaten anlegen'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 export default function Kalkulation() {
   const { user: me } = useAuth();
   const isAdmin = me?.role === 'admin';
@@ -563,55 +412,6 @@ export default function Kalkulation() {
       );
     });
   }, [kataloge, stammSearch, categoryFilter]);
-
-  // Quellen für die Stammdaten-Übernahme: nur Materialien/Geräte mit hinterlegtem Preis
-  const materialSourceItems = useMemo(() => {
-    const out = [];
-    for (const s of stockQuellen) {
-      if (s.price === null || s.price === undefined || s.price === '') continue;
-      out.push({
-        key: `stock-${s.id}`,
-        source: 'Lagermaterial',
-        name: s.name,
-        unit: s.unit,
-        price: Number(s.price),
-        note: s.note || '',
-      });
-    }
-    for (const m of materialQuellen) {
-      if (m.price === null || m.price === undefined || m.price === '') continue;
-      out.push({
-        key: `material-${m.id}`,
-        source: 'Material',
-        name: m.name,
-        unit: m.unit,
-        price: Number(m.price),
-        note: [m.project_name, m.note].filter(Boolean).join(' · '),
-      });
-    }
-    const seen = new Set();
-    return out.filter((x) => {
-      const k = `${x.name.trim().toLowerCase()}|${String(x.unit).trim().toLowerCase()}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  }, [stockQuellen, materialQuellen]);
-
-  const deviceSourceItems = useMemo(
-    () =>
-      deviceQuellen
-        .filter((d) => d.hourly_rate !== null && d.hourly_rate !== undefined && d.hourly_rate !== '')
-        .map((d) => ({
-          key: `device-${d.id}`,
-          source: 'Geräte',
-          name: d.name,
-          unit: 'h',
-          price: Number(d.hourly_rate),
-          note: d.note || '',
-        })),
-    [deviceQuellen]
-  );
 
   function resetStammFilters() {
     setStammSearch('');
@@ -957,7 +757,7 @@ export default function Kalkulation() {
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
+              onClick={() => setStammModal({ item: null, category: categoryFilter || 'material' })}
             >
               <Plus size={17} /> Stammdaten
             </button>
@@ -986,7 +786,7 @@ export default function Kalkulation() {
               categoryFilter={categoryFilter}
               hasFilter={hasStammFilter}
               canReorder={!hasStammFilter}
-              onNewStamm={() => setStammModal({ item: null, category: categoryFilter || 'lohn' })}
+              onNewStamm={() => setStammModal({ item: null, category: categoryFilter || 'material' })}
               onEditStamm={(s) => setStammModal({ item: s, category: s.category })}
               onDeleteStamm={(s) => {
                 setDeleteError('');
@@ -1315,11 +1115,10 @@ export default function Kalkulation() {
       )}
 
       {stammModal && (
-        <StammdatenFormModal
+        <StammdatenEintragModal
           item={stammModal.item}
           defaultCategory={stammModal.category}
-          materialSources={materialSourceItems}
-          deviceSources={deviceSourceItems}
+          target="stammdaten"
           onClose={() => setStammModal(null)}
           onSaved={reload}
         />

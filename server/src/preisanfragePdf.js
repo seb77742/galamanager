@@ -10,13 +10,7 @@ import {
 
 // PDFs für Preisanfragen (Blankett ohne Preise) und Preisspiegel (Vergleich der Preisanfragen)
 
-const GREEN = C.forest;
-const INK = C.ink;
-const MUTED = C.muted;
-const LINE = C.line;
-const HEAD_BG = C.tableHead;
 const LIGHT_BG = '#F7FAF5';
-const RED = C.danger;
 
 const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfQty = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
@@ -436,58 +430,57 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
   const pfTotals = pfs.map((pf) => compareSupplierTotals(pf));
 
   const drawPageHeader = () => {
-    doc.fillColor(GREEN).font('Helvetica-Bold').fontSize(18).text('PREISSPIEGEL', LEFT, 34);
-    doc.fillColor(INK).font('Helvetica').fontSize(9);
-    doc.text(`Datum: ${today}`, RIGHT - 180, 38, { width: 180, align: 'right' });
-    doc.fillColor(MUTED).fontSize(8.3);
+    doc.fillColor(C.forest).font(F.headingBold).fontSize(20).text('PREISSPIEGEL', LEFT, 32);
+    doc.fillColor(C.ink).font(F.body).fontSize(9.4);
+    doc.text(`Datum: ${today}`, RIGHT - 180, 35, { width: 180, align: 'right' });
+    doc.fillColor(C.muted).font(F.body).fontSize(8.8);
     const project = kalkulation.project_name || kalkulation.title || '';
     const tender = kalkulation.tender_number || '';
     const sub = [kalkulation.kalkulation_number, project, tender, `${pfs.length} Preisanfrage(n)`]
       .filter(Boolean)
       .join('  ·  ');
     doc.text(sub, LEFT, 58, { width: WIDTH });
-    doc.moveTo(LEFT, 72).lineTo(RIGHT, 72).lineWidth(1.2).strokeColor(GREEN).stroke();
+    doc.moveTo(LEFT, 74).lineTo(RIGHT, 74).lineWidth(1).strokeColor(C.line).stroke();
   };
 
   // Spaltenbreiten: Pos, Bezeichnung, Menge/ME, dann je Preisanfrage eine Spalte
-  const posW = 42;
-  const qtyW = 56;
-  const minNameW = pfs.length <= 3 ? 180 : 120;
-  const supW = Math.max(58, Math.min(150, (WIDTH - posW - qtyW - minNameW) / Math.max(1, pfs.length)));
+  const posW = 58;
+  const qtyW = 62;
+  const minNameW = pfs.length <= 3 ? 170 : 120;
+  const supW = Math.max(64, Math.min(130, (WIDTH - posW - qtyW - minNameW) / Math.max(1, pfs.length)));
   const nameW = Math.max(80, WIDTH - posW - qtyW - supW * pfs.length);
   const xPos = LEFT;
   const xName = xPos + posW;
   const xQty = xName + nameW;
   const xPf0 = xQty + qtyW;
 
-  let y = 82;
+  let y = 84;
   drawPageHeader();
-  y = 82;
   const drawTableHead = () => {
-    const h = 46;
-    doc.rect(LEFT, y, WIDTH, h).fill(HEAD_BG);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7);
-    doc.text('POS.', xPos + 4, y + 8, { width: posW - 6, lineBreak: false });
-    doc.text('BEZEICHNUNG', xName + 4, y + 8, { width: nameW - 8, lineBreak: false });
-    doc.text('MENGE / ME', xQty + 2, y + 8, { width: qtyW - 4, lineBreak: false });
+    const h = 44;
+    doc.rect(LEFT, y, WIDTH, h).fill(C.tableHead);
+    doc.fillColor(C.label).font(F.heading).fontSize(7.1);
+    doc.text('POS.', xPos, y + 8, { width: posW - 6, lineBreak: false, characterSpacing: 0.45 });
+    doc.text('BEZEICHNUNG', xName, y + 8, { width: nameW - 8, lineBreak: false, characterSpacing: 0.45 });
+    doc.text('MENGE / ME', xQty + 2, y + 8, { width: qtyW - 4, lineBreak: false, characterSpacing: 0.45 });
     pfs.forEach((pf, i) => {
       const x = xPf0 + i * supW;
       if (x + supW > RIGHT + 0.5) return;
-      doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.4);
-      doc.text(pf.title || `Preisanfrage ${pf.id}`, x + 3, y + 6, {
+      doc.fillColor(C.ink).font(F.semibold).fontSize(8.8);
+      doc.text(pf.title || `Preisanfrage ${pf.id}`, x + 3, y + 5, {
         width: supW - 6,
         height: 22,
         ellipsis: true,
       });
-      doc.fillColor(MUTED).font('Helvetica').fontSize(6.2);
+      doc.fillColor(C.muted).font(F.body).fontSize(7.2);
       const names = (pf.suppliers || []).map((s) => s.supplier_name).filter(Boolean).join(', ');
-      doc.text(names || '–', x + 3, y + 28, {
+      doc.text(names || '–', x + 3, y + 27, {
         width: supW - 6,
-        height: 16,
+        height: 14,
         ellipsis: true,
       });
     });
-    doc.moveTo(LEFT, y + h).lineTo(RIGHT, y + h).lineWidth(0.8).strokeColor(MUTED).stroke();
+    doc.moveTo(LEFT, y + h).lineTo(RIGHT, y + h).lineWidth(0.8).strokeColor(C.line).stroke();
     y += h;
   };
   drawTableHead();
@@ -496,20 +489,20 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
     const data = rowOffers[rowIndex];
     const name = (row.short_text || row.description || '-').split('\n')[0];
     const linesCount = Math.max(1, data.maxLines);
-    const rowH = Math.max(22, 9 + linesCount * 10.5);
+    const rowH = Math.max(24, 10 + linesCount * 11.5);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage({ layout: 'landscape', margin: 40 });
       drawPageHeader();
-      y = 82;
+      y = 84;
       drawTableHead();
     }
     if (rowIndex % 2 === 1) doc.rect(LEFT, y, WIDTH, rowH).fill(LIGHT_BG);
-    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.4).strokeColor(LINE).stroke();
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.4);
-    doc.text(row.position_no || '-', xPos + 4, y + 5, { width: posW - 6, lineBreak: false });
-    doc.font('Helvetica').fontSize(7.6);
-    doc.text(name, xName + 4, y + 5, { width: nameW - 8, height: rowH - 6, ellipsis: true });
-    doc.font('Helvetica').fontSize(7.4);
+    doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.4).strokeColor(C.line).stroke();
+    doc.fillColor(C.muted).font(F.body).fontSize(10);
+    doc.text(row.position_no || '-', xPos, y + 5, { lineBreak: false });
+    doc.fillColor(C.ink).font(F.semibold).fontSize(10);
+    doc.text(name, xName, y + 5, { width: nameW - 8, height: rowH - 6, lineGap: 0.4, ellipsis: true });
+    doc.fillColor(C.ink).font(F.medium).fontSize(10);
     doc.text(`${fmtQty(row.quantity)} ${row.unit || ''}`.trim(), xQty + 2, y + 5, {
       width: qtyW - 4,
       align: 'right',
@@ -521,7 +514,7 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
       if (x + supW > RIGHT + 0.5) return;
       const lines = data.perPf[pi] || [];
       if (lines.length === 0) {
-        doc.fillColor(MUTED).font('Helvetica').fontSize(7.2).text('–', x + 3, y + 5, {
+        doc.fillColor(C.muted).font(F.body).fontSize(9.6).text('–', x + 3, y + 5, {
           width: supW - 6,
           align: 'right',
           lineBreak: false,
@@ -529,24 +522,24 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
         return;
       }
       lines.forEach((line, li) => {
-        const ly = y + 4 + li * 10.5;
+        const ly = y + 4 + li * 11.5;
         const isMin =
           data.minPrice !== null && line.price === data.minPrice && data.maxPrice !== null && data.minPrice !== data.maxPrice;
         const isMax =
           data.maxPrice !== null && line.price === data.maxPrice && data.maxPrice !== data.minPrice;
         // Lieferantenname klein links, Preis rechts (günstigster fett, teuerster kursiv)
-        doc.fillColor(MUTED).font('Helvetica').fontSize(5.9);
-        const label = line.supplierName.length > 22 ? `${line.supplierName.slice(0, 21)}…` : line.supplierName;
+        doc.fillColor(C.muted).font(F.body).fontSize(7.4);
+        const label = line.supplierName.length > 26 ? `${line.supplierName.slice(0, 25)}…` : line.supplierName;
         doc.text(label, x + 3, ly + 1, {
-          width: Math.max(10, supW - 42),
-          height: 9,
+          width: Math.max(10, supW - 50),
+          height: 10,
           ellipsis: true,
         });
-        doc.fillColor(isMin ? GREEN : isMax ? RED : INK)
-          .font(isMin ? 'Helvetica-Bold' : isMax ? 'Helvetica-Oblique' : 'Helvetica')
-          .fontSize(7.3);
-        doc.text(fmtEuro(line.price), x + supW - 44, ly, {
-          width: 41,
+        doc.fillColor(isMin ? C.forest : isMax ? C.danger : C.ink)
+          .font(isMin ? F.bold : isMax ? F.italic : F.medium)
+          .fontSize(9.6);
+        doc.text(fmtEuro(line.price), x + supW - 50, ly, {
+          width: 47,
           align: 'right',
           lineBreak: false,
         });
@@ -557,16 +550,16 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
 
   // Summen je Preisanfrage (eine Zeile je Lieferant mit Angebot)
   const totalLines = Math.max(1, ...pfTotals.map((t) => t.length));
-  const totalRowH = Math.max(28, 11 + totalLines * 10.5);
+  const totalRowH = Math.max(28, 11 + totalLines * 11.5);
   if (y + totalRowH > PAGE_BOTTOM) {
     doc.addPage({ layout: 'landscape', margin: 40 });
     drawPageHeader();
-    y = 82;
+    y = 84;
     drawTableHead();
   }
-  doc.rect(LEFT, y, WIDTH, totalRowH).fill(HEAD_BG);
-  doc.moveTo(LEFT, y + totalRowH).lineTo(RIGHT, y + totalRowH).lineWidth(0.8).strokeColor(MUTED).stroke();
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(7.6).text('SUMME (netto)', xPos + 4, y + 7, {
+  doc.rect(LEFT, y, WIDTH, totalRowH).fill(C.tableHead);
+  doc.moveTo(LEFT, y + totalRowH).lineTo(RIGHT, y + totalRowH).lineWidth(0.8).strokeColor(C.line).stroke();
+  doc.fillColor(C.ink).font(F.semibold).fontSize(10).text('SUMME (netto)', xPos, y + 7, {
     width: posW + nameW + qtyW - 8,
   });
   pfs.forEach((pf, pi) => {
@@ -574,7 +567,7 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
     if (x + supW > RIGHT + 0.5) return;
     const totals = pfTotals[pi];
     if (totals.length === 0) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(7.2).text('–', x + 3, y + 7, {
+      doc.fillColor(C.muted).font(F.body).fontSize(9.6).text('–', x + 3, y + 7, {
         width: supW - 6,
         align: 'right',
         lineBreak: false,
@@ -582,19 +575,19 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
       return;
     }
     totals.forEach((t, li) => {
-      const ly = y + 6 + li * 10.5;
-      doc.fillColor(MUTED).font('Helvetica').fontSize(5.9);
-      const label = t.name.length > 22 ? `${t.name.slice(0, 21)}…` : t.name;
+      const ly = y + 6 + li * 11.5;
+      doc.fillColor(C.muted).font(F.body).fontSize(7.4);
+      const label = t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name;
       doc.text(label, x + 3, ly + 1, {
-        width: Math.max(10, supW - 46),
-        height: 9,
+        width: Math.max(10, supW - 52),
+        height: 10,
         ellipsis: true,
       });
-      doc.fillColor(li === 0 && totals.length > 1 ? GREEN : INK)
-        .font(li === 0 && totals.length > 1 ? 'Helvetica-Bold' : 'Helvetica')
-        .fontSize(7.4);
-      doc.text(fmtEuro(t.total), x + supW - 48, ly, {
-        width: 45,
+      doc.fillColor(li === 0 && totals.length > 1 ? C.forest : C.ink)
+        .font(li === 0 && totals.length > 1 ? F.bold : F.medium)
+        .fontSize(9.6);
+      doc.text(fmtEuro(t.total), x + supW - 50, ly, {
+        width: 47,
         align: 'right',
         lineBreak: false,
       });
@@ -602,7 +595,7 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
   });
   y += totalRowH + 10;
 
-  doc.fillColor(MUTED).font('Helvetica').fontSize(7.3);
+  doc.fillColor(C.muted).font(F.body).fontSize(8.5);
   doc.text(
     'Legende: Preise der ausgewählten Preisanfragen nebeneinander; günstigster Preis je Position fett, teuerster kursiv. Alle Preise netto ohne Umsatzsteuer. Summe je Lieferant = Angebots-EP × Menge (bzw. abweichende Angebotsmenge).',
     LEFT,
@@ -613,6 +606,7 @@ function drawPreisspiegel(doc, { kalkulation, preisanfragen }) {
 
 export function generatePreisspiegelPdfBuffer(input) {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 40, autoFirstPage: true });
+  registerBriefpapierFonts(doc);
   drawPreisspiegel(doc, input);
   return toBuffer(doc);
 }

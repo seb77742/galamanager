@@ -130,10 +130,12 @@ function drawBestellung(doc, bestellung) {
     y += boxH + 12;
   }
 
-  // Positionstabelle
+  // Positionstabelle (einheitlich Source Sans 3, 10 pt, enger Zeilenabstand wie in den LV-Dokumenten)
+  const POS_SIZE = 10;
+  const LINE_GAP = 0.4;
   const cols = [
-    { label: 'POS.', x: LEFT + 2, w: 36, align: 'left' },
-    { label: 'BEZEICHNUNG', x: LEFT + 42, w: 178, align: 'left' },
+    { label: 'POS.', x: LEFT + 2, w: 54, align: 'left' },
+    { label: 'BEZEICHNUNG', x: LEFT + 60, w: 160, align: 'left' },
     { label: 'MENGE', x: LEFT + 224, w: 42, align: 'right' },
     { label: 'EINHEIT', x: LEFT + 274, w: 38, align: 'left' },
     { label: 'EP NETTO', x: LEFT + 320, w: 60, align: 'right' },
@@ -165,14 +167,14 @@ function drawBestellung(doc, bestellung) {
     const desc = String(it.description || '').trim();
     const name = short || desc.split('\n')[0] || '–';
     const sub = short && desc && desc !== short ? desc : '';
-    doc.font(F.semibold).fontSize(8.6);
-    const nameH = doc.heightOfString(name, { width: cols[1].w, lineGap: 1.2 });
+    doc.font(F.semibold).fontSize(POS_SIZE);
+    const nameH = doc.heightOfString(name, { width: cols[1].w, lineGap: LINE_GAP });
     let subH = 0;
     if (sub) {
-      doc.font(F.body).fontSize(7.4);
-      subH = Math.min(32, doc.heightOfString(sub, { width: cols[1].w, lineGap: 1.2 })) + 2;
+      doc.font(F.body).fontSize(POS_SIZE);
+      subH = Math.min(48, doc.heightOfString(sub, { width: cols[1].w, lineGap: LINE_GAP })) + 0.6;
     }
-    const rowH = Math.max(23, nameH + subH + 9);
+    const rowH = Math.max(20, nameH + subH + 8);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage();
       y = PAGE.followTop;
@@ -180,23 +182,22 @@ function drawBestellung(doc, bestellung) {
     }
     doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
 
-    doc.fillColor(C.muted).font(F.body).fontSize(8.1).text(it.position_no || '–', cols[0].x, y + 5.5, {
-      width: cols[0].w,
+    doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE).text(it.position_no || '–', cols[0].x, y + 5, {
       lineBreak: false,
     });
-    doc.fillColor(C.ink).font(F.semibold).fontSize(8.6).text(name, cols[1].x, y + 5, {
+    doc.fillColor(C.ink).font(F.semibold).fontSize(POS_SIZE).text(name, cols[1].x, y + 5, {
       width: cols[1].w,
-      height: nameH + 1,
+      height: Math.max(rowH - 5, nameH + 1),
       ellipsis: true,
     });
     if (sub) {
-      doc.font(F.body).fontSize(7.4).fillColor(C.muted).text(sub, cols[1].x, y + 7 + nameH, {
+      doc.font(F.body).fontSize(POS_SIZE).fillColor(C.muted).text(sub, cols[1].x, y + 5 + nameH, {
         width: cols[1].w,
-        height: Math.max(8, subH - 2),
+        height: Math.max(10, subH - 0.6),
         ellipsis: true,
       });
     }
-    doc.fillColor(C.ink).font(F.medium).fontSize(8.6);
+    doc.fillColor(C.ink).font(F.medium).fontSize(POS_SIZE);
     doc.text(fmtQty(it.quantity), cols[2].x, y + 5, { width: cols[2].w, align: 'right', lineBreak: false });
     doc.text(it.unit || '–', cols[3].x, y + 5, { width: cols[3].w, lineBreak: false });
     doc.text(fmtEuro(it.unit_price), cols[4].x, y + 5, { width: cols[4].w, align: 'right', lineBreak: false });
@@ -221,18 +222,18 @@ function drawBestellung(doc, bestellung) {
   }
   const sx = RIGHT - 230;
   const sw = 230;
-  doc.font(F.body).fontSize(9.2).fillColor(C.body);
+  doc.font(F.body).fontSize(10).fillColor(C.body);
   doc.text('Nettobetrag', sx, y, { width: 120, lineBreak: false });
   doc.font(F.medium).fillColor(C.ink).text(fmtEuro(net), sx + 120, y, { width: sw - 120, align: 'right', lineBreak: false });
-  y += 14;
+  y += 15;
   if (vatRate > 0) {
     doc.font(F.body).fillColor(C.body).text(`zzgl. USt. ${fmtQty(vatRate)} %`, sx, y, { width: 120, lineBreak: false });
     doc.font(F.medium).fillColor(C.ink).text(fmtEuro(vat), sx + 120, y, { width: sw - 120, align: 'right', lineBreak: false });
-    y += 14;
+    y += 15;
   }
   doc.moveTo(sx, y).lineTo(RIGHT, y).lineWidth(0.8).strokeColor(C.forest).stroke();
   y += 6;
-  doc.font(F.headingBold).fontSize(10.8).fillColor(C.forest);
+  doc.font(F.headingBold).fontSize(11.5).fillColor(C.forest);
   doc.text('Gesamtbetrag brutto', sx, y, { width: 150, lineBreak: false });
   doc.text(fmtEuro(gross), sx + 150, y, { width: sw - 150, align: 'right', lineBreak: false });
   y += 24;

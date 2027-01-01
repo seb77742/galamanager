@@ -70,20 +70,30 @@ function cellParts(cell) {
   return { text: cell ?? '', sub: '' };
 }
 
+// Einheitliche Tabellenschrift wie in den LV-Dokumenten: Source Sans 3, 10 pt, enger Zeilenabstand
+const TABLE_SIZE = 10;
+const TABLE_LINE_GAP = 0.4;
+
+function cellFontFor(col) {
+  if (col.style === 'text') return F.semibold;
+  if (col.style === 'pos') return F.body;
+  return col.align === 'right' ? F.medium : F.body;
+}
+
 function measureRow(doc, cells, columns) {
   let max = 0;
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font(F.body).fontSize(9);
-    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
+    doc.font(cellFontFor(col)).fontSize(TABLE_SIZE);
+    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
     if (sub) {
-      doc.font(F.body).fontSize(8);
-      h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE);
+      h += 0.1 + doc.heightOfString(String(sub), { width: col.w, lineGap: TABLE_LINE_GAP });
     }
     if (h > max) max = h;
   });
-  return Math.ceil(max) + 10;
+  return Math.max(20, Math.ceil(max) + 8);
 }
 
 function drawHeaderRow(doc, y, columns) {
@@ -105,12 +115,18 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
-    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
+    const font = cellFontFor(col);
+    const color = col.style === 'pos' ? MUTED : col.color || INK;
+    doc.font(font).fontSize(TABLE_SIZE).fillColor(color);
+    const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
+    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: TABLE_LINE_GAP });
     if (sub) {
-      const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font(F.body).fontSize(8).fillColor(MUTED);
-      doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE).fillColor(MUTED);
+      doc.text(String(sub), col.x, cy + hMain + 0.1, {
+        width: col.w,
+        align: col.align || 'left',
+        lineGap: TABLE_LINE_GAP,
+      });
     }
   });
 }
@@ -165,7 +181,7 @@ function totalLine(doc, y, text) {
     doc.addPage();
     y = PAGE.followTop;
   }
-  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(TABLE_SIZE).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -322,34 +338,34 @@ function drawNotesSection(doc, y, notes) {
 }
 
 const EMP_COLS = [
-  { label: 'MITARBEITER', x: LEFT + 4, w: 92 },
-  { label: 'ZEIT', x: LEFT + 100, w: 80 },
-  { label: 'PAUSE', x: LEFT + 184, w: 36 },
-  { label: 'STUNDEN', x: LEFT + 224, w: 46, align: 'right' },
-  { label: 'TÄTIGKEIT', x: LEFT + 276, w: 190 },
+  { label: 'MITARBEITER', x: LEFT + 4, w: 92, style: 'text' },
+  { label: 'ZEIT', x: LEFT + 100, w: 80, style: 'value' },
+  { label: 'PAUSE', x: LEFT + 184, w: 36, style: 'value' },
+  { label: 'STUNDEN', x: LEFT + 224, w: 46, align: 'right', style: 'value' },
+  { label: 'TÄTIGKEIT', x: LEFT + 276, w: 190, style: 'text' },
 ];
 const ALLOC_COLS = [
-  { label: 'ART', x: LEFT + 4, w: 70 },
-  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 78, w: 206 },
-  { label: 'ERFASST VON', x: LEFT + 288, w: 72 },
-  { label: 'STUNDEN', x: LEFT + 364, w: 46, align: 'right' },
-  { label: 'RAPPORT', x: LEFT + 418, w: 48 },
+  { label: 'ART', x: LEFT + 4, w: 88, style: 'value' },
+  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 96, w: 188, style: 'text' },
+  { label: 'ERFASST VON', x: LEFT + 288, w: 72, style: 'value' },
+  { label: 'STUNDEN', x: LEFT + 364, w: 46, align: 'right', style: 'value' },
+  { label: 'RAPPORT', x: LEFT + 418, w: 48, style: 'value' },
 ];
 const MAT_COLS = [
-  { label: 'POS.', x: LEFT + 4, w: 24 },
-  { label: 'MATERIAL', x: LEFT + 32, w: 186 },
-  { label: 'MENGE', x: LEFT + 222, w: 42, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 268, w: 38 },
-  { label: 'ART', x: LEFT + 310, w: 80 },
-  { label: 'RAPPORT', x: LEFT + 394, w: 72 },
+  { label: 'POS.', x: LEFT + 4, w: 24, style: 'pos' },
+  { label: 'MATERIAL', x: LEFT + 32, w: 186, style: 'text' },
+  { label: 'MENGE', x: LEFT + 222, w: 42, align: 'right', style: 'value' },
+  { label: 'EINHEIT', x: LEFT + 268, w: 38, style: 'value' },
+  { label: 'ART', x: LEFT + 310, w: 80, style: 'value' },
+  { label: 'RAPPORT', x: LEFT + 394, w: 72, style: 'value' },
 ];
 const DEV_COLS = [
-  { label: 'POS.', x: LEFT + 4, w: 24 },
-  { label: 'GERÄT', x: LEFT + 32, w: 124 },
-  { label: 'ART', x: LEFT + 160, w: 50 },
-  { label: 'EINSATZZEIT', x: LEFT + 216, w: 58, align: 'right' },
-  { label: 'RAPPORT', x: LEFT + 280, w: 46 },
-  { label: 'NOTIZ', x: LEFT + 332, w: 134 },
+  { label: 'POS.', x: LEFT + 4, w: 24, style: 'pos' },
+  { label: 'GERÄT', x: LEFT + 32, w: 124, style: 'text' },
+  { label: 'ART', x: LEFT + 160, w: 50, style: 'value' },
+  { label: 'EINSATZZEIT', x: LEFT + 216, w: 58, align: 'right', style: 'value' },
+  { label: 'RAPPORT', x: LEFT + 280, w: 46, style: 'value' },
+  { label: 'NOTIZ', x: LEFT + 332, w: 134, style: 'value' },
 ];
 
 /**

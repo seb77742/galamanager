@@ -126,10 +126,12 @@ export function buildDeliveryNotePdf(note, project = {}) {
     ty = drawTableHead(ty);
 
     const items = Array.isArray(note.items) ? note.items : [];
+    const POS_SIZE = 10;
+    const LINE_GAP = 0.4;
     items.forEach((it, idx) => {
-      doc.font(F.body).fontSize(9.8);
-      const descH = doc.heightOfString(String(it.name || ''), { width: WIDTH - 164, lineGap: 1.2 });
-      const rowH = Math.max(24, descH + 10);
+      doc.font(F.semibold).fontSize(POS_SIZE);
+      const descH = doc.heightOfString(String(it.name || ''), { width: WIDTH - 164, lineGap: LINE_GAP });
+      const rowH = Math.max(22, descH + 8);
 
       if (ty + rowH > PAGE_BOTTOM) {
         doc.addPage();
@@ -137,13 +139,13 @@ export function buildDeliveryNotePdf(note, project = {}) {
         ty = drawTableHead(ty);
       }
 
-      doc.fillColor(C.muted).font(F.body).fontSize(8.6);
-      doc.text(String(idx + 1), LEFT + 4, ty + 7, { lineBreak: false });
-      doc.fillColor(C.ink).font(F.medium).fontSize(9.6);
-      doc.text(fmtQty(it.quantity), LEFT + 38, ty + 6.5, { width: 50, align: 'right', lineBreak: false });
-      doc.text(String(it.unit || ''), LEFT + 96, ty + 6.5, { width: 54, lineBreak: false });
-      doc.font(F.body).fontSize(9.8);
-      doc.text(String(it.name || ''), LEFT + 158, ty + 6, { width: WIDTH - 164, lineGap: 1.2 });
+      doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE);
+      doc.text(String(idx + 1), LEFT + 4, ty + 5, { lineBreak: false });
+      doc.fillColor(C.ink).font(F.medium).fontSize(POS_SIZE);
+      doc.text(fmtQty(it.quantity), LEFT + 38, ty + 5, { width: 50, align: 'right', lineBreak: false });
+      doc.text(String(it.unit || ''), LEFT + 96, ty + 5, { width: 54, lineBreak: false });
+      doc.fillColor(C.ink).font(F.semibold).fontSize(POS_SIZE);
+      doc.text(String(it.name || ''), LEFT + 158, ty + 5, { width: WIDTH - 164, lineGap: LINE_GAP });
       ty += rowH;
       doc.moveTo(LEFT, ty).lineTo(RIGHT, ty).lineWidth(0.5).strokeColor(C.line).stroke();
     });

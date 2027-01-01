@@ -81,20 +81,30 @@ function cellParts(cell) {
   return { text: cell ?? '', sub: '' };
 }
 
+// Einheitliche Tabellenschrift wie in den LV-Dokumenten: Source Sans 3, 10 pt, enger Zeilenabstand
+const TABLE_SIZE = 10;
+const TABLE_LINE_GAP = 0.4;
+
+function cellFontFor(col) {
+  if (col.style === 'text') return F.semibold;
+  if (col.style === 'pos') return F.body;
+  return col.align === 'right' ? F.medium : F.body;
+}
+
 function measureRow(doc, cells, columns) {
   let max = 0;
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font(F.body).fontSize(9);
-    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
+    doc.font(cellFontFor(col)).fontSize(TABLE_SIZE);
+    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
     if (sub) {
-      doc.font(F.body).fontSize(8);
-      h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE);
+      h += 0.1 + doc.heightOfString(String(sub), { width: col.w, lineGap: TABLE_LINE_GAP });
     }
     if (h > max) max = h;
   });
-  return Math.ceil(max) + 10;
+  return Math.max(20, Math.ceil(max) + 8);
 }
 
 function drawHeaderRow(doc, y, columns) {
@@ -116,12 +126,18 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
-    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
+    const font = cellFontFor(col);
+    const color = col.style === 'pos' ? MUTED : col.color || INK;
+    doc.font(font).fontSize(TABLE_SIZE).fillColor(color);
+    const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
+    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: TABLE_LINE_GAP });
     if (sub) {
-      const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font(F.body).fontSize(8).fillColor(MUTED);
-      doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE).fillColor(MUTED);
+      doc.text(String(sub), col.x, cy + hMain + 0.1, {
+        width: col.w,
+        align: col.align || 'left',
+        lineGap: TABLE_LINE_GAP,
+      });
     }
   });
 }
@@ -176,7 +192,7 @@ function totalLine(doc, y, text) {
     doc.addPage();
     y = PAGE.followTop;
   }
-  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(TABLE_SIZE).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -226,27 +242,27 @@ function drawSignatures(doc, y) {
 }
 
 const HOUR_COLS = [
-  { label: 'DATUM', x: LEFT + 4, w: 52 },
-  { label: 'ART', x: LEFT + 60, w: 70 },
-  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 190 },
-  { label: 'MITARBEITER', x: LEFT + 328, w: 82 },
-  { label: 'STUNDEN', x: LEFT + 414, w: 52, align: 'right' },
+  { label: 'DATUM', x: LEFT + 4, w: 52, style: 'value' },
+  { label: 'ART', x: LEFT + 60, w: 70, style: 'value' },
+  { label: 'POSITION / BESCHREIBUNG', x: LEFT + 134, w: 190, style: 'text' },
+  { label: 'MITARBEITER', x: LEFT + 328, w: 82, style: 'value' },
+  { label: 'STUNDEN', x: LEFT + 414, w: 52, align: 'right', style: 'value' },
 ];
 const MAT_COLS = [
-  { label: 'POS.', x: LEFT + 4, w: 24 },
-  { label: 'MATERIAL', x: LEFT + 32, w: 180 },
-  { label: 'MENGE', x: LEFT + 216, w: 42, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 262, w: 38 },
-  { label: 'ART', x: LEFT + 304, w: 82 },
-  { label: 'VERBUCHT AM', x: LEFT + 390, w: 76 },
+  { label: 'POS.', x: LEFT + 4, w: 24, style: 'pos' },
+  { label: 'MATERIAL', x: LEFT + 32, w: 180, style: 'text' },
+  { label: 'MENGE', x: LEFT + 216, w: 42, align: 'right', style: 'value' },
+  { label: 'EINHEIT', x: LEFT + 262, w: 38, style: 'value' },
+  { label: 'ART', x: LEFT + 304, w: 82, style: 'value' },
+  { label: 'VERBUCHT AM', x: LEFT + 390, w: 76, style: 'value' },
 ];
 const DEV_COLS = [
-  { label: 'POS.', x: LEFT + 4, w: 24 },
-  { label: 'GERÄT', x: LEFT + 32, w: 126 },
-  { label: 'ART', x: LEFT + 162, w: 58 },
-  { label: 'VERBUCHT AM', x: LEFT + 224, w: 64 },
-  { label: 'EINSATZZEIT', x: LEFT + 292, w: 58, align: 'right' },
-  { label: 'NOTIZ', x: LEFT + 354, w: 112 },
+  { label: 'POS.', x: LEFT + 4, w: 24, style: 'pos' },
+  { label: 'GERÄT', x: LEFT + 32, w: 126, style: 'text' },
+  { label: 'ART', x: LEFT + 162, w: 58, style: 'value' },
+  { label: 'VERBUCHT AM', x: LEFT + 224, w: 64, style: 'value' },
+  { label: 'EINSATZZEIT', x: LEFT + 292, w: 58, align: 'right', style: 'value' },
+  { label: 'NOTIZ', x: LEFT + 354, w: 112, style: 'value' },
 ];
 
 /**

@@ -952,8 +952,12 @@ und `server/src/assets/fonts/` (Manrope und Source Sans 3 inkl. Lizenztexte).
 - **Formulare und interne Dokumente ohne Kontakt-/Steuer-/Bank-Fußzeile** (nur Dokumentinfo und Seitenzahl): Lieferschein,
   Rapportarbeiten, Bautagebuch, Zeitvorgabeliste und Bedarfsliste. Sie nutzen denselben Briefpapier-Kopf, aber eine schmale
   Dokument-Fußzeile bei 806 pt.
-- **Unverändert:** die amtlichen EFB-Formblätter 221/223 (weiterhin ohne Firmenlogo, siehe unten) sowie die internen
-  interne Querformat-Tabelle Preisspiegel (nur die Farbwerte wurden an die neue Markenwelt angepasst).
+- **Unverändert:** die amtlichen EFB-Formblätter 221/223 (weiterhin ohne Firmenlogo, siehe unten).
+- **Einheitliche Tabellen:** Alle Tabellen in den PDFs (Kostenvoranschlag, Angebot, Auftragsbestätigung, Preisanfrage,
+  Preisspiegel, Bestellung, Lieferschein, Zeitvorgabeliste, Bedarfsliste, Rapportarbeiten, Bautagebuch) nutzen
+  **Source Sans 3 mit 10 pt** für die Inhalte (Kopfzeilen Manrope 7 pt), einheitliche Schnitte (Haupttexte halbfett/fett,
+  Zahlen Medium, Positionsnummern grau und linksbündig) und engen Zeilenabstand. Gliederungstitel (Los/Titel/Untertitel)
+  stehen ohne Farbhintergrund in 10 pt mit der Ordnungszahl in der Spalte **POS.** und der Bezeichnung in **BEZEICHNUNG**.
 - **Gespeicherte Lieferscheine:** Bereits in `delivery_notes.data` abgelegte PDFs werden nicht automatisch überschrieben;
   sie zeigen den Stand zum Zeitpunkt ihrer Erstellung. Neue Lieferscheine und der Fallback für ältere Datensätze ohne Datei
   verwenden das neue Briefpapier.

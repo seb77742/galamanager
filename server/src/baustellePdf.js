@@ -15,7 +15,6 @@ const INK = C.ink;
 const MUTED = C.muted;
 const LINE = C.line;
 const HEAD_BG = C.tableHead;
-const GROUP_BG = C.soft;
 const LABEL = C.label;
 
 const LEFT = PAGE.left;
@@ -52,20 +51,30 @@ function cellParts(cell) {
   return { text: cell ?? '', sub: '' };
 }
 
+// Einheitliche Tabellenschrift wie in den LV-Dokumenten: Source Sans 3, 10 pt, enger Zeilenabstand
+const TABLE_SIZE = 10;
+const TABLE_LINE_GAP = 0.4;
+
+function cellFontFor(col) {
+  if (col.style === 'text') return F.semibold;
+  if (col.style === 'pos') return F.body;
+  return col.align === 'right' ? F.medium : F.body;
+}
+
 function measureRow(doc, cells, columns) {
   let max = 0;
   cells.forEach((cell, i) => {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
-    doc.font(F.body).fontSize(9);
-    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
+    doc.font(cellFontFor(col)).fontSize(TABLE_SIZE);
+    let h = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
     if (sub) {
-      doc.font(F.body).fontSize(8);
-      h += 1 + doc.heightOfString(String(sub), { width: col.w, lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE);
+      h += 0.1 + doc.heightOfString(String(sub), { width: col.w, lineGap: TABLE_LINE_GAP });
     }
     if (h > max) max = h;
   });
-  return Math.ceil(max) + 10;
+  return Math.max(20, Math.ceil(max) + 8);
 }
 
 function drawHeaderRow(doc, y, columns) {
@@ -87,12 +96,18 @@ function drawCells(doc, y, cells, columns) {
     const col = columns[i];
     const { text, sub } = cellParts(cell);
     const cy = y + 5;
-    doc.font(F.body).fontSize(9).fillColor(col.color || INK);
-    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: 1 });
+    const font = cellFontFor(col);
+    const color = col.style === 'pos' ? MUTED : col.color || INK;
+    doc.font(font).fontSize(TABLE_SIZE).fillColor(color);
+    const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: TABLE_LINE_GAP });
+    doc.text(String(text ?? ''), col.x, cy, { width: col.w, align: col.align || 'left', lineGap: TABLE_LINE_GAP });
     if (sub) {
-      const hMain = doc.heightOfString(String(text || ' '), { width: col.w, lineGap: 1 });
-      doc.font(F.body).fontSize(8).fillColor(MUTED);
-      doc.text(String(sub), col.x, cy + hMain + 1, { width: col.w, align: col.align || 'left', lineGap: 1 });
+      doc.font(F.body).fontSize(TABLE_SIZE).fillColor(MUTED);
+      doc.text(String(sub), col.x, cy + hMain + 0.1, {
+        width: col.w,
+        align: col.align || 'left',
+        lineGap: TABLE_LINE_GAP,
+      });
     }
   });
 }
@@ -116,20 +131,21 @@ function drawTable(doc, y, columns, rows, emptyText) {
   y = drawHeaderRow(doc, y, columns);
   for (const row of rows) {
     if (row && row.group !== undefined) {
-      if (y + 24 > PAGE_BOTTOM) {
+      const groupH = 20;
+      if (y + groupH > PAGE_BOTTOM) {
         doc.addPage();
         y = PAGE.followTop;
         y = drawHeaderRow(doc, y, columns);
       }
-      doc.rect(LEFT, y, WIDTH, 24).fill(GROUP_BG);
-      doc.fillColor(GREEN).font(F.heading).fontSize(9.1);
-      doc.text(String(row.group), LEFT + 6, y + 7, { width: WIDTH - 124, lineBreak: false, ellipsis: true });
+      // Gliederungs-/Gruppenzeile schlicht wie im LV-PDF: kein Farbhintergrund, 10 pt
+      doc.fillColor(INK).font(F.bold).fontSize(TABLE_SIZE);
+      doc.text(String(row.group), LEFT + 4, y + 4, { width: WIDTH - 124, lineBreak: false, ellipsis: true });
       if (row.right) {
-        doc.fillColor(INK).font(F.semibold).fontSize(9);
-        doc.text(String(row.right), RIGHT - 114, y + 7.5, { width: 108, align: 'right', lineBreak: false });
+        doc.fillColor(INK).font(F.semibold).fontSize(TABLE_SIZE);
+        doc.text(String(row.right), RIGHT - 114, y + 4, { width: 108, align: 'right', lineBreak: false });
       }
-      doc.moveTo(LEFT, y + 24).lineTo(RIGHT, y + 24).lineWidth(0.5).strokeColor(LINE).stroke();
-      y += 24;
+      doc.moveTo(LEFT, y + groupH).lineTo(RIGHT, y + groupH).lineWidth(0.5).strokeColor(LINE).stroke();
+      y += groupH;
       continue;
     }
     const h = measureRow(doc, row, columns);
@@ -150,7 +166,7 @@ function totalLine(doc, y, text) {
     doc.addPage();
     y = PAGE.followTop;
   }
-  doc.fillColor(INK).font(F.semibold).fontSize(9.5).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
+  doc.fillColor(INK).font(F.semibold).fontSize(TABLE_SIZE).text(text, LEFT, y + 8, { width: WIDTH, align: 'right' });
   return y + 28;
 }
 
@@ -232,18 +248,18 @@ function drawDocHeader(doc, { title, docLabel, project, metaLines = [], generate
 }
 
 const ZV_COLS = [
-  { label: 'POS.', x: LEFT + 4, w: 34 },
-  { label: 'KURZTEXT / BESCHREIBUNG', x: LEFT + 42, w: 220 },
-  { label: 'MENGE', x: LEFT + 270, w: 44, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 322, w: 36 },
-  { label: 'h / EINHEIT', x: LEFT + 364, w: 46, align: 'right' },
-  { label: 'STUNDEN', x: LEFT + 416, w: 50, align: 'right' },
+  { label: 'POS.', x: LEFT + 4, w: 54, style: 'pos' },
+  { label: 'KURZTEXT / BESCHREIBUNG', x: LEFT + 60, w: 202, style: 'text' },
+  { label: 'MENGE', x: LEFT + 270, w: 44, align: 'right', style: 'value' },
+  { label: 'EINHEIT', x: LEFT + 322, w: 36, style: 'value' },
+  { label: 'h / EINHEIT', x: LEFT + 364, w: 46, align: 'right', style: 'value' },
+  { label: 'STUNDEN', x: LEFT + 416, w: 50, align: 'right', style: 'value' },
 ];
 
 const BL_COLS = [
-  { label: 'BESCHREIBUNG', x: LEFT + 4, w: 304 },
-  { label: 'MENGE', x: LEFT + 312, w: 68, align: 'right' },
-  { label: 'EINHEIT', x: LEFT + 386, w: 80 },
+  { label: 'BESCHREIBUNG', x: LEFT + 4, w: 304, style: 'text' },
+  { label: 'MENGE', x: LEFT + 312, w: 68, align: 'right', style: 'value' },
+  { label: 'EINHEIT', x: LEFT + 386, w: 80, style: 'value' },
 ];
 
 /**

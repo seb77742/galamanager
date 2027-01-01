@@ -101,31 +101,30 @@ function collectLvRows(kalkulation, calc) {
   return rows;
 }
 
-// Überschriftenzeile für Los / Titel / Untertitel (volle Tabellenbreite, keine Beträge)
-function drawLvTitleRow(doc, y, node, depth) {
+// Überschriftenzeile für Los / Titel / Untertitel: Text beginnt in der Spalte „Bezeichnung“ wie die Positionen,
+// schlicht in 10 pt ohne Farbfläche (Lexware-Stil)
+function drawLvTitleRow(doc, y, node) {
   const kind = ['los', 'titel', 'untertitel'].includes(node?.kind) ? node.kind : 'titel';
   const text = lvTitleText(node);
-  const isLos = kind === 'los';
   const isSub = kind === 'untertitel';
-  const indent = 4 + (isSub ? 10 + Math.max(0, depth - 1) * 10 : 0);
-  // Wie im Lexware-Angebot: schlichte schwarze Überschrift ohne Farbfläche, etwas größer als die Positionstexte (9,5 pt)
+  const x = COLUMNS[1].x;
+  const textW = RIGHT - x - 2;
   const font = isSub ? F.heading : F.headingBold;
-  const size = isLos ? 10.6 : kind === 'titel' ? 10.3 : 9.9;
-  const textW = WIDTH - indent - 6;
+  const size = 10;
   doc.font(font).fontSize(size);
-  const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });
-  const padTop = isSub ? 4 : 5;
-  const padBottom = isSub ? 3 : 4;
-  const rowH = Math.max(isSub ? 18 : 21, Math.ceil(textH) + padTop + padBottom);
+  const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 0.8 });
+  const padTop = isSub ? 3 : 4;
+  const padBottom = 2;
+  const rowH = Math.max(isSub ? 16 : 19, Math.ceil(textH) + padTop + padBottom);
   // Überschrift nicht allein am Seitenende stehen lassen
   if (y + rowH + 24 > PAGE_BOTTOM) {
     doc.addPage();
     y = PAGE.followTop;
     y = drawTableHead(doc, y);
   }
-  doc.fillColor(C.ink).font(font).fontSize(size).text(text, LEFT + indent, y + padTop, {
+  doc.fillColor(C.ink).font(font).fontSize(size).text(text, x, y + padTop, {
     width: textW,
-    lineGap: 1.4,
+    lineGap: 0.8,
   });
   return y + rowH;
 }
@@ -216,9 +215,11 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
   const lvRows = collectLvRows(kalkulation, calc);
   let positionCounter = 0;
   y = drawTableHead(doc, y);
+  const POS_SIZE = 10;
+  const LINE_GAP = 0.4;
   lvRows.forEach((row) => {
     if (row.type === 'title') {
-      y = drawLvTitleRow(doc, y, row.title, row.depth);
+      y = drawLvTitleRow(doc, y, row.title);
       return;
     }
     positionCounter += 1;
@@ -226,35 +227,33 @@ function drawKalkulationPdf(doc, { kalkulation, calc, document: docMeta, docType
     const mainText = String(it.short_text || it.description || '');
     const subText =
       it.short_text && it.description && it.description !== it.short_text ? String(it.description) : '';
-    doc.font(F.body).fontSize(9.5);
-    const mainH = doc.heightOfString(mainText || ' ', { width: COLUMNS[1].w, lineGap: 1.4 });
+    doc.font(F.body).fontSize(POS_SIZE);
+    const mainH = doc.heightOfString(mainText || ' ', { width: COLUMNS[1].w, lineGap: LINE_GAP });
     let subH = 0;
     if (subText) {
-      doc.font(F.body).fontSize(8.4);
-      subH = doc.heightOfString(subText, { width: COLUMNS[1].w, lineGap: 1.4 }) + 1;
+      doc.font(F.body).fontSize(POS_SIZE);
+      subH = doc.heightOfString(subText, { width: COLUMNS[1].w, lineGap: LINE_GAP });
     }
-    const rowH = Math.max(22, Math.ceil(mainH + subH) + 10);
+    const rowH = Math.max(20, Math.ceil(mainH + subH) + 8);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage();
       y = PAGE.followTop;
       y = drawTableHead(doc, y);
     }
-    doc.fillColor(C.muted).font(F.body).fontSize(8.4);
-    doc.text(String(it.position_no || positionCounter), COLUMNS[0].x, y + 7, {
-      width: COLUMNS[0].w,
-      lineBreak: false,
-    });
-    doc.fillColor(C.ink).font(F.body).fontSize(9.5);
-    doc.text(mainText, COLUMNS[1].x, y + 5.5, { width: COLUMNS[1].w, lineGap: 1.4 });
+    doc.fillColor(C.muted).font(F.body).fontSize(8.6);
+    // Positionsnummern alle linksbündig auf einer Zeile (ohne Breitenbegrenzung, damit lange OZ nicht umbrechen)
+    doc.text(String(it.position_no || positionCounter), COLUMNS[0].x, y + 6.5, { lineBreak: false });
+    doc.fillColor(C.ink).font(F.body).fontSize(POS_SIZE);
+    doc.text(mainText, COLUMNS[1].x, y + 5, { width: COLUMNS[1].w, lineGap: LINE_GAP });
     if (subText) {
-      doc.fillColor(C.muted).font(F.body).fontSize(8.4);
-      doc.text(subText, COLUMNS[1].x, y + 5.5 + mainH + 1, { width: COLUMNS[1].w, lineGap: 1.4 });
+      doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE);
+      doc.text(subText, COLUMNS[1].x, y + 5 + mainH + 0.1, { width: COLUMNS[1].w, lineGap: LINE_GAP });
     }
-    doc.fillColor(C.ink).font(F.medium).fontSize(9.5);
-    doc.text(fmtQty(it.quantity), COLUMNS[2].x, y + 5.5, { width: COLUMNS[2].w, align: 'right', lineBreak: false });
-    doc.text(String(it.unit || ''), COLUMNS[3].x, y + 5.5, { width: COLUMNS[3].w, lineBreak: false });
-    doc.text(fmtEuroUnit(it.unit_price), COLUMNS[4].x, y + 5.5, { width: COLUMNS[4].w, align: 'right', lineBreak: false });
-    doc.text(fmtEuro(it.total_price), COLUMNS[5].x, y + 5.5, {
+    doc.fillColor(C.ink).font(F.medium).fontSize(POS_SIZE);
+    doc.text(fmtQty(it.quantity), COLUMNS[2].x, y + 5, { width: COLUMNS[2].w, align: 'right', lineBreak: false });
+    doc.text(String(it.unit || ''), COLUMNS[3].x, y + 5, { width: COLUMNS[3].w, lineBreak: false });
+    doc.text(fmtEuroUnit(it.unit_price), COLUMNS[4].x, y + 5, { width: COLUMNS[4].w, align: 'right', lineBreak: false });
+    doc.text(fmtEuro(it.total_price), COLUMNS[5].x, y + 5, {
       width: COLUMNS[5].w,
       align: 'right',
       lineBreak: false,

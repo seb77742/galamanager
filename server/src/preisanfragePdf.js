@@ -222,75 +222,80 @@ function drawPreisanfrage(doc, { kalkulation, preisanfrage, supplier }) {
 
   const drawnTitleKeys = new Set();
   // Gliederungsebene (Los/Titel/Untertitel) aus dem Titelpfad der Position als Überschrift
-  const drawTitlePathRow = (seg, depth) => {
+  const POS_SIZE = 10;
+  const LINE_GAP = 0.4;
+  const drawTitlePathRow = (seg) => {
     const kind = ['los', 'titel', 'untertitel'].includes(seg?.kind) ? seg.kind : 'titel';
-    const isLos = kind === 'los';
     const isSub = kind === 'untertitel';
     const no = String(seg?.title_no || '').trim();
     const name = String(seg?.name || '').trim();
     // Wie bei Lexware nur Nummer und Bezeichnung, ohne die Wörter Los/Titel/Untertitel
     const text = [no, name].filter(Boolean).join('  ');
-    const indent = 4 + (isSub ? 10 + Math.max(0, depth - 1) * 10 : 0);
-    // Wie im Lexware-Angebot: schlichte schwarze Überschrift ohne Farbfläche, etwas größer als die Positionstexte
+    // Text beginnt in der Spalte „Bezeichnung“ wie die Positionen, 10 pt, ohne Farbfläche
+    const x = cols[1].x + 2;
+    const textW = RIGHT - x - 2;
     const font = isSub ? F.heading : F.headingBold;
-    const size = isLos ? 10.6 : kind === 'titel' ? 10.3 : 9.9;
-    const textW = WIDTH - indent - 6;
+    const size = 10;
     doc.font(font).fontSize(size);
-    const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 1.4 });
-    const padTop = isSub ? 4 : 5;
-    const padBottom = isSub ? 3 : 4;
-    const rowH = Math.max(isSub ? 18 : 21, Math.ceil(textH) + padTop + padBottom);
+    const textH = doc.heightOfString(text || ' ', { width: textW, lineGap: 0.8 });
+    const padTop = isSub ? 3 : 4;
+    const padBottom = 2;
+    const rowH = Math.max(isSub ? 16 : 19, Math.ceil(textH) + padTop + padBottom);
     if (y + rowH + 26 > PAGE_BOTTOM) {
       doc.addPage();
       y = PAGE.followTop;
       drawHead();
     }
-    doc.fillColor(C.ink).font(font).fontSize(size).text(text, LEFT + indent, y + padTop, { width: textW, lineGap: 1.4 });
+    doc.fillColor(C.ink).font(font).fontSize(size).text(text, x, y + padTop, { width: textW, lineGap: 0.8 });
     y += rowH;
   };
 
   for (const pos of preisanfrage.positions || []) {
     const titlePath = Array.isArray(pos.title_path) ? pos.title_path : [];
     let titleKey = '';
-    titlePath.forEach((seg, depth) => {
+    titlePath.forEach((seg) => {
       titleKey += `|${seg?.kind || 'titel'}:${seg?.title_no || ''}:${seg?.name || ''}`;
       if (drawnTitleKeys.has(titleKey)) return;
       drawnTitleKeys.add(titleKey);
-      drawTitlePathRow(seg, depth);
+      drawTitlePathRow(seg);
     });
     const short = String(pos.short_text || '').trim();
     const desc = String(pos.description || '').trim();
     const name = short || desc.split('\n')[0] || '-';
     const sub = short && desc && desc !== short ? desc : '';
-    doc.font(F.semibold).fontSize(8.5);
-    const nameH = doc.heightOfString(name, { width: cols[1].w - 4, lineGap: 1.2 });
+    doc.font(F.semibold).fontSize(POS_SIZE);
+    const nameH = doc.heightOfString(name, { width: cols[1].w - 4, lineGap: LINE_GAP });
     let subH = 0;
     if (sub) {
-      doc.font(F.body).fontSize(7.3);
-      subH = Math.min(34, doc.heightOfString(sub, { width: cols[1].w - 4, lineGap: 1.2 })) + 2;
+      doc.font(F.body).fontSize(POS_SIZE);
+      subH = Math.min(48, doc.heightOfString(sub, { width: cols[1].w - 4, lineGap: LINE_GAP })) + 0.6;
     }
-    const rowH = Math.max(23, nameH + subH + 9);
+    const rowH = Math.max(22, nameH + subH + 8);
     if (y + rowH > PAGE_BOTTOM) {
       doc.addPage();
       y = PAGE.followTop;
       drawHead();
     }
     doc.moveTo(LEFT, y + rowH).lineTo(RIGHT, y + rowH).lineWidth(0.5).strokeColor(C.line).stroke();
-    doc.fillColor(C.muted).font(F.body).fontSize(8.1).text(pos.position_no || '-', cols[0].x, y + 5.5, {
-      width: cols[0].w,
+    // Positionsnummern alle linksbündig auf einer Zeile (ohne Breitenbegrenzung, damit lange OZ nicht umbrechen)
+    doc.fillColor(C.muted).font(F.body).fontSize(8.6).text(pos.position_no || '-', cols[0].x, y + 6.5, {
       lineBreak: false,
     });
-    doc.fillColor(C.ink).font(F.semibold).fontSize(8.5).text(name, cols[1].x + 2, y + 5, {
+    doc.fillColor(C.ink).font(F.semibold).fontSize(POS_SIZE).text(name, cols[1].x + 2, y + 5, {
       width: cols[1].w - 4,
-      height: Math.max(rowH - 6, nameH + 1),
+      height: Math.max(rowH - 5, nameH + 1),
       ellipsis: true,
     });
     if (sub) {
-      doc.fillColor(C.muted).font(F.body).fontSize(7.3);
-      const subTop = y + 7 + nameH;
-      doc.text(sub, cols[1].x + 2, subTop, { width: cols[1].w - 4, height: Math.max(8, subH - 2), ellipsis: true });
+      doc.fillColor(C.muted).font(F.body).fontSize(POS_SIZE);
+      const subTop = y + 5 + nameH;
+      doc.text(sub, cols[1].x + 2, subTop, {
+        width: cols[1].w - 4,
+        height: Math.max(10, subH - 0.6),
+        ellipsis: true,
+      });
     }
-    doc.fillColor(C.ink).font(F.medium).fontSize(8.5);
+    doc.fillColor(C.ink).font(F.medium).fontSize(POS_SIZE);
     doc.text(fmtQty(pos.quantity), cols[2].x, y + 5, { width: cols[2].w, align: 'right', lineBreak: false });
     doc.text(pos.unit || '', cols[3].x + 2, y + 5, { width: cols[3].w - 2, lineBreak: false });
     y += rowH;
